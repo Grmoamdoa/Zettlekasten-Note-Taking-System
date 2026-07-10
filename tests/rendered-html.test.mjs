@@ -30,21 +30,31 @@ test("server-renders the Lattice workspace", async () => {
   assert.doesNotMatch(html, /codex-preview|Your site is taking shape|react-loading-skeleton/i);
 });
 
-test("keeps the core V1 capabilities wired", async () => {
-  const [workspace, page, layout, packageJson, hosting] = await Promise.all([
+test("keeps the complete local-first V1 capabilities wired", async () => {
+  const [workspace, model, storage, page, layout, packageJson, hosting] = await Promise.all([
     readFile(new URL("../app/workspace.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/workspace-model.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/workspace-storage.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/layout.tsx", import.meta.url), "utf8"),
     readFile(new URL("../package.json", import.meta.url), "utf8"),
     readFile(new URL("../.openai/hosting.json", import.meta.url), "utf8"),
   ]);
 
-  assert.match(workspace, /localStorage\.setItem/);
+  assert.match(storage, /indexedDB/);
+  assert.match(storage, /exportPortable/);
+  assert.match(storage, /importPortable/);
+  assert.match(model, /ObjectRef/);
+  assert.match(model, /undoHistory/);
+  assert.match(model, /trashPage/);
   assert.match(workspace, /DrawingLayer/);
-  assert.match(workspace, /createRegionLink/);
+  assert.match(workspace, /createLink/);
   assert.match(workspace, /incomingLinks/);
   assert.match(workspace, /page-thumbnail/);
-  assert.match(workspace, /accept="image\/png,image\/jpeg,application\/pdf"/);
+  assert.match(workspace, /application\/pdf/);
+  assert.match(workspace, /PdfPreview/);
+  assert.match(workspace, /RichTextBlock/);
+  assert.match(workspace, /infinite-canvas-area/);
   assert.match(workspace, /data-testid="back-button"/);
   assert.match(workspace, /data-testid="new-note-button"/);
   assert.match(page, /<Workspace \/>/);

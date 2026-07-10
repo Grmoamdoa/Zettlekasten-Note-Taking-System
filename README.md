@@ -4,18 +4,21 @@ Lattice is a desktop-first, local connected-note workspace. Its V1 combines a fa
 
 ## Current behavior
 
-- Notes and pages are editable and saved automatically in the current browser.
-- Back and Forward preserve the active note/page journey.
+- Notes, pages, and binary attachments save automatically to IndexedDB on the current device.
+- Back and Forward restore the note, page, selection, zoom, pan, and scroll journey.
 - Breadcrumbs show the workspace, folder, note, and page location.
 - Links are blue and every link contributes an automatic incoming reference.
-- Lasso mode turns a selected page region into a deep link.
+- Lasso mode turns any selected text, drawing, image, PDF passage, or page region into a deep link.
 - Notebook mode includes a page-thumbnail navigator.
-- Canvas mode makes the same page objects spatial and movable.
+- Canvas mode is virtually unbounded, with mouse/spacebar panning, pointer-centered zoom, and fit-to-content.
 - PNG/JPEG files can be placed on a page or used as its visual template.
-- PDFs can be placed as source-material cards.
-- Drawing, brush color, brush size, fonts, line spacing, and page templates are available.
+- PDFs render locally with page controls and linkable passage regions.
+- Rich text formatting, vector drawing, brush controls, object transforms, fonts, line spacing, and page templates are available.
+- Folder and page lifecycle tools include create, move, rename, reorder, duplicate, Trash, restore, and permanent delete.
+- Portable `.lattice` files provide self-contained workspace backup and transfer.
+- Undo and redo cover editing, creation, deletion, and transform gestures.
 
-The prototype intentionally uses device-local browser storage. Imports are capped at 1.5 MB until the portable workspace and attachment store are implemented.
+Lattice is local-first and has no AI or paid-service dependency. Browser storage quotas still depend on the device and browser, so `.lattice` exports are recommended for backups.
 
 ## Run locally
 

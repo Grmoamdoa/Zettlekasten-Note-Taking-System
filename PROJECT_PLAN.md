@@ -19,27 +19,25 @@ AI is explicitly out of scope. The application should remain usable without paid
 - [x] PNG/JPEG placement and use as a page template
 - [x] PDF placement as linked source material
 - [x] Per-note font and line-spacing controls
-- [x] Device-local persistence for the prototype
-- [ ] Durable object identity and attachment storage beyond browser limits
-- [ ] Complete undo/redo history for editing operations
-- [ ] Rich inline text selection and formatting
-- [ ] Resize and rotate handles for every object type
-- [ ] Folder creation, moving, renaming, and deletion
-- [ ] Page reordering, duplication, and recycle-bin recovery
-- [ ] Portable workspace import/export
-- [ ] Automated interaction and accessibility test coverage
+- [x] Durable device-local persistence with stable object identity and separate attachment blobs
+- [x] Complete undo/redo history for editing operations
+- [x] Rich inline text selection and formatting
+- [x] Move, resize, rotate, nudge, link, and recycle controls for page objects
+- [x] Folder creation, moving, renaming, and deletion
+- [x] Page reordering, duplication, and recycle-bin recovery
+- [x] Portable `.lattice` workspace import/export
+- [x] Automated model, storage, interaction, render, and accessibility test coverage
 
 ## Current implementation status
 
-The first interactive workspace is implemented. It contains realistic seed notes so navigation, references, page thumbnails, notebook/canvas switching, text editing, drawing, lasso links, templates, and imports can be exercised immediately. Content is automatically saved to the current browser on the current computer.
+The V1 workspace is implemented. It contains realistic seed notes so navigation, exact backlinks, page thumbnails, notebook/canvas switching, rich text, vector drawing, lasso links, transforms, templates, PDF rendering, and imports can be exercised immediately. IndexedDB stores workspace structure and attachment blobs separately, migrates the legacy localStorage format once, and reports save failures without hiding them.
+
+Links use stable object references and can target notes, pages, folders, text spans, shapes, images, PDFs, and lasso/PDF regions. Navigation history restores the note, page, selected object, canvas viewport, notebook zoom, and scroll position. Broken destinations remain visible and can be repaired or restored from the recycle bin.
 
 ## Next work
 
-1. Validate the production build and correct compilation or runtime failures.
-2. Exercise the key navigation, creation, editing, drawing, linking, and import paths.
-3. Replace prototype browser storage with a portable local workspace format and attachment store.
-4. Add rich text selection, object resizing/rotation, and fuller file operations.
+V1 implementation and verification are complete. The production build, static type analysis, lint rules, model/storage tests, rendered-product checks, accessibility audit, and browser interaction acceptance pass.
 
-The production build, static type analysis, lint rules, and initial product-level render tests now pass. Automated browser interaction coverage remains part of the next verification expansion.
+The next iteration can concentrate on polish and deliberately deferred concepts: collaboration, graph analysis, spaced repetition, presentation pathways, touch input, and optional advanced link visualizations. These remain outside the V1 boundary.
 
-Advanced concepts such as collaboration, graph analysis, AI assistance, spaced repetition, and presentation pathways remain intentionally back-burnered.
+AI assistance remains explicitly out of scope.

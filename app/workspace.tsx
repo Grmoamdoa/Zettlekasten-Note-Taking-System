@@ -1,276 +1,78 @@
 "use client";
 
 import {
-  ArrowLeft,
-  ArrowRight,
-  BookOpen,
-  BoxSelect,
-  ChevronDown,
-  ChevronRight,
-  CircleHelp,
-  FileImage,
-  FilePlus2,
-  FileText,
-  Folder,
-  FolderOpen,
-  GripVertical,
-  Highlighter,
-  Image as ImageIcon,
-  LayoutGrid,
-  Link2,
-  ListTree,
-  Menu,
-  MousePointer2,
-  PanelLeftClose,
-  PenLine,
-  Plus,
-  Redo2,
-  Search,
-  Settings2,
-  Shapes,
-  Sparkles,
-  StickyNote,
-  Trash2,
-  Type,
-  Undo2,
-  Upload,
-  X,
-  ZoomIn,
-  ZoomOut,
+  ArchiveRestore, ArrowLeft, ArrowRight, BookOpen, BoxSelect, ChevronDown, ChevronRight,
+  CircleHelp, Copy, Download, FilePlus2, FileText, Folder, FolderOpen,
+  FolderInput, FolderPlus, GripVertical, Highlighter, Image as ImageIcon, LayoutGrid, Link2, ListTree,
+  Maximize2, Menu, MoreHorizontal, MousePointer2, PanelLeftClose, PenLine, Plus, Redo2,
+  RotateCw, Search, Settings2, Shapes, Sparkles, StickyNote, Trash2, Type, Undo2,
+  Upload, X, ZoomIn, ZoomOut,
 } from "lucide-react";
-import { PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from "react";
+import {
+  PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState,
+} from "react";
+import { PdfPreview } from "./pdf-preview";
+import { RichTextBlock, InlineLinkTarget } from "./rich-text-block";
+import { starterWorkspace } from "./starter-workspace";
+import {
+  Attachment, backlinksFor, commitHistory, createEmptyNote, createFolder, createHistory, createId,
+  createPage as createModelPage, duplicatePage as duplicateModelPage, folderPath, getFolderName,
+  HistoryState, isWorkspaceDocument, LinkRecord, migrateLegacyWorkspace, moveNote, Note, ObjectRef,
+  outgoingFor, Page, PageTemplate, redoHistory, removeTrashItem, renameFolder, reorderPage,
+  restoreTrashItem, stripHtml, TextBlock, Transform, trashNote, trashPage, undoHistory,
+  WORKSPACE_SCHEMA_VERSION, WorkspaceDocument,
+} from "./workspace-model";
+import { AttachmentWrite, createWorkspaceStorage, dataUrlToBlob } from "./workspace-storage";
+
+const shortDateFormatter = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "numeric", day: "numeric", timeZone: "UTC" });
+const dateTimeFormatter = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC" });
 
 type Tool = "select" | "text" | "draw" | "shape" | "lasso";
-type ViewMode = "notebook" | "canvas";
 type SidebarTab = "files" | "pages" | "search";
-type Template = "plain" | "ruled" | "grid" | "dots";
-
-type TextBlock = {
-  id: string;
-  content: string;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  kind?: "title" | "body" | "callout";
+type InspectorTab = "references" | "properties" | "trash";
+type TransformableKind = "text" | "shape" | "image" | "pdf" | "region";
+type SelectedObject = ObjectRef & { kind: TransformableKind };
+type LinkDraft = { source: ObjectRef; rect?: Transform; inlineBlockId?: string; repairLinkId?: string };
+type NavEntry = { noteId: string; pageId: string; selected?: SelectedObject; canvas: Note["canvas"]; notebookZoom: number; scrollX: number; scrollY: number };
+type TransformGesture = {
+  ref: SelectedObject;
+  action: "move" | "resize" | "rotate";
+  start: { x: number; y: number };
+  original: Transform;
 };
 
-type Stroke = { id: string; color: string; size: number; points: { x: number; y: number }[] };
-type Region = { id: string; x: number; y: number; width: number; height: number; targetNoteId: string; label: string };
-type Attachment = { id: string; name: string; mime: string; dataUrl?: string; x: number; y: number; width: number };
-
-type Page = {
-  id: string;
-  title: string;
-  template: Template;
-  blocks: TextBlock[];
-  strokes: Stroke[];
-  regions: Region[];
-  attachments: Attachment[];
-  background?: string;
+const legacyExtraction = async (legacy: unknown) => {
+  const clone = structuredClone(legacy) as { notes?: Array<{ pages?: Array<Record<string, unknown>> }> };
+  const attachments: AttachmentWrite[] = [];
+  for (const note of clone.notes ?? []) {
+    for (const page of note.pages ?? []) {
+      for (const item of (Array.isArray(page.attachments) ? page.attachments : []) as Array<Record<string, unknown>>) {
+        if (typeof item.dataUrl !== "string") continue;
+        const id = String(item.id || createId("asset"));
+        const blob = dataUrlToBlob(item.dataUrl);
+        attachments.push({ id, blob, name: String(item.name || id), mime: String(item.mime || blob.type) });
+        item.assetId = id;
+        item.size = blob.size;
+        delete item.dataUrl;
+      }
+      if (typeof page.background === "string") {
+        const id = createId("background");
+        const blob = dataUrlToBlob(page.background);
+        attachments.push({ id, blob, name: "Page template", mime: blob.type });
+        page.backgroundAssetId = id;
+        delete page.background;
+      }
+    }
+  }
+  return { workspace: migrateLegacyWorkspace(clone), attachments };
 };
 
-type Note = {
-  id: string;
-  title: string;
-  folder: string;
-  pages: Page[];
-  mode: ViewMode;
-  font: string;
-  lineHeight: number;
-  updated: string;
-};
-
-type NoteLink = {
-  id: string;
-  sourceNoteId: string;
-  sourcePageId: string;
-  targetNoteId: string;
-  targetPageId?: string;
-  label: string;
-  context: string;
-};
-
-type StoredWorkspace = { notes: Note[]; links: NoteLink[] };
-
-const uid = () => Math.random().toString(36).slice(2, 9);
-const STORAGE_KEY = "lattice-v1-workspace";
-
-const starterWorkspace: StoredWorkspace = {
-  notes: [
-    {
-      id: "systems-note",
-      title: "A system for connected thought",
-      folder: "Ideas / Knowledge systems",
-      mode: "notebook",
-      font: "Inter",
-      lineHeight: 1.65,
-      updated: "Just now",
-      pages: [
-        {
-          id: "systems-1",
-          title: "Working premise",
-          template: "ruled",
-          strokes: [],
-          attachments: [],
-          regions: [
-            { id: "region-1", x: 86, y: 615, width: 310, height: 118, targetNoteId: "source-note", label: "Source material" },
-          ],
-          blocks: [
-            { id: "block-1", kind: "title", content: "A system for connected thought", x: 82, y: 72, width: 620, height: 70 },
-            {
-              id: "block-2",
-              kind: "body",
-              content:
-                "The useful unit is not the file—it is the idea. A paragraph, sketch, page region, or imported source can remain where it belongs while becoming an entrance into related material.",
-              x: 82,
-              y: 165,
-              width: 650,
-              height: 150,
-            },
-            {
-              id: "block-3",
-              kind: "callout",
-              content:
-                "Design principle\nKeep the surface quiet. Complexity should emerge through use: create, select, link, follow, return.",
-              x: 82,
-              y: 355,
-              width: 650,
-              height: 145,
-            },
-            {
-              id: "block-4",
-              kind: "body",
-              content:
-                "Every destination remembers what points to it. Back and Forward preserve the journey; References preserve the surrounding network.",
-              x: 82,
-              y: 560,
-              width: 650,
-              height: 150,
-            },
-          ],
-        },
-        {
-          id: "systems-2",
-          title: "Interaction model",
-          template: "dots",
-          strokes: [],
-          regions: [],
-          attachments: [],
-          blocks: [
-            { id: "block-5", kind: "title", content: "Interaction model", x: 82, y: 72, width: 620, height: 70 },
-            {
-              id: "block-6",
-              kind: "body",
-              content:
-                "Mouse and keyboard first. Select material, press ⌘K, choose a destination, and keep thinking. The visual language stays familiar: blue means traversable.",
-              x: 82,
-              y: 175,
-              width: 640,
-              height: 170,
-            },
-          ],
-        },
-        {
-          id: "systems-3",
-          title: "Open questions",
-          template: "grid",
-          strokes: [],
-          regions: [],
-          attachments: [],
-          blocks: [
-            { id: "block-7", kind: "title", content: "Open questions", x: 82, y: 72, width: 620, height: 70 },
-            {
-              id: "block-8",
-              kind: "body",
-              content: "• How visible should lasso regions remain?\n• When should a linked excerpt update versus remain a snapshot?\n• How much structure should templates be allowed to impose?",
-              x: 82,
-              y: 175,
-              width: 640,
-              height: 210,
-            },
-          ],
-        },
-      ],
-    },
-    {
-      id: "source-note",
-      title: "Source material & excerpts",
-      folder: "Research / Sources",
-      mode: "notebook",
-      font: "Source Serif 4",
-      lineHeight: 1.7,
-      updated: "12 min ago",
-      pages: [
-        {
-          id: "source-1",
-          title: "Reading notes",
-          template: "plain",
-          strokes: [],
-          regions: [],
-          attachments: [],
-          blocks: [
-            { id: "source-block-1", kind: "title", content: "Source material & excerpts", x: 82, y: 72, width: 640, height: 70 },
-            {
-              id: "source-block-2",
-              kind: "body",
-              content:
-                "Imported documents can sit beside interpretation without losing their original context. A page, crop, or image region becomes addressable while the source remains intact.",
-              x: 82,
-              y: 175,
-              width: 640,
-              height: 170,
-            },
-          ],
-        },
-        { id: "source-2", title: "PDF excerpts", template: "plain", strokes: [], regions: [], attachments: [], blocks: [] },
-      ],
-    },
-    {
-      id: "capture-note",
-      title: "Quick capture",
-      folder: "Inbox",
-      mode: "canvas",
-      font: "Inter",
-      lineHeight: 1.55,
-      updated: "Yesterday",
-      pages: [
-        {
-          id: "capture-1",
-          title: "Loose thoughts",
-          template: "dots",
-          strokes: [],
-          regions: [],
-          attachments: [],
-          blocks: [
-            { id: "capture-block-1", kind: "callout", content: "Start anywhere. Organize when the connection becomes useful.", x: 120, y: 145, width: 390, height: 150 },
-            { id: "capture-block-2", kind: "body", content: "What would make returning to this idea effortless?", x: 585, y: 380, width: 360, height: 130 },
-          ],
-        },
-      ],
-    },
-  ],
-  links: [
-    {
-      id: "link-1",
-      sourceNoteId: "systems-note",
-      sourcePageId: "systems-1",
-      targetNoteId: "source-note",
-      targetPageId: "source-1",
-      label: "Source material",
-      context: "Lasso region on Working premise",
-    },
-    {
-      id: "link-2",
-      sourceNoteId: "capture-note",
-      sourcePageId: "capture-1",
-      targetNoteId: "systems-note",
-      targetPageId: "systems-1",
-      label: "Connected thought",
-      context: "Linked from Quick capture",
-    },
-  ],
-};
+const storage = createWorkspaceStorage<WorkspaceDocument>({
+  schemaVersion: WORKSPACE_SCHEMA_VERSION,
+  validate: isWorkspaceDocument,
+  migrations: [{ from: 1, to: WORKSPACE_SCHEMA_VERSION, migrate: migrateLegacyWorkspace }],
+  extractLegacyWorkspace: legacyExtraction,
+});
 
 const toolItems: { id: Tool; label: string; icon: typeof MousePointer2; key: string }[] = [
   { id: "select", label: "Select", icon: MousePointer2, key: "V" },
@@ -280,602 +82,1089 @@ const toolItems: { id: Tool; label: string; icon: typeof MousePointer2; key: str
   { id: "lasso", label: "Lasso link", icon: BoxSelect, key: "L" },
 ];
 
-function DrawingLayer({ strokes, active, color, size, onChange }: { strokes: Stroke[]; active: boolean; color: string; size: number; onChange: (strokes: Stroke[]) => void }) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const drawing = useRef<Stroke | null>(null);
+const objectTransform = (page: Page, ref: SelectedObject): Transform | undefined => {
+  if (ref.kind === "text" || ref.kind === "shape") return page.blocks.find((item) => item.id === ref.id);
+  if (ref.kind === "image" || ref.kind === "pdf") return page.attachments.find((item) => item.id === ref.id);
+  return page.regions.find((item) => item.id === ref.id);
+};
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ratio = window.devicePixelRatio || 1;
-    canvas.width = 820 * ratio;
-    canvas.height = 1060 * ratio;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    ctx.scale(ratio, ratio);
-    ctx.clearRect(0, 0, 820, 1060);
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    strokes.forEach((stroke) => {
-      if (stroke.points.length < 2) return;
-      ctx.beginPath();
-      ctx.strokeStyle = stroke.color;
-      ctx.lineWidth = stroke.size;
-      ctx.moveTo(stroke.points[0].x, stroke.points[0].y);
-      stroke.points.slice(1).forEach((point) => ctx.lineTo(point.x, point.y));
-      ctx.stroke();
-    });
-  }, [strokes]);
-
-  const point = (event: ReactPointerEvent<HTMLCanvasElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    return { x: ((event.clientX - rect.left) / rect.width) * 820, y: ((event.clientY - rect.top) / rect.height) * 1060 };
-  };
-
+function DrawingLayer({ strokes }: { strokes: Page["strokes"] }) {
   return (
-    <canvas
-      ref={canvasRef}
-      className={`drawing-layer ${active ? "is-active" : ""}`}
-      aria-label="Drawing layer"
-      onPointerDown={(event) => {
-        if (!active) return;
-        event.currentTarget.setPointerCapture(event.pointerId);
-        drawing.current = { id: uid(), color, size, points: [point(event)] };
-      }}
-      onPointerMove={(event) => {
-        if (!drawing.current) return;
-        drawing.current.points.push(point(event));
-        onChange([...strokes, { ...drawing.current }]);
-      }}
-      onPointerUp={() => {
-        if (!drawing.current) return;
-        onChange([...strokes.filter((stroke) => stroke.id !== drawing.current?.id), drawing.current]);
-        drawing.current = null;
-      }}
-    />
+    <svg className="drawing-layer" width="1" height="1" aria-hidden="true">
+      {strokes.map((stroke) => (
+        <polyline
+          key={stroke.id}
+          points={stroke.points.map((point) => `${point.x},${point.y}`).join(" ")}
+          fill="none"
+          stroke={stroke.color}
+          strokeWidth={stroke.size}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          vectorEffect="non-scaling-stroke"
+        />
+      ))}
+    </svg>
+  );
+}
+
+function TransformHandles({ onResize, onRotate }: {
+  onResize: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onRotate: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+}) {
+  return (
+    <>
+      <button className="rotate-handle" aria-label="Rotate selected object" onPointerDown={onRotate}><RotateCw size={12} /></button>
+      <button className="resize-handle" aria-label="Resize selected object" onPointerDown={onResize} />
+    </>
   );
 }
 
 export function Workspace() {
-  const [workspace, setWorkspace] = useState<StoredWorkspace>(starterWorkspace);
+  const [history, setHistory] = useState<HistoryState<WorkspaceDocument>>(() => createHistory(starterWorkspace));
+  const historyRef = useRef(history);
+  useEffect(() => { historyRef.current = history; }, [history]);
+  const workspace = history.present;
   const [ready, setReady] = useState(false);
   const [activeNoteId, setActiveNoteId] = useState("systems-note");
   const [activePageId, setActivePageId] = useState("systems-1");
+  const [selected, setSelected] = useState<SelectedObject | undefined>();
+  const [highlightedId, setHighlightedId] = useState<string | undefined>();
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>("files");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("references");
   const [tool, setTool] = useState<Tool>("select");
   const [searchQuery, setSearchQuery] = useState("");
-  const [zoom, setZoom] = useState(78);
-  const [saved, setSaved] = useState(true);
+  const [notebookZoom, setNotebookZoom] = useState(78);
+  const [saveState, setSaveState] = useState<"saved" | "saving" | "error">("saved");
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [brushColor, setBrushColor] = useState("#2d4058");
   const [brushSize, setBrushSize] = useState(3);
-  const [linkModal, setLinkModal] = useState<{ rect: { x: number; y: number; width: number; height: number } } | null>(null);
+  const [linkDraft, setLinkDraft] = useState<LinkDraft | null>(null);
+  const [linkSearch, setLinkSearch] = useState("");
   const [toast, setToast] = useState<string | null>(null);
-  const [navHistory, setNavHistory] = useState<{ noteId: string; pageId: string }[]>([{ noteId: "systems-note", pageId: "systems-1" }]);
+  const [navHistory, setNavHistory] = useState<NavEntry[]>([{ noteId: "systems-note", pageId: "systems-1", canvas: { panX: 20, panY: 35, zoom: .82 }, notebookZoom: 78, scrollX: 0, scrollY: 0 }]);
   const [historyIndex, setHistoryIndex] = useState(0);
-  const [dragging, setDragging] = useState<{ blockId: string; offsetX: number; offsetY: number } | null>(null);
+  const [transformGesture, setTransformGesture] = useState<TransformGesture | null>(null);
+  const [drawingStrokeId, setDrawingStrokeId] = useState<string | null>(null);
+  const [lassoRect, setLassoRect] = useState<Transform | null>(null);
+  const [panning, setPanning] = useState<{ x: number; y: number; panX: number; panY: number } | null>(null);
+  const [spaceDown, setSpaceDown] = useState(false);
+  const [assetUrls, setAssetUrls] = useState<Record<string, string>>({});
+  const assetUrlsRef = useRef<Record<string, string>>({});
+  const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
+  const [focusedFolderId, setFocusedFolderId] = useState<string | null>(null);
+  const [draggedPageId, setDraggedPageId] = useState<string | null>(null);
+  const [formatState, setFormatState] = useState({ bold: false, italic: false, underline: false });
+  const interactionStart = useRef<WorkspaceDocument | null>(null);
   const lassoStart = useRef<{ x: number; y: number } | null>(null);
-  const [lassoRect, setLassoRect] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
+  const activeEditorRef = useRef<HTMLDivElement | null>(null);
+  const inlineRangeRef = useRef<Range | null>(null);
+  const formattingRangeRef = useRef<Range | null>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const canvasAreaRef = useRef<HTMLDivElement>(null);
+  const notebookScrollRef = useRef<HTMLDivElement>(null);
+  const exportUrlRef = useRef<string | null>(null);
   const stickerInput = useRef<HTMLInputElement>(null);
   const templateInput = useRef<HTMLInputElement>(null);
+  const workspaceImportInput = useRef<HTMLInputElement>(null);
+  const linkDialogRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  const activeNote = workspace.notes.find((note) => note.id === activeNoteId) ?? workspace.notes[0];
+  const activePage = activeNote.pages.find((page) => page.id === activePageId) ?? activeNote.pages[0];
+
+  const applyWorkspace = useCallback((updater: (current: WorkspaceDocument) => WorkspaceDocument, record = true) => {
+    setSaveState("saving");
+    setHistory((current) => {
+      const next = updater(current.present);
+      if (next === current.present) return current;
+      return record ? commitHistory(current, next) : { ...current, present: next };
+    });
+  }, []);
+
+  const beginInteraction = useCallback(() => {
+    if (!interactionStart.current) interactionStart.current = structuredClone(historyRef.current.present);
+  }, []);
+
+  const finishInteraction = useCallback(() => {
+    const before = interactionStart.current;
+    interactionStart.current = null;
+    if (!before) return;
+    setHistory((current) => ({ past: [...current.past, before].slice(-80), present: current.present, future: [] }));
+  }, []);
+
+  const updateNote = useCallback((noteId: string, updater: (note: Note) => Note, record = true) => {
+    applyWorkspace((current) => ({
+      ...current, updatedAt: new Date().toISOString(),
+      notes: current.notes.map((note) => note.id === noteId ? updater(note) : note),
+    }), record);
+  }, [applyWorkspace]);
+
+  const updatePage = useCallback((updater: (page: Page) => Page, record = true) => {
+    updateNote(activeNote.id, (note) => ({
+      ...note, updatedAt: new Date().toISOString(),
+      pages: note.pages.map((page) => page.id === activePage.id ? updater(page) : page),
+    }), record);
+  }, [activeNote.id, activePage.id, updateNote]);
+
+  const refreshAssetUrls = useCallback(async (document = historyRef.current.present) => {
+    const ids = new Set<string>();
+    document.notes.forEach((note) => note.pages.forEach((page) => {
+      if (page.backgroundAssetId) ids.add(page.backgroundAssetId);
+      page.attachments.forEach((attachment) => ids.add(attachment.assetId));
+    }));
+    const next: Record<string, string> = {};
+    await Promise.all([...ids].map(async (id) => {
+      const attachment = await storage.getAttachment(id);
+      if (attachment) next[id] = URL.createObjectURL(attachment.blob);
+    }));
+    setAssetUrls((current) => {
+      Object.values(current).forEach((url) => URL.revokeObjectURL(url));
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      const stored = window.localStorage.getItem(STORAGE_KEY);
-      if (stored) {
-        try {
-          const parsed = JSON.parse(stored) as StoredWorkspace;
-          if (parsed.notes?.length) setWorkspace(parsed);
-        } catch {
-          window.localStorage.removeItem(STORAGE_KEY);
-        }
+    let cancelled = false;
+    void storage.loadWorkspace(starterWorkspace).then((result) => {
+      if (cancelled) return;
+      setHistory(createHistory(result.workspace));
+      const firstNote = result.workspace.notes[0];
+      if (!result.workspace.notes.some((note) => note.id === activeNoteId)) {
+        setActiveNoteId(firstNote.id);
+        setActivePageId(firstNote.pages[0].id);
       }
       setReady(true);
-    }, 0);
-    return () => window.clearTimeout(timer);
+      setSaveState("saved");
+      return refreshAssetUrls(result.workspace);
+    }).catch((error: unknown) => {
+      if (cancelled) return;
+      setReady(true);
+      setSaveState("error");
+      setSaveError(error instanceof Error ? error.message : "The workspace could not be opened.");
+    });
+    return () => { cancelled = true; };
+  // The initial active ids and refresh function are intentionally captured once.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     if (!ready) return;
     const timer = window.setTimeout(() => {
-      try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(workspace));
-        setSaved(true);
-      } catch {
-        setToast("Storage is full. Remove a large attachment and try again.");
-      }
-    }, 450);
+      void storage.saveWorkspace(workspace).then(() => {
+        setSaveState("saved");
+        setSaveError(null);
+      }).catch((error: unknown) => {
+        setSaveState("error");
+        setSaveError(error instanceof Error ? error.message : "Changes could not be saved.");
+      });
+    }, 350);
     return () => window.clearTimeout(timer);
   }, [workspace, ready]);
 
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 2600);
+    const timer = window.setTimeout(() => setToast(null), 2800);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  const activeNote = workspace.notes.find((note) => note.id === activeNoteId) ?? workspace.notes[0];
-  const activePage = activeNote.pages.find((page) => page.id === activePageId) ?? activeNote.pages[0];
-  const incomingLinks = workspace.links.filter((link) => link.targetNoteId === activeNote.id);
-  const outgoingLinks = workspace.links.filter((link) => link.sourceNoteId === activeNote.id && link.sourcePageId === activePage.id);
+  useEffect(() => {
+    const rememberSelection = () => {
+      const selection = window.getSelection();
+      const editor = activeEditorRef.current;
+      if (selection?.rangeCount && editor?.contains(selection.anchorNode)) {
+        formattingRangeRef.current = selection.getRangeAt(0).cloneRange();
+        setFormatState({ bold: document.queryCommandState("bold"), italic: document.queryCommandState("italic"), underline: document.queryCommandState("underline") });
+      }
+    };
+    document.addEventListener("selectionchange", rememberSelection);
+    return () => document.removeEventListener("selectionchange", rememberSelection);
+  }, []);
 
-  const searchResults = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-    if (!query) return workspace.notes;
-    return workspace.notes.filter((note) => note.title.toLowerCase().includes(query) || note.folder.toLowerCase().includes(query) || note.pages.some((page) => page.blocks.some((block) => block.content.toLowerCase().includes(query))));
-  }, [searchQuery, workspace.notes]);
+  useEffect(() => {
+    if (linkDraft) {
+      previousFocusRef.current ??= document.activeElement as HTMLElement | null;
+      return;
+    }
+    previousFocusRef.current?.focus();
+    previousFocusRef.current = null;
+  }, [linkDraft]);
 
-  const updateNote = (noteId: string, updater: (note: Note) => Note) => {
-    setSaved(false);
-    setWorkspace((current) => ({ ...current, notes: current.notes.map((note) => (note.id === noteId ? updater(note) : note)) }));
-  };
+  useEffect(() => { assetUrlsRef.current = assetUrls; }, [assetUrls]);
 
-  const updatePage = (updater: (page: Page) => Page) => {
-    updateNote(activeNote.id, (note) => ({ ...note, updated: "Just now", pages: note.pages.map((page) => (page.id === activePage.id ? updater(page) : page)) }));
-  };
+  useEffect(() => () => {
+    Object.values(assetUrlsRef.current).forEach((url) => URL.revokeObjectURL(url));
+    if (exportUrlRef.current) URL.revokeObjectURL(exportUrlRef.current);
+    storage.close();
+  }, []);
 
-  const navigateTo = (noteId: string, pageId?: string, record = true) => {
-    const note = workspace.notes.find((item) => item.id === noteId);
+  const currentNavEntry = useCallback((): NavEntry => ({
+    noteId: activeNote.id, pageId: activePage.id, selected, canvas: { ...activeNote.canvas },
+    notebookZoom, scrollX: notebookScrollRef.current?.scrollLeft ?? 0, scrollY: notebookScrollRef.current?.scrollTop ?? 0,
+  }), [activeNote, activePage.id, notebookZoom, selected]);
+
+  const navigateTo = useCallback((noteId: string, pageId?: string, object?: ObjectRef, record = true) => {
+    const note = historyRef.current.present.notes.find((item) => item.id === noteId);
     if (!note) return;
-    const destinationPage = pageId && note.pages.some((page) => page.id === pageId) ? pageId : note.pages[0].id;
-    setActiveNoteId(noteId);
-    setActivePageId(destinationPage);
+    const destinationPage = note.pages.find((page) => page.id === pageId) ?? note.pages[0];
+    setActiveNoteId(note.id);
+    setActivePageId(destinationPage.id);
+    const selectableKinds: TransformableKind[] = ["text", "shape", "image", "pdf", "region"];
+    const nextSelection = object && selectableKinds.includes(object.kind as TransformableKind) ? object as SelectedObject : undefined;
+    setSelected(nextSelection);
+    setHighlightedId(object?.id);
     if (record) {
-      const next = navHistory.slice(0, historyIndex + 1).concat({ noteId, pageId: destinationPage });
-      setNavHistory(next);
-      setHistoryIndex(next.length - 1);
+      const base = navHistory.slice(0, historyIndex + 1);
+      base[historyIndex] = currentNavEntry();
+      const next: NavEntry = { noteId: note.id, pageId: destinationPage.id, selected: nextSelection, canvas: { ...note.canvas }, notebookZoom: 78, scrollX: 0, scrollY: 0 };
+      setNavHistory([...base, next]);
+      setHistoryIndex(base.length);
+    }
+    window.setTimeout(() => setHighlightedId(undefined), 1600);
+  }, [currentNavEntry, historyIndex, navHistory]);
+
+  const followRef = useCallback((target: ObjectRef) => {
+    if (target.kind === "folder") {
+      setSidebarOpen(true);
+      setSidebarTab("files");
+      setFocusedFolderId(target.id);
+      const folder = historyRef.current.present.folders.find((item) => item.id === target.id);
+      setToast(folder ? `Opened ${folder.name}` : "That folder no longer exists");
+      window.setTimeout(() => setFocusedFolderId(null), 1800);
+      return;
+    }
+    const noteId = target.noteId ?? (target.kind === "note" ? target.id : undefined);
+    if (!noteId) return;
+    navigateTo(noteId, target.pageId ?? (target.kind === "page" ? target.id : undefined), target);
+  }, [navigateTo]);
+
+  const moveNavigationHistory = useCallback((direction: -1 | 1) => {
+    const index = historyIndex + direction;
+    const entry = navHistory[index];
+    if (!entry) return;
+    setHistoryIndex(index);
+    setActiveNoteId(entry.noteId);
+    setActivePageId(entry.pageId);
+    setSelected(entry.selected);
+    setNotebookZoom(entry.notebookZoom);
+    updateNote(entry.noteId, (note) => ({ ...note, canvas: entry.canvas }), false);
+    window.setTimeout(() => notebookScrollRef.current?.scrollTo(entry.scrollX, entry.scrollY), 0);
+  }, [historyIndex, navHistory, updateNote]);
+
+  const toWorld = useCallback((clientX: number, clientY: number) => {
+    if (activeNote.mode === "canvas") {
+      const rect = canvasAreaRef.current?.getBoundingClientRect();
+      if (!rect) return { x: 0, y: 0 };
+      return {
+        x: (clientX - rect.left - activeNote.canvas.panX) / activeNote.canvas.zoom,
+        y: (clientY - rect.top - activeNote.canvas.panY) / activeNote.canvas.zoom,
+      };
+    }
+    const rect = stageRef.current?.getBoundingClientRect();
+    if (!rect) return { x: 0, y: 0 };
+    return { x: ((clientX - rect.left) / rect.width) * 820, y: ((clientY - rect.top) / rect.height) * 1060 };
+  }, [activeNote]);
+
+  const updateSelectedTransform = useCallback((ref: SelectedObject, transform: Partial<Transform>, record = false) => {
+    updatePage((page) => {
+      if (ref.kind === "text" || ref.kind === "shape") return { ...page, blocks: page.blocks.map((item) => item.id === ref.id ? { ...item, ...transform } : item) };
+      if (ref.kind === "image" || ref.kind === "pdf") return { ...page, attachments: page.attachments.map((item) => item.id === ref.id ? { ...item, ...transform } : item) };
+      return { ...page, regions: page.regions.map((item) => item.id === ref.id ? { ...item, ...transform } : item) };
+    }, record);
+  }, [updatePage]);
+
+  const startTransform = (event: ReactPointerEvent, ref: SelectedObject, action: TransformGesture["action"]) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const original = objectTransform(activePage, ref);
+    if (!original) return;
+    beginInteraction();
+    setSelected(ref);
+    setTransformGesture({ ref, action, start: toWorld(event.clientX, event.clientY), original: { ...original } });
+    (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
+  };
+
+  const deleteSelected = useCallback(() => {
+    if (!selected) return;
+    const removed = selected.kind === "text" || selected.kind === "shape"
+      ? activePage.blocks.find((item) => item.id === selected.id)
+      : selected.kind === "image" || selected.kind === "pdf"
+        ? activePage.attachments.find((item) => item.id === selected.id)
+        : activePage.regions.find((item) => item.id === selected.id);
+    if (!removed) return;
+    applyWorkspace((current) => ({
+      ...current,
+      notes: current.notes.map((note) => note.id !== activeNote.id ? note : {
+        ...note,
+        pages: note.pages.map((page) => page.id !== activePage.id ? page : {
+          ...page,
+          blocks: page.blocks.filter((item) => item.id !== selected.id),
+          attachments: page.attachments.filter((item) => item.id !== selected.id),
+          regions: page.regions.filter((item) => item.id !== selected.id),
+        }),
+      }),
+      links: current.links.map((link) => link.source.id === selected.id || link.target.id === selected.id ? { ...link, broken: true } : link),
+      trash: [...current.trash, { id: createId("trash"), kind: "object", parentId: activePage.id, data: { ref: selected, value: removed, noteId: activeNote.id }, deletedAt: new Date().toISOString() }],
+    }));
+    setSelected(undefined);
+  }, [activeNote.id, activePage, applyWorkspace, selected]);
+
+  const handlePointerMove = (event: ReactPointerEvent) => {
+    if (panning) {
+      updateNote(activeNote.id, (note) => ({ ...note, canvas: { ...note.canvas, panX: panning.panX + event.clientX - panning.x, panY: panning.panY + event.clientY - panning.y } }), false);
+      return;
+    }
+    const point = toWorld(event.clientX, event.clientY);
+    if (drawingStrokeId) {
+      updatePage((page) => ({
+        ...page,
+        strokes: page.strokes.map((stroke) => stroke.id === drawingStrokeId
+          ? { ...stroke, points: [...stroke.points, point] }
+          : stroke),
+      }), false);
+      return;
+    }
+    if (transformGesture) {
+      const deltaX = point.x - transformGesture.start.x;
+      const deltaY = point.y - transformGesture.start.y;
+      if (transformGesture.action === "move") {
+        updateSelectedTransform(transformGesture.ref, { x: transformGesture.original.x + deltaX, y: transformGesture.original.y + deltaY });
+      } else if (transformGesture.action === "resize") {
+        updateSelectedTransform(transformGesture.ref, {
+          width: Math.max(80, transformGesture.original.width + deltaX),
+          height: Math.max(60, transformGesture.original.height + deltaY),
+        });
+      } else {
+        const center = { x: transformGesture.original.x + transformGesture.original.width / 2, y: transformGesture.original.y + transformGesture.original.height / 2 };
+        const startAngle = Math.atan2(transformGesture.start.y - center.y, transformGesture.start.x - center.x);
+        const angle = Math.atan2(point.y - center.y, point.x - center.x);
+        const degrees = transformGesture.original.rotation + ((angle - startAngle) * 180) / Math.PI;
+        updateSelectedTransform(transformGesture.ref, { rotation: event.shiftKey ? Math.round(degrees / 15) * 15 : degrees });
+      }
+    }
+    if (lassoStart.current) {
+      const start = lassoStart.current;
+      setLassoRect({ x: Math.min(start.x, point.x), y: Math.min(start.y, point.y), width: Math.abs(point.x - start.x), height: Math.abs(point.y - start.y), rotation: 0 });
     }
   };
 
-  const moveHistory = (direction: -1 | 1) => {
-    const nextIndex = historyIndex + direction;
-    const destination = navHistory[nextIndex];
-    if (!destination) return;
-    setHistoryIndex(nextIndex);
-    navigateTo(destination.noteId, destination.pageId, false);
+  const endPointerGesture = () => {
+    if (transformGesture || panning || drawingStrokeId) finishInteraction();
+    if (lassoStart.current && lassoRect && lassoRect.width > 24 && lassoRect.height > 24) {
+      setLinkDraft({ source: { kind: "region", id: createId("region"), noteId: activeNote.id, pageId: activePage.id }, rect: lassoRect });
+    }
+    setTransformGesture(null);
+    setDrawingStrokeId(null);
+    setPanning(null);
+    lassoStart.current = null;
+    setLassoRect(null);
   };
 
-  const createNote = () => {
-    const noteId = `note-${uid()}`;
-    const pageId = `page-${uid()}`;
-    const note: Note = {
-      id: noteId,
-      title: "Untitled note",
-      folder: "Inbox",
-      mode: "notebook",
-      font: "Inter",
-      lineHeight: 1.6,
-      updated: "Just now",
-      pages: [
-        {
-          id: pageId,
-          title: "Page 1",
-          template: "plain",
-          strokes: [],
-          regions: [],
-          attachments: [],
-          blocks: [
-            { id: `block-${uid()}`, kind: "title", content: "Untitled note", x: 82, y: 72, width: 640, height: 72 },
-            { id: `block-${uid()}`, kind: "body", content: "Start writing…", x: 82, y: 175, width: 640, height: 180 },
-          ],
-        },
-      ],
+  const addBlock = (kind: "body" | "shape", point: { x: number; y: number }) => {
+    const block: TextBlock = {
+      id: createId("block"), type: kind === "shape" ? "shape" : "text", kind,
+      html: kind === "shape" ? "<div>New idea</div>" : "<div>Type here…</div>",
+      x: point.x, y: point.y, width: kind === "shape" ? 240 : 340, height: 130, rotation: 0,
     };
-    setSaved(false);
-    setWorkspace((current) => ({ ...current, notes: [note, ...current.notes] }));
-    setSidebarTab("files");
-    setActiveNoteId(noteId);
-    setActivePageId(pageId);
-    const next = navHistory.slice(0, historyIndex + 1).concat({ noteId, pageId });
-    setNavHistory(next);
-    setHistoryIndex(next.length - 1);
-    setToast("New note created in Inbox");
+    updatePage((page) => ({ ...page, blocks: [...page.blocks, block] }));
+    setSelected({ kind: block.type, id: block.id, noteId: activeNote.id, pageId: activePage.id });
+    setTool("select");
   };
 
-  const createPage = () => {
-    const pageId = `page-${uid()}`;
-    const page: Page = {
-      id: pageId,
-      title: `Page ${activeNote.pages.length + 1}`,
-      template: activePage.template,
-      strokes: [],
-      regions: [],
-      attachments: [],
-      blocks: [{ id: `block-${uid()}`, kind: "body", content: "Start writing…", x: 82, y: 92, width: 640, height: 220 }],
+  const handleSurfacePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement;
+    if (target.closest(".surface-heading, .tool-rail")) return;
+    if (target.closest(".note-object, .attachment-card, .linked-region") && tool !== "lasso" && tool !== "draw") return;
+    const point = toWorld(event.clientX, event.clientY);
+    if (activeNote.mode === "canvas" && (spaceDown || event.button === 1)) {
+      beginInteraction();
+      setPanning({ x: event.clientX, y: event.clientY, panX: activeNote.canvas.panX, panY: activeNote.canvas.panY });
+      event.currentTarget.setPointerCapture(event.pointerId);
+      return;
+    }
+    if (tool === "text") addBlock("body", point);
+    else if (tool === "shape") addBlock("shape", point);
+    else if (tool === "draw") {
+      const id = createId("stroke");
+      beginInteraction();
+      updatePage((page) => ({ ...page, strokes: [...page.strokes, { id, color: brushColor, size: brushSize, points: [point], rotation: 0 }] }), false);
+      setDrawingStrokeId(id);
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
+    else if (tool === "lasso") {
+      lassoStart.current = point;
+      setLassoRect({ ...point, width: 0, height: 0, rotation: 0 });
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } else if (tool === "select") setSelected(undefined);
+  };
+
+  const openLinkDialog = useCallback(() => {
+    const selection = window.getSelection();
+    const editor = activeEditorRef.current;
+    if (editor && selection && selection.rangeCount && !selection.isCollapsed && editor.contains(selection.anchorNode)) {
+      inlineRangeRef.current = selection.getRangeAt(0).cloneRange();
+      const blockId = editor.dataset.editorId!;
+      setLinkDraft({ source: { kind: "text", id: createId("span"), noteId: activeNote.id, pageId: activePage.id }, inlineBlockId: blockId });
+      return;
+    }
+    if (selected) setLinkDraft({ source: selected });
+    else setLinkDraft({ source: { kind: "page", id: activePage.id, noteId: activeNote.id, pageId: activePage.id } });
+  }, [activeNote.id, activePage.id, selected]);
+
+  const createLink = (target: ObjectRef, label: string) => {
+    if (!linkDraft) return;
+    const linkId = createId("link");
+    let inlineHtml: string | undefined;
+    if (linkDraft.inlineBlockId && inlineRangeRef.current && activeEditorRef.current) {
+      const range = inlineRangeRef.current;
+      const anchor = document.createElement("a");
+      anchor.href = "#";
+      anchor.dataset.noteId = target.noteId ?? target.id;
+      if (target.pageId) anchor.dataset.pageId = target.pageId;
+      anchor.dataset.objectId = target.id;
+      anchor.dataset.sourceId = linkDraft.source.id;
+      anchor.className = "inline-deep-link";
+      try {
+        range.surroundContents(anchor);
+      } catch {
+        anchor.appendChild(range.extractContents());
+        range.insertNode(anchor);
+      }
+      inlineHtml = activeEditorRef.current.innerHTML;
+      inlineRangeRef.current = null;
+    }
+    applyWorkspace((current) => {
+      const link: LinkRecord = { id: linkId, source: linkDraft.source, target, label, context: `Linked from ${activePage.title}`, createdAt: new Date().toISOString() };
+      const nextLinks = linkDraft.repairLinkId
+        ? current.links.map((existing) => existing.id === linkDraft.repairLinkId ? { ...existing, target, label, broken: false } : existing)
+        : [...current.links, link];
+      return {
+        ...current,
+        links: nextLinks,
+        notes: current.notes.map((note) => note.id !== activeNote.id ? note : {
+          ...note,
+          pages: note.pages.map((page) => page.id !== activePage.id ? page : {
+            ...page,
+            regions: linkDraft.rect ? [...page.regions, { id: linkDraft.source.id, linkId: linkDraft.repairLinkId ?? linkId, label, ...linkDraft.rect }] : page.regions,
+            blocks: inlineHtml && linkDraft.inlineBlockId ? page.blocks.map((block) => block.id === linkDraft.inlineBlockId ? { ...block, html: inlineHtml! } : block) : page.blocks,
+          }),
+        }),
+      };
+    });
+    setLinkDraft(null);
+    setLinkSearch("");
+    setTool("select");
+    setToast("Deep link created");
+  };
+
+  const activateInlineLink = (target: InlineLinkTarget) => followRef({
+    kind: target.objectId ? "text" : target.pageId ? "page" : "note",
+    id: target.objectId ?? target.pageId ?? target.noteId,
+    noteId: target.noteId,
+    pageId: target.pageId,
+  });
+
+  const runFormat = useCallback((command: string, value?: string) => {
+    const editor = activeEditorRef.current;
+    if (!editor) return;
+    editor.focus();
+    if (formattingRangeRef.current) {
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(formattingRangeRef.current);
+    }
+    beginInteraction();
+    document.execCommand(command, false, value);
+    const selection = window.getSelection();
+    if (selection?.rangeCount) formattingRangeRef.current = selection.getRangeAt(0).cloneRange();
+    editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "formatBold" }));
+    finishInteraction();
+    setFormatState({ bold: document.queryCommandState("bold"), italic: document.queryCommandState("italic"), underline: document.queryCommandState("underline") });
+  }, [beginInteraction, finishInteraction]);
+
+  const undo = useCallback(() => {
+    setHistory((current) => undoHistory(current));
+    setSaveState("saving");
+  }, []);
+  const redo = useCallback(() => {
+    setHistory((current) => redoHistory(current));
+    setSaveState("saving");
+  }, []);
+
+  useEffect(() => {
+    const keydown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement;
+      const editing = target.matches("input, textarea, select, [contenteditable=true]");
+      const mod = event.metaKey || event.ctrlKey;
+      if (mod && event.key.toLowerCase() === "z") {
+        event.preventDefault();
+        if (event.shiftKey) redo(); else undo();
+        return;
+      }
+      if (mod && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        openLinkDialog();
+        return;
+      }
+      if (editing && mod && ["b", "i", "u"].includes(event.key.toLowerCase())) {
+        event.preventDefault();
+        runFormat({ b: "bold", i: "italic", u: "underline" }[event.key.toLowerCase()]!);
+        return;
+      }
+      if (event.key === "Escape") {
+        setLinkDraft(null); setSelected(undefined); setWorkspaceMenuOpen(false); setTool("select");
+        return;
+      }
+      if (editing) return;
+      if (event.code === "Space") { event.preventDefault(); setSpaceDown(true); return; }
+      if (event.altKey && event.key === "ArrowLeft") { event.preventDefault(); moveNavigationHistory(-1); return; }
+      if (event.altKey && event.key === "ArrowRight") { event.preventDefault(); moveNavigationHistory(1); return; }
+      if ((event.key === "Delete" || event.key === "Backspace") && selected) { event.preventDefault(); deleteSelected(); return; }
+      if (selected && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) {
+        event.preventDefault();
+        const amount = event.shiftKey ? 10 : 1;
+        const current = objectTransform(activePage, selected);
+        if (!current) return;
+        updateSelectedTransform(selected, {
+          x: current.x + (event.key === "ArrowLeft" ? -amount : event.key === "ArrowRight" ? amount : 0),
+          y: current.y + (event.key === "ArrowUp" ? -amount : event.key === "ArrowDown" ? amount : 0),
+        }, true);
+        return;
+      }
+      if (selected && (event.key === "[" || event.key === "]")) {
+        event.preventDefault();
+        const current = objectTransform(activePage, selected);
+        if (current) updateSelectedTransform(selected, { rotation: current.rotation + (event.key === "[" ? -15 : 15) }, true);
+        return;
+      }
+      const shortcut: Partial<Record<string, Tool>> = { v: "select", t: "text", d: "draw", s: "shape", l: "lasso" };
+      const nextTool = shortcut[event.key.toLowerCase()];
+      if (nextTool) setTool(nextTool);
     };
-    updateNote(activeNote.id, (note) => ({ ...note, pages: [...note.pages, page], updated: "Just now" }));
-    setActivePageId(pageId);
+    const keyup = (event: KeyboardEvent) => { if (event.code === "Space") setSpaceDown(false); };
+    window.addEventListener("keydown", keydown);
+    window.addEventListener("keyup", keyup);
+    return () => { window.removeEventListener("keydown", keydown); window.removeEventListener("keyup", keyup); };
+  }, [activePage, deleteSelected, moveNavigationHistory, openLinkDialog, redo, runFormat, selected, undo, updateSelectedTransform]);
+
+  const importMaterial = async (file: File, asTemplate = false) => {
+    const assetId = createId("asset");
+    const metadata = await storage.putAttachment({ id: assetId, blob: file, name: file.name, mime: file.type });
+    const url = URL.createObjectURL(file);
+    setAssetUrls((current) => ({ ...current, [assetId]: url }));
+    if (asTemplate) {
+      updatePage((page) => ({ ...page, backgroundAssetId: assetId, template: "plain" }));
+      setToast("Image set as page template");
+      return;
+    }
+    const attachment: Attachment = {
+      id: createId("attachment"), assetId, name: file.name, mime: file.type || "application/octet-stream",
+      size: metadata.size, x: activeNote.mode === "canvas" ? 160 : 450, y: activeNote.mode === "canvas" ? 240 : 590,
+      width: file.type === "application/pdf" ? 380 : 300, height: file.type === "application/pdf" ? 440 : 240,
+      rotation: 0, pageNumber: file.type === "application/pdf" ? 1 : undefined,
+    };
+    updatePage((page) => ({ ...page, attachments: [...page.attachments, attachment] }));
+    setSelected({ kind: file.type === "application/pdf" ? "pdf" : "image", id: attachment.id, noteId: activeNote.id, pageId: activePage.id });
+    setToast(file.type === "application/pdf" ? "PDF imported and ready to read" : "Image placed on page");
+  };
+
+  const exportWorkspace = async () => {
+    try {
+      const blob = await storage.exportPortable({ workspace });
+      if (exportUrlRef.current) URL.revokeObjectURL(exportUrlRef.current);
+      exportUrlRef.current = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = exportUrlRef.current;
+      anchor.download = `${workspace.title.replace(/[^a-z0-9]+/gi, "-").toLowerCase() || "workspace"}.lattice`;
+      anchor.click();
+      setToast("Portable workspace exported");
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "Export failed");
+    }
+  };
+
+  const importWorkspace = async (file: File) => {
+    try {
+      const result = await storage.importPortable(file);
+      setHistory(createHistory(result.workspace));
+      const note = result.workspace.notes[0];
+      setActiveNoteId(note.id); setActivePageId(note.pages[0].id); setSelected(undefined);
+      await refreshAssetUrls(result.workspace);
+      setToast(`Workspace imported with ${result.attachmentCount} attachment${result.attachmentCount === 1 ? "" : "s"}`);
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "Import failed");
+    }
+  };
+
+  const addNote = () => {
+    const inbox = workspace.folders.find((folder) => folder.name === "Inbox") ?? workspace.folders[0];
+    const note = createEmptyNote(inbox.id);
+    applyWorkspace((current) => ({ ...current, notes: [note, ...current.notes] }));
+    setActiveNoteId(note.id); setActivePageId(note.pages[0].id); setSidebarTab("files");
+  };
+
+  const addPage = () => {
+    const result = createModelPage(activeNote, activePage.template);
+    updateNote(activeNote.id, () => result.note);
+    setActivePageId(result.page.id);
     setSidebarTab("pages");
   };
 
-  const addTextBlock = (x: number, y: number) => {
-    updatePage((page) => ({ ...page, blocks: [...page.blocks, { id: `block-${uid()}`, content: "Type here…", x, y, width: 320, height: 130, kind: "body" }] }));
-    setTool("select");
+  const duplicatePage = (pageId: string) => {
+    const result = duplicateModelPage(activeNote, pageId);
+    updateNote(activeNote.id, () => result.note);
+    if (result.page) setActivePageId(result.page.id);
   };
 
-  const addShape = (x: number, y: number) => {
-    updatePage((page) => ({ ...page, blocks: [...page.blocks, { id: `block-${uid()}`, content: "New idea", x, y, width: 230, height: 120, kind: "callout" }] }));
-    setTool("select");
+  const removePage = (pageId: string) => {
+    if (activeNote.pages.length <= 1) { setToast("A note must keep at least one page."); return; }
+    const index = activeNote.pages.findIndex((page) => page.id === pageId);
+    applyWorkspace((current) => trashPage(current, activeNote.id, pageId));
+    if (pageId === activePage.id) setActivePageId(activeNote.pages[Math.max(0, index - 1)].id);
   };
 
-  const handleStagePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    const x = ((event.clientX - rect.left) / rect.width) * 820;
-    const y = ((event.clientY - rect.top) / rect.height) * 1060;
-    if (tool === "text") addTextBlock(x, y);
-    if (tool === "shape") addShape(x, y);
-    if (tool === "lasso") {
-      lassoStart.current = { x, y };
-      setLassoRect({ x, y, width: 0, height: 0 });
-      event.currentTarget.setPointerCapture(event.pointerId);
-    }
+  const removeNote = (noteId: string) => {
+    if (workspace.notes.length <= 1) { setToast("A workspace must keep at least one note."); return; }
+    const next = workspace.notes.find((note) => note.id !== noteId)!;
+    applyWorkspace((current) => trashNote(current, noteId));
+    if (noteId === activeNote.id) { setActiveNoteId(next.id); setActivePageId(next.pages[0].id); }
   };
 
-  const handleStagePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    const x = ((event.clientX - rect.left) / rect.width) * 820;
-    const y = ((event.clientY - rect.top) / rect.height) * 1060;
-    if (lassoStart.current) {
-      const start = lassoStart.current;
-      setLassoRect({ x: Math.min(start.x, x), y: Math.min(start.y, y), width: Math.abs(x - start.x), height: Math.abs(y - start.y) });
-    }
-    if (dragging) {
-      updatePage((page) => ({
-        ...page,
-        blocks: page.blocks.map((block) => (block.id === dragging.blockId ? { ...block, x: Math.max(10, x - dragging.offsetX), y: Math.max(10, y - dragging.offsetY) } : block)),
-      }));
-    }
+  const addFolder = () => {
+    const name = window.prompt("Folder name");
+    if (name?.trim()) applyWorkspace((current) => createFolder(current, name));
   };
 
-  const handleStagePointerUp = () => {
-    if (lassoStart.current && lassoRect && lassoRect.width > 28 && lassoRect.height > 28) setLinkModal({ rect: lassoRect });
-    lassoStart.current = null;
-    setDragging(null);
-    if (!linkModal) setLassoRect(null);
+  const editFolder = (folderId: string) => {
+    const folder = workspace.folders.find((item) => item.id === folderId);
+    if (!folder) return;
+    const name = window.prompt("Rename folder", folder.name);
+    if (name?.trim()) applyWorkspace((current) => renameFolder(current, folderId, name));
   };
 
-  const createRegionLink = (targetNoteId: string) => {
-    if (!linkModal) return;
-    const target = workspace.notes.find((note) => note.id === targetNoteId);
-    if (!target) return;
-    const regionId = `region-${uid()}`;
-    updatePage((page) => ({ ...page, regions: [...page.regions, { id: regionId, ...linkModal.rect, targetNoteId, label: target.title }] }));
-    setWorkspace((current) => ({
+  const deleteFolder = (folderId: string) => {
+    const folder = workspace.folders.find((item) => item.id === folderId);
+    const inbox = workspace.folders.find((item) => item.name === "Inbox");
+    if (!folder || !inbox || folder.id === inbox.id) return;
+    if (!window.confirm(`Move notes from “${folder.name}” to Inbox and place the folder in Trash?`)) return;
+    applyWorkspace((current) => ({
       ...current,
-      links: [
-        ...current.links,
-        {
-          id: `link-${uid()}`,
-          sourceNoteId: activeNote.id,
-          sourcePageId: activePage.id,
-          targetNoteId,
-          targetPageId: target.pages[0]?.id,
-          label: target.title,
-          context: `Lasso region on ${activePage.title}`,
-        },
-      ],
+      notes: current.notes.map((note) => note.folderId === folderId ? { ...note, folderId: inbox.id } : note),
+      folders: current.folders.filter((item) => item.id !== folderId).map((item) => item.parentId === folderId ? { ...item, parentId: folder.parentId } : item),
+      trash: [...current.trash, { id: createId("trash"), kind: "folder", parentId: folder.parentId ?? undefined, data: folder, deletedAt: new Date().toISOString() }],
     }));
-    setLinkModal(null);
-    setLassoRect(null);
-    setTool("select");
-    setToast("Linked region created");
   };
 
-  const importFile = (file: File, asTemplate = false) => {
-    if (!file) return;
-    if (file.size > 1_500_000) {
-      setToast("V1 keeps imports under 1.5 MB for local storage.");
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = typeof reader.result === "string" ? reader.result : undefined;
-      if (asTemplate && file.type.startsWith("image/") && dataUrl) {
-        updatePage((page) => ({ ...page, background: dataUrl, template: "plain" }));
-        setToast("Image set as page template");
-        return;
-      }
-      updatePage((page) => ({
-        ...page,
-        attachments: [...page.attachments, { id: `asset-${uid()}`, name: file.name, mime: file.type, dataUrl, x: 450, y: 590, width: 260 }],
+  const moveFolderParent = (folderId: string) => {
+    const folder = workspace.folders.find((item) => item.id === folderId);
+    if (!folder) return;
+    const choice = window.prompt(
+      `Move “${folder.name}” under which folder? Enter a folder name, or leave blank for the workspace root.`,
+      folder.parentId ? workspace.folders.find((item) => item.id === folder.parentId)?.name ?? "" : "",
+    );
+    if (choice === null) return;
+    const parent = choice.trim() ? workspace.folders.find((item) => item.name.toLowerCase() === choice.trim().toLowerCase()) : undefined;
+    if (choice.trim() && !parent) { setToast("No folder with that name was found."); return; }
+    if (parent?.id === folderId) { setToast("A folder cannot contain itself."); return; }
+    const descendants = new Set<string>();
+    const collect = (id: string) => workspace.folders.filter((item) => item.parentId === id).forEach((item) => { descendants.add(item.id); collect(item.id); });
+    collect(folderId);
+    if (parent && descendants.has(parent.id)) { setToast("A folder cannot move inside one of its descendants."); return; }
+    applyWorkspace((current) => ({ ...current, folders: current.folders.map((item) => item.id === folderId ? { ...item, parentId: parent?.id ?? null } : item) }));
+  };
+
+  const restoreItem = (trashId: string) => {
+    const item = workspace.trash.find((candidate) => candidate.id === trashId);
+    if (!item) return;
+    if (item.kind === "folder") {
+      applyWorkspace((current) => ({ ...current, folders: [...current.folders, item.data as WorkspaceDocument["folders"][number]], trash: current.trash.filter((candidate) => candidate.id !== trashId) }));
+    } else if (item.kind === "object") {
+      const payload = item.data as { ref: SelectedObject; value: TextBlock | Attachment | Page["regions"][number]; noteId: string };
+      applyWorkspace((current) => ({
+        ...current,
+        notes: current.notes.map((note) => {
+          if (note.id !== payload.noteId) return note;
+          return {
+            ...note,
+            pages: note.pages.map((page) => {
+              if (page.id !== item.parentId) return page;
+              return {
+                ...page,
+                blocks: payload.ref.kind === "text" || payload.ref.kind === "shape" ? [...page.blocks, payload.value as TextBlock] : page.blocks,
+                attachments: payload.ref.kind === "image" || payload.ref.kind === "pdf" ? [...page.attachments, payload.value as Attachment] : page.attachments,
+                regions: payload.ref.kind === "region" ? [...page.regions, payload.value as Page["regions"][number]] : page.regions,
+              };
+            }),
+          };
+        }),
+        trash: current.trash.filter((candidate) => candidate.id !== trashId),
+        links: current.links.map((link) => link.source.id === payload.ref.id || link.target.id === payload.ref.id ? { ...link, broken: false } : link),
       }));
-      setToast(file.type === "application/pdf" ? "PDF placed on page" : "Image placed on page");
-    };
-    reader.readAsDataURL(file);
+    } else applyWorkspace((current) => restoreTrashItem(current, trashId));
   };
 
-  const folders = useMemo(() => {
-    const grouped = new Map<string, Note[]>();
-    workspace.notes.forEach((note) => {
-      const root = note.folder.split(" / ")[0];
-      grouped.set(root, [...(grouped.get(root) ?? []), note]);
+  const permanentlyDelete = async (trashId: string) => {
+    const item = workspace.trash.find((candidate) => candidate.id === trashId);
+    if (!item) return;
+    const candidateIds = new Set<string>();
+    const collectPageAssets = (page: Page) => {
+      if (page.backgroundAssetId) candidateIds.add(page.backgroundAssetId);
+      page.attachments.forEach((attachment) => candidateIds.add(attachment.assetId));
+    };
+    if (item.kind === "note") (item.data as Note).pages.forEach(collectPageAssets);
+    if (item.kind === "page") collectPageAssets(item.data as Page);
+    if (item.kind === "object") {
+      const value = (item.data as { value?: unknown }).value;
+      if (value && typeof value === "object" && "assetId" in value) candidateIds.add(String((value as Attachment).assetId));
+    }
+    const used = new Set<string>();
+    workspace.notes.forEach((note) => note.pages.forEach((page) => {
+      if (page.backgroundAssetId) used.add(page.backgroundAssetId);
+      page.attachments.forEach((attachment) => used.add(attachment.assetId));
+    }));
+    await Promise.all([...candidateIds].filter((id) => !used.has(id)).map((id) => storage.deleteAttachment(id)));
+    applyWorkspace((current) => removeTrashItem(current, trashId));
+    await refreshAssetUrls();
+  };
+
+  const selectedTarget = selected ?? { kind: "page", id: activePage.id, noteId: activeNote.id, pageId: activePage.id } as ObjectRef;
+  const incomingLinks = backlinksFor(workspace, selectedTarget);
+  const outgoingLinks = outgoingFor(workspace, { kind: "page", id: activePage.id, noteId: activeNote.id, pageId: activePage.id });
+  const selectedTransform = selected ? objectTransform(activePage, selected) : undefined;
+  const path = folderPath(workspace, activeNote.folderId);
+
+  const searchResults = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return workspace.notes.flatMap((note) => note.pages.map((page) => ({ note, page }))).filter(({ note, page }) => {
+      if (!query) return true;
+      return note.title.toLowerCase().includes(query)
+        || page.title.toLowerCase().includes(query)
+        || getFolderName(workspace, note.folderId).toLowerCase().includes(query)
+        || page.blocks.some((block) => stripHtml(block.html).toLowerCase().includes(query));
     });
-    return [...grouped.entries()];
-  }, [workspace.notes]);
+  }, [searchQuery, workspace]);
+
+  const linkTargets = useMemo(() => {
+    const query = linkSearch.trim().toLowerCase();
+    const targets: Array<{ ref: ObjectRef; label: string; detail: string }> = [];
+    workspace.folders.forEach((folder) => targets.push({ ref: { kind: "folder", id: folder.id }, label: folder.name, detail: `Folder · ${getFolderName(workspace, folder.id)}` }));
+    workspace.notes.forEach((note) => note.pages.forEach((page) => {
+      targets.push({ ref: { kind: "page", id: page.id, noteId: note.id, pageId: page.id }, label: note.title, detail: `Page · ${page.title}` });
+      page.blocks.forEach((block) => targets.push({ ref: { kind: block.type, id: block.id, noteId: note.id, pageId: page.id }, label: stripHtml(block.html).slice(0, 58) || "Text block", detail: `${note.title} · ${page.title}` }));
+      page.attachments.forEach((attachment) => targets.push({ ref: { kind: attachment.mime === "application/pdf" ? "pdf" : "image", id: attachment.id, noteId: note.id, pageId: page.id }, label: attachment.name, detail: `${attachment.mime === "application/pdf" ? "PDF" : "Image"} · ${note.title}` }));
+      page.regions.forEach((region) => targets.push({ ref: { kind: "region", id: region.id, noteId: note.id, pageId: page.id }, label: region.label, detail: `Linked region · ${note.title}` }));
+    }));
+    return targets.filter((target) => !query || `${target.label} ${target.detail}`.toLowerCase().includes(query)).slice(0, 80);
+  }, [linkSearch, workspace]);
+
+  const renderFolder = (folderId: string, depth = 0): React.ReactNode => {
+    const folder = workspace.folders.find((item) => item.id === folderId);
+    if (!folder) return null;
+    const notes = workspace.notes.filter((note) => note.folderId === folder.id);
+    const children = workspace.folders.filter((item) => item.parentId === folder.id).sort((a, b) => a.order - b.order);
+    return (
+      <div className="folder-group" key={folder.id} style={{ ["--depth" as string]: depth }}>
+        <div className={`folder-row ${focusedFolderId === folder.id ? "focused" : ""}`} style={{ paddingLeft: 4 + depth * 12 }}>
+          <ChevronDown size={13} /><FolderOpen size={15} /><span>{folder.name}</span><small>{notes.length}</small>
+          <button aria-label={`Rename ${folder.name}`} onClick={() => editFolder(folder.id)}><MoreHorizontal size={13} /></button>
+          <button aria-label={`Move ${folder.name}`} onClick={() => moveFolderParent(folder.id)}><FolderInput size={12} /></button>
+          {folder.name !== "Inbox" && <button aria-label={`Delete ${folder.name}`} onClick={() => deleteFolder(folder.id)}><Trash2 size={12} /></button>}
+        </div>
+        {notes.map((note) => (
+          <div className={`note-row-shell ${note.id === activeNote.id ? "active" : ""}`} key={note.id} style={{ paddingLeft: 20 + depth * 12 }}>
+            <button data-testid={`note-${note.id}`} className="note-row" onClick={() => navigateTo(note.id)}><FileText size={15} /><span><strong>{note.title}</strong><small>{shortDateFormatter.format(new Date(note.updatedAt))}</small></span></button>
+            <button className="row-action" aria-label={`Move ${note.title} to Trash`} onClick={() => removeNote(note.id)}><Trash2 size={12} /></button>
+          </div>
+        ))}
+        {children.map((child) => renderFolder(child.id, depth + 1))}
+      </div>
+    );
+  };
+
+  const renderObjectHandles = (ref: SelectedObject) => selected?.id === ref.id ? (
+    <TransformHandles
+      onResize={(event) => startTransform(event, ref, "resize")}
+      onRotate={(event) => startTransform(event, ref, "rotate")}
+    />
+  ) : null;
+
+  const renderPageObjects = () => (
+    <>
+      <DrawingLayer strokes={activePage.strokes} />
+      {activePage.blocks.map((block) => {
+        const ref: SelectedObject = { kind: block.type, id: block.id, noteId: activeNote.id, pageId: activePage.id };
+        return (
+          <div
+            data-testid={`object-${block.id}`}
+            className={`note-object note-block kind-${block.kind} ${selected?.id === block.id ? "selected" : ""} ${highlightedId === block.id ? "highlighted" : ""}`}
+            key={block.id}
+            style={{ left: block.x, top: block.y, width: block.width, height: block.height, transform: `rotate(${block.rotation}deg)` }}
+            onPointerDown={(event) => { if (tool === "lasso" || tool === "draw") return; event.stopPropagation(); setSelected(ref); }}
+          >
+            <button className="block-drag-handle" aria-label="Move text block" onPointerDown={(event) => startTransform(event, ref, "move")}><GripVertical size={14} /></button>
+            <RichTextBlock
+              id={block.id}
+              html={block.html}
+              label={`${block.kind} text block`}
+              className="rich-editor"
+              onChange={(html) => updatePage((page) => ({ ...page, blocks: page.blocks.map((item) => item.id === block.id ? { ...item, html } : item) }), false)}
+              onFocus={(element) => { activeEditorRef.current = element; setSelected(ref); beginInteraction(); }}
+              onBlur={() => finishInteraction()}
+              onLinkActivate={activateInlineLink}
+            />
+            {renderObjectHandles(ref)}
+          </div>
+        );
+      })}
+      {activePage.attachments.map((attachment) => {
+        const kind: "pdf" | "image" = attachment.mime === "application/pdf" ? "pdf" : "image";
+        const ref: SelectedObject = { kind, id: attachment.id, noteId: activeNote.id, pageId: activePage.id };
+        const url = assetUrls[attachment.assetId];
+        return (
+          <div
+            className={`note-object attachment-card ${selected?.id === attachment.id ? "selected" : ""} ${highlightedId === attachment.id ? "highlighted" : ""}`}
+            key={attachment.id}
+            style={{ left: attachment.x, top: attachment.y, width: attachment.width, height: attachment.height, transform: `rotate(${attachment.rotation}deg)` }}
+            onPointerDown={(event) => { if (tool === "lasso" || tool === "draw") return; event.stopPropagation(); setSelected(ref); }}
+          >
+            <button className="attachment-drag" aria-label={`Move ${attachment.name}`} onPointerDown={(event) => startTransform(event, ref, "move")}><GripVertical size={13} />{attachment.name}</button>
+            {kind === "pdf" && url ? (
+              <PdfPreview
+                sourceUrl={url}
+                page={attachment.pageNumber ?? 1}
+                label={attachment.name}
+                onPageChange={(pageNumber) => updatePage((page) => ({ ...page, attachments: page.attachments.map((item) => item.id === attachment.id ? { ...item, pageNumber } : item) }))}
+                onPageCount={(pageCount) => { if (pageCount !== attachment.pageCount) updatePage((page) => ({ ...page, attachments: page.attachments.map((item) => item.id === attachment.id ? { ...item, pageCount } : item) }), false); }}
+              />
+            ) : url ? (
+              // Object URLs point to user-selected local blobs and cannot use the framework image optimizer.
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={url} alt={attachment.name} />
+            ) : <div className="asset-loading">Loading material…</div>}
+            {renderObjectHandles(ref)}
+          </div>
+        );
+      })}
+      {activePage.regions.map((region) => {
+        const ref: SelectedObject = { kind: "region", id: region.id, noteId: activeNote.id, pageId: activePage.id };
+        const link = workspace.links.find((item) => item.id === region.linkId);
+        return (
+          <button
+            className={`note-object linked-region ${selected?.id === region.id ? "selected" : ""} ${link?.broken ? "broken" : ""}`}
+            key={region.id}
+            style={{ left: region.x, top: region.y, width: region.width, height: region.height, transform: `rotate(${region.rotation}deg)` }}
+            onClick={(event) => { event.stopPropagation(); if (event.detail === 2 && link && !link.broken) followRef(link.target); else setSelected(ref); }}
+            onPointerDown={(event) => { if (tool !== "lasso" && tool !== "draw") event.stopPropagation(); }}
+            aria-label={`${link?.broken ? "Broken link" : "Open linked material"}: ${region.label}`}
+          ><span><Link2 size={13} />{region.label}</span>{renderObjectHandles(ref)}</button>
+        );
+      })}
+      {lassoRect && <div className="lasso-preview" style={{ left: lassoRect.x, top: lassoRect.y, width: lassoRect.width, height: lassoRect.height }} />}
+    </>
+  );
+
+  const updateCanvasZoom = (nextZoom: number, center?: { x: number; y: number }) => {
+    const rect = canvasAreaRef.current?.getBoundingClientRect();
+    const zoom = Math.max(.2, Math.min(2.5, nextZoom));
+    updateNote(activeNote.id, (note) => {
+      if (!rect || !center) return { ...note, canvas: { ...note.canvas, zoom } };
+      const worldX = (center.x - rect.left - note.canvas.panX) / note.canvas.zoom;
+      const worldY = (center.y - rect.top - note.canvas.panY) / note.canvas.zoom;
+      return { ...note, canvas: { zoom, panX: center.x - rect.left - worldX * zoom, panY: center.y - rect.top - worldY * zoom } };
+    });
+  };
+
+  const fitCanvasContent = () => {
+    const transforms = [...activePage.blocks, ...activePage.attachments, ...activePage.regions];
+    const rect = canvasAreaRef.current?.getBoundingClientRect();
+    if (!transforms.length || !rect) return;
+    const minX = Math.min(...transforms.map((item) => item.x));
+    const minY = Math.min(...transforms.map((item) => item.y));
+    const maxX = Math.max(...transforms.map((item) => item.x + item.width));
+    const maxY = Math.max(...transforms.map((item) => item.y + item.height));
+    const zoom = Math.min(1.2, Math.max(.2, Math.min((rect.width - 120) / (maxX - minX), (rect.height - 120) / (maxY - minY))));
+    updateNote(activeNote.id, (note) => ({ ...note, canvas: { zoom, panX: (rect.width - (maxX - minX) * zoom) / 2 - minX * zoom, panY: (rect.height - (maxY - minY) * zoom) / 2 - minY * zoom } }));
+  };
+
+  const wordCount = activePage.blocks.reduce((sum, block) => sum + (stripHtml(block.html).match(/\S+/g)?.length ?? 0), 0);
+
+  const trapDialogFocus = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Tab") return;
+    const focusable = [...(linkDialogRef.current?.querySelectorAll<HTMLElement>("button:not([disabled]),input:not([disabled])") ?? [])];
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable.at(-1)!;
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+  };
 
   return (
     <main className="app-shell">
       <header className="topbar">
         <div className="brand-lockup">
-          <button className="icon-button menu-button" aria-label="Main menu"><Menu size={18} /></button>
-          <div className="brand-mark"><span /><span /><span /></div>
-          <strong>Lattice</strong>
-          <span className="version-pill">V1</span>
+          <button className="icon-button menu-button" aria-label="Workspace menu" aria-expanded={workspaceMenuOpen} onClick={() => setWorkspaceMenuOpen((open) => !open)}><Menu size={18} /></button>
+          <div className="brand-mark"><span /><span /><span /></div><strong>Lattice</strong><span className="version-pill">V1</span>
+          {workspaceMenuOpen && <div className="workspace-menu">
+            <button onClick={addNote}><FilePlus2 size={15} />New note</button>
+            <button onClick={addFolder}><FolderPlus size={15} />New folder</button>
+            <button onClick={() => void exportWorkspace()}><Download size={15} />Export workspace</button>
+            <button onClick={() => workspaceImportInput.current?.click()}><Upload size={15} />Import workspace</button>
+          </div>}
         </div>
-
         <div className="history-controls">
-          <button data-testid="back-button" className="icon-button" aria-label="Back" disabled={historyIndex === 0} onClick={() => moveHistory(-1)}><ArrowLeft size={17} /></button>
-          <button data-testid="forward-button" className="icon-button" aria-label="Forward" disabled={historyIndex >= navHistory.length - 1} onClick={() => moveHistory(1)}><ArrowRight size={17} /></button>
+          <button data-testid="back-button" className="icon-button" aria-label="Back" disabled={historyIndex === 0} onClick={() => moveNavigationHistory(-1)}><ArrowLeft size={17} /></button>
+          <button data-testid="forward-button" className="icon-button" aria-label="Forward" disabled={historyIndex >= navHistory.length - 1} onClick={() => moveNavigationHistory(1)}><ArrowRight size={17} /></button>
         </div>
-
         <nav className="breadcrumbs" aria-label="Current location">
-          <button>My workspace</button><ChevronRight size={14} />
-          {activeNote.folder.split(" / ").map((part) => <span className="crumb-part" key={part}><button onClick={() => { setSidebarTab("files"); setToast(`${part} folder selected`); }}>{part}</button><ChevronRight size={14} /></span>)}
-          <button className="current-crumb">{activeNote.title}</button>
-          <ChevronRight size={14} />
-          <button className="page-crumb">{activePage.title}</button>
+          <button onClick={() => setSidebarTab("files")}>{workspace.title}</button><ChevronRight size={14} />
+          {path.map((folder) => <span className="crumb-part" key={folder.id}><button onClick={() => setSidebarTab("files")}>{folder.name}</button><ChevronRight size={14} /></span>)}
+          <button className="current-crumb">{activeNote.title}</button><ChevronRight size={14} /><button className="page-crumb">{activePage.title}</button>
         </nav>
-
         <div className="top-actions">
-          <div className={`save-state ${saved ? "is-saved" : ""}`}><span />{saved ? "Saved locally" : "Saving…"}</div>
-          <button className="icon-button" aria-label="Help"><CircleHelp size={18} /></button>
-          <button className="icon-button" aria-label="Settings"><Settings2 size={18} /></button>
-          <div className="avatar" aria-label="Local profile">GG</div>
+          <div className={`save-state is-${saveState}`} role="status"><span />{saveState === "saved" ? "Saved locally" : saveState === "saving" ? "Saving…" : "Save failed"}</div>
+          <button className="icon-button" aria-label="Help"><CircleHelp size={18} /></button><button className="icon-button" aria-label="Settings"><Settings2 size={18} /></button><div className="avatar" aria-label="Local profile">GG</div>
         </div>
       </header>
 
-      <section className="commandbar">
+      <section className="commandbar" aria-label="Editing toolbar">
         <button className="icon-button sidebar-toggle" aria-label="Toggle sidebar" onClick={() => setSidebarOpen((open) => !open)}>{sidebarOpen ? <PanelLeftClose size={18} /> : <ListTree size={18} />}</button>
-        <div className="global-search">
-          <Search size={17} />
-          <input aria-label="Search workspace" value={searchQuery} onFocus={() => setSidebarTab("search")} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search notes, pages, and material…" />
-          <kbd>⌘ K</kbd>
-        </div>
+        <div className="global-search"><Search size={17} /><input aria-label="Search workspace" value={searchQuery} onFocus={() => setSidebarTab("search")} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search notes, pages, and material…" /><kbd>⌘ K</kbd></div>
         <div className="command-divider" />
-        <button className="command-icon" aria-label="Undo" title="Undo"><Undo2 size={17} /></button>
-        <button className="command-icon" aria-label="Redo" title="Redo"><Redo2 size={17} /></button>
+        <button className="command-icon" aria-label="Undo" disabled={!history.past.length} onClick={undo}><Undo2 size={17} /></button>
+        <button className="command-icon" aria-label="Redo" disabled={!history.future.length} onClick={redo}><Redo2 size={17} /></button>
         <div className="command-divider" />
-        <select aria-label="Font" value={activeNote.font} onChange={(event) => updateNote(activeNote.id, (note) => ({ ...note, font: event.target.value }))}>
-          <option>Inter</option><option>Source Serif 4</option><option>Georgia</option><option>Monospace</option>
-        </select>
-        <button className="format-button"><strong>B</strong></button>
-        <button className="format-button italic">I</button>
-        <button className="format-button underline">U</button>
-        <button className="format-button"><Highlighter size={16} /></button>
+        <select aria-label="Font" value={activeNote.font} onChange={(event) => activeEditorRef.current ? runFormat("fontName", event.target.value) : updateNote(activeNote.id, (note) => ({ ...note, font: event.target.value }))}><option>Inter</option><option>Source Serif 4</option><option>Georgia</option><option>Monospace</option></select>
+        <select aria-label="Text size" defaultValue="3" onChange={(event) => runFormat("fontSize", event.target.value)}><option value="2">Small</option><option value="3">Normal</option><option value="5">Large</option><option value="6">Heading</option></select>
+        <button className="format-button" aria-label="Bold" aria-pressed={formatState.bold} onMouseDown={(event) => { event.preventDefault(); runFormat("bold"); }}><strong>B</strong></button>
+        <button className="format-button italic" aria-label="Italic" aria-pressed={formatState.italic} onMouseDown={(event) => { event.preventDefault(); runFormat("italic"); }}>I</button>
+        <button className="format-button underline" aria-label="Underline" aria-pressed={formatState.underline} onMouseDown={(event) => { event.preventDefault(); runFormat("underline"); }}>U</button>
+        <button className="format-button" aria-label="Highlight" onMouseDown={(event) => { event.preventDefault(); runFormat("backColor", "#fff0a8"); }}><Highlighter size={16} /></button>
+        <label className="color-control" aria-label="Text color"><input type="color" defaultValue="#354153" onChange={(event) => runFormat("foreColor", event.target.value)} /></label>
         <div className="command-divider" />
-        <select aria-label="Line spacing" value={activeNote.lineHeight} onChange={(event) => updateNote(activeNote.id, (note) => ({ ...note, lineHeight: Number(event.target.value) }))}>
-          <option value="1.4">Compact</option><option value="1.6">Comfortable</option><option value="1.8">Spacious</option>
-        </select>
+        <select aria-label="Line spacing" value={activeNote.lineHeight} onChange={(event) => updateNote(activeNote.id, (note) => ({ ...note, lineHeight: Number(event.target.value) }))}><option value="1.4">Compact</option><option value="1.6">Comfortable</option><option value="1.8">Spacious</option></select>
+        <button className="command-icon" aria-label="Create deep link" onMouseDown={(event) => { event.preventDefault(); openLinkDialog(); }}><Link2 size={17} /></button>
         <div className="command-spacer" />
         <div className="mode-switch" aria-label="View mode">
-          <button className={activeNote.mode === "notebook" ? "active" : ""} onClick={() => updateNote(activeNote.id, (note) => ({ ...note, mode: "notebook" }))}><BookOpen size={16} />Notebook</button>
-          <button className={activeNote.mode === "canvas" ? "active" : ""} onClick={() => updateNote(activeNote.id, (note) => ({ ...note, mode: "canvas" }))}><LayoutGrid size={16} />Canvas</button>
+          <button className={activeNote.mode === "notebook" ? "active" : ""} aria-pressed={activeNote.mode === "notebook"} onClick={() => updateNote(activeNote.id, (note) => ({ ...note, mode: "notebook" }))}><BookOpen size={16} />Notebook</button>
+          <button className={activeNote.mode === "canvas" ? "active" : ""} aria-pressed={activeNote.mode === "canvas"} onClick={() => updateNote(activeNote.id, (note) => ({ ...note, mode: "canvas" }))}><LayoutGrid size={16} />Canvas</button>
         </div>
       </section>
 
       <div className={`workspace-grid ${sidebarOpen ? "with-sidebar" : ""} ${rightOpen ? "with-inspector" : ""}`}>
-        {sidebarOpen && (
-          <aside className="left-panel">
-            <div className="side-tabs" role="tablist" aria-label="Workspace panels">
-              <button className={sidebarTab === "files" ? "active" : ""} onClick={() => setSidebarTab("files")}><Folder size={15} />Files</button>
-              <button className={sidebarTab === "pages" ? "active" : ""} onClick={() => setSidebarTab("pages")}><StickyNote size={15} />Pages</button>
-              <button className={sidebarTab === "search" ? "active" : ""} onClick={() => setSidebarTab("search")}><Search size={15} />Search</button>
+        {sidebarOpen && <aside className="left-panel">
+          <div className="side-tabs" role="tablist" aria-label="Workspace panels">
+            {(["files", "pages", "search"] as SidebarTab[]).map((tab) => <button key={tab} role="tab" aria-selected={sidebarTab === tab} className={sidebarTab === tab ? "active" : ""} onClick={() => setSidebarTab(tab)}>{tab === "files" ? <Folder size={15} /> : tab === "pages" ? <StickyNote size={15} /> : <Search size={15} />}{tab[0].toUpperCase() + tab.slice(1)}</button>)}
+          </div>
+          {sidebarTab === "files" && <div className="panel-content file-panel" role="tabpanel">
+            <div className="panel-heading"><div><span className="eyebrow">Workspace</span><h2>My notes</h2></div><div className="heading-actions"><button className="square-add" aria-label="New folder" onClick={addFolder}><FolderPlus size={16} /></button><button data-testid="new-note-button" className="square-add" aria-label="New note" onClick={addNote}><FilePlus2 size={17} /></button></div></div>
+            <div className="file-tree">{workspace.folders.filter((folder) => folder.parentId === null).sort((a, b) => a.order - b.order).map((folder) => renderFolder(folder.id))}</div>
+            <button className="new-note-wide" onClick={addNote}><Plus size={16} />New note</button>
+          </div>}
+          {sidebarTab === "pages" && <div className="panel-content page-panel" role="tabpanel">
+            <div className="panel-heading"><div><span className="eyebrow">{activeNote.pages.length} pages</span><h2>Page overview</h2></div><button data-testid="new-page-button" className="square-add" aria-label="Add page" onClick={addPage}><Plus size={17} /></button></div>
+            <div className="thumbnail-list">
+              {activeNote.pages.map((page, index) => <div
+                className={`page-thumbnail-wrap ${page.id === activePage.id ? "active" : ""}`}
+                key={page.id}
+                draggable
+                onDragStart={() => setDraggedPageId(page.id)}
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={() => { if (draggedPageId) updateNote(activeNote.id, (note) => reorderPage(note, draggedPageId, index)); setDraggedPageId(null); }}
+              >
+                <button data-testid={`page-${page.id}`} className="page-thumbnail-button" onClick={() => navigateTo(activeNote.id, page.id)}>
+                  <span className="page-index">{String(index + 1).padStart(2, "0")}</span>
+                  <div className={`page-thumbnail template-${page.template}`}><div className="thumb-title">{stripHtml(page.blocks.find((block) => block.kind === "title")?.html ?? page.title)}</div><div className="thumb-lines"><i /><i /><i /><i /></div>{!!page.attachments.length && <ImageIcon size={12} />}</div>
+                  <span className="thumb-name">{page.title}</span>
+                </button>
+                <div className="page-actions"><button aria-label={`Duplicate ${page.title}`} onClick={() => duplicatePage(page.id)}><Copy size={12} /></button><button aria-label={`Delete ${page.title}`} onClick={() => removePage(page.id)}><Trash2 size={12} /></button></div>
+              </div>)}
             </div>
-
-            {sidebarTab === "files" && (
-              <div className="panel-content file-panel">
-                <div className="panel-heading"><div><span className="eyebrow">Workspace</span><h2>My notes</h2></div><button data-testid="new-note-button" className="square-add" aria-label="New note" onClick={createNote}><FilePlus2 size={17} /></button></div>
-                <div className="file-tree">
-                  {folders.map(([folder, notes]) => (
-                    <div className="folder-group" key={folder}>
-                      <div className="folder-row"><ChevronDown size={14} /><FolderOpen size={16} /><span>{folder}</span><small>{notes.length}</small></div>
-                      {notes.map((note) => (
-                        <button data-testid={`note-${note.id}`} className={`note-row ${note.id === activeNote.id ? "active" : ""}`} key={note.id} onClick={() => navigateTo(note.id)}>
-                          <FileText size={15} /><span><strong>{note.title}</strong><small>{note.updated}</small></span>
-                        </button>
-                      ))}
-                    </div>
-                  ))}
-                </div>
-                <button className="new-note-wide" onClick={createNote}><Plus size={16} />New note</button>
-              </div>
-            )}
-
-            {sidebarTab === "pages" && (
-              <div className="panel-content page-panel">
-                <div className="panel-heading"><div><span className="eyebrow">{activeNote.pages.length} pages</span><h2>Page overview</h2></div><button data-testid="new-page-button" className="square-add" aria-label="Add page" onClick={createPage}><Plus size={17} /></button></div>
-                <div className="thumbnail-list">
-                  {activeNote.pages.map((page, index) => (
-                    <button data-testid={`page-${page.id}`} className={`page-thumbnail-wrap ${page.id === activePage.id ? "active" : ""}`} key={page.id} onClick={() => { setActivePageId(page.id); navigateTo(activeNote.id, page.id); }}>
-                      <span className="page-index">{String(index + 1).padStart(2, "0")}</span>
-                      <div className={`page-thumbnail template-${page.template}`}>
-                        <div className="thumb-title">{page.blocks.find((block) => block.kind === "title")?.content ?? page.title}</div>
-                        <div className="thumb-lines"><i /><i /><i /><i /></div>
-                        {!!page.attachments.length && <ImageIcon size={12} />}
-                      </div>
-                      <span className="thumb-name">{page.title}</span>
-                    </button>
-                  ))}
-                </div>
-                <button className="new-page-card" onClick={createPage}><Plus size={17} /><span><strong>Add page</strong><small>Uses the current template</small></span></button>
-              </div>
-            )}
-
-            {sidebarTab === "search" && (
-              <div className="panel-content search-panel">
-                <div className="panel-heading"><div><span className="eyebrow">{searchResults.length} results</span><h2>{searchQuery ? `“${searchQuery}”` : "All material"}</h2></div></div>
-                <div className="search-results">
-                  {searchResults.map((note) => (
-                    <button key={note.id} onClick={() => navigateTo(note.id)}><FileText size={16} /><span><strong>{note.title}</strong><small>{note.folder}</small></span><ChevronRight size={15} /></button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </aside>
-        )}
+            <button className="new-page-card" onClick={addPage}><Plus size={17} /><span><strong>Add page</strong><small>Uses the current template</small></span></button>
+          </div>}
+          {sidebarTab === "search" && <div className="panel-content search-panel" role="tabpanel">
+            <div className="panel-heading"><div><span className="eyebrow">{searchResults.length} results</span><h2>{searchQuery ? `“${searchQuery}”` : "All material"}</h2></div></div>
+            <div className="search-results">{searchResults.map(({ note, page }) => <button key={`${note.id}-${page.id}`} onClick={() => navigateTo(note.id, page.id)}><FileText size={16} /><span><strong>{note.title}</strong><small>{page.title} · {getFolderName(workspace, note.folderId)}</small></span><ChevronRight size={15} /></button>)}</div>
+          </div>}
+        </aside>}
 
         <section className={`note-workspace mode-${activeNote.mode}`}>
-          <div className="tool-rail" aria-label="Note tools">
-            {toolItems.map((item) => {
-              const Icon = item.icon;
-              return <button data-testid={`tool-${item.id}`} key={item.id} className={tool === item.id ? "active" : ""} onClick={() => setTool(item.id)} aria-label={item.label} title={`${item.label} (${item.key})`}><Icon size={19} /><span>{item.key}</span></button>;
-            })}
-            <div className="tool-divider" />
-            <button aria-label="Import PDF or image" title="Import PDF or image" onClick={() => stickerInput.current?.click()}><Upload size={19} /></button>
-            <button aria-label="Create link" title="Create link"><Link2 size={19} /></button>
+          <div className="tool-rail" aria-label="Note tools">{toolItems.map((item) => { const Icon = item.icon; return <button data-testid={`tool-${item.id}`} key={item.id} className={tool === item.id ? "active" : ""} aria-pressed={tool === item.id} onClick={() => setTool(item.id)} aria-label={item.label} title={`${item.label} (${item.key})`}><Icon size={19} /><span>{item.key}</span></button>; })}<div className="tool-divider" /><button aria-label="Import PDF or image" onClick={() => stickerInput.current?.click()}><Upload size={19} /></button><button aria-label="Create deep link" onClick={openLinkDialog}><Link2 size={19} /></button></div>
+          {tool === "draw" && <div className="brush-popover"><span>Brush</span>{["#2d4058", "#2166d1", "#d2553f", "#c8892f"].map((color) => <button key={color} aria-label={`Brush color ${color}`} className={brushColor === color ? "active" : ""} style={{ background: color }} onClick={() => setBrushColor(color)} />)}<input aria-label="Brush size" type="range" min="1" max="12" value={brushSize} onChange={(event) => setBrushSize(Number(event.target.value))} /></div>}
+          <input ref={stickerInput} hidden type="file" accept="image/png,image/jpeg,image/webp,application/pdf" onChange={(event) => { const file = event.target.files?.[0]; if (file) void importMaterial(file); event.currentTarget.value = ""; }} />
+          <input ref={templateInput} hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => { const file = event.target.files?.[0]; if (file) void importMaterial(file, true); event.currentTarget.value = ""; }} />
+          <input ref={workspaceImportInput} hidden type="file" accept=".lattice,application/x-lattice+json,application/json" onChange={(event) => { const file = event.target.files?.[0]; if (file) void importWorkspace(file); event.currentTarget.value = ""; }} />
+          <div className="surface-heading">
+            <div><input className="note-title-input" aria-label="Note title" value={activeNote.title} onFocus={beginInteraction} onBlur={finishInteraction} onChange={(event) => updateNote(activeNote.id, (note) => ({ ...note, title: event.target.value }), false)} /><div className="note-meta"><span>{activePage.title}</span><span>•</span><span>{activeNote.mode === "notebook" ? `Page ${activeNote.pages.findIndex((page) => page.id === activePage.id) + 1} of ${activeNote.pages.length}` : "Infinite canvas"}</span><span>•</span><span>{wordCount} words</span></div></div>
+            <div className="surface-actions"><button onClick={() => { setRightOpen(true); setInspectorTab("references"); }}><Link2 size={15} />References <span>{incomingLinks.length}</span></button><button aria-label="More note actions" onClick={() => setInspectorTab("properties")}><MoreHorizontal size={17} /></button></div>
           </div>
 
-          {tool === "draw" && (
-            <div className="brush-popover">
-              <span>Brush</span>
-              {['#2d4058', '#2166d1', '#d2553f', '#c8892f'].map((color) => <button key={color} aria-label={`Brush color ${color}`} className={brushColor === color ? "active" : ""} style={{ background: color }} onClick={() => setBrushColor(color)} />)}
-              <input aria-label="Brush size" type="range" min="1" max="12" value={brushSize} onChange={(event) => setBrushSize(Number(event.target.value))} />
-            </div>
-          )}
-
-          <input ref={stickerInput} hidden type="file" accept="image/png,image/jpeg,application/pdf" onChange={(event) => { const file = event.target.files?.[0]; if (file) importFile(file); event.currentTarget.value = ""; }} />
-          <input ref={templateInput} hidden type="file" accept="image/png,image/jpeg" onChange={(event) => { const file = event.target.files?.[0]; if (file) importFile(file, true); event.currentTarget.value = ""; }} />
-
-          <div className="surface-scroll">
-            <div className="surface-heading">
-              <div>
-                <input className="note-title-input" aria-label="Note title" value={activeNote.title} onChange={(event) => updateNote(activeNote.id, (note) => ({ ...note, title: event.target.value }))} />
-                <div className="note-meta"><span>{activePage.title}</span><span>•</span><span>{activeNote.mode === "notebook" ? `Page ${activeNote.pages.findIndex((page) => page.id === activePage.id) + 1} of ${activeNote.pages.length}` : "Infinite canvas"}</span><span>•</span><span>{activePage.blocks.reduce((sum, block) => sum + block.content.trim().split(/\s+/).length, 0)} words</span></div>
-              </div>
-              <div className="surface-actions"><button onClick={() => setRightOpen((open) => !open)}><Link2 size={15} />References <span>{incomingLinks.length}</span></button><button aria-label="More note actions"><Menu size={17} /></button></div>
-            </div>
-
-            <div className="canvas-wrap" style={{ ['--zoom' as string]: zoom / 100 }}>
+          {activeNote.mode === "notebook" ? <div ref={notebookScrollRef} className="editor-surface notebook-scroll">
+            <div className="canvas-wrap" style={{ ["--zoom" as string]: notebookZoom / 100 }}>
               <div
+                ref={stageRef}
                 data-testid="note-stage"
                 className={`page-stage template-${activePage.template} tool-${tool}`}
-                style={{
-                  backgroundImage: activePage.background ? `linear-gradient(rgba(255,255,255,.24),rgba(255,255,255,.24)), url(${activePage.background})` : undefined,
-                  fontFamily: activeNote.font === "Monospace" ? "var(--font-geist-mono)" : activeNote.font,
-                  lineHeight: activeNote.lineHeight,
-                }}
-                onPointerDown={handleStagePointerDown}
-                onPointerMove={handleStagePointerMove}
-                onPointerUp={handleStagePointerUp}
-              >
-                <DrawingLayer strokes={activePage.strokes} active={tool === "draw"} color={brushColor} size={brushSize} onChange={(strokes) => updatePage((page) => ({ ...page, strokes }))} />
-
-                {activePage.blocks.map((block) => (
-                  <div
-                    className={`note-block kind-${block.kind ?? "body"}`}
-                    key={block.id}
-                    style={{ left: block.x, top: block.y, width: block.width, minHeight: block.height }}
-                    onPointerDown={(event) => event.stopPropagation()}
-                  >
-                    <button
-                      className="block-drag-handle"
-                      aria-label="Move text block"
-                      onPointerDown={(event) => {
-                        event.stopPropagation();
-                        const stage = event.currentTarget.closest('.page-stage')?.getBoundingClientRect();
-                        if (!stage) return;
-                        const x = ((event.clientX - stage.left) / stage.width) * 820;
-                        const y = ((event.clientY - stage.top) / stage.height) * 1060;
-                        setDragging({ blockId: block.id, offsetX: x - block.x, offsetY: y - block.y });
-                      }}
-                    ><GripVertical size={14} /></button>
-                    <textarea
-                      aria-label={`${block.kind ?? "Text"} block`}
-                      value={block.content}
-                      onChange={(event) => updatePage((page) => ({ ...page, blocks: page.blocks.map((item) => item.id === block.id ? { ...item, content: event.target.value } : item) }))}
-                    />
-                  </div>
-                ))}
-
-                {activePage.attachments.map((attachment) => (
-                  <div className="attachment-card" key={attachment.id} style={{ left: attachment.x, top: attachment.y, width: attachment.width }}>
-                    {attachment.mime.startsWith("image/") && attachment.dataUrl ? (
-                      // Imported images are local data URLs, so the framework image optimizer is not applicable.
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={attachment.dataUrl} alt={attachment.name} />
-                    ) : <div className="pdf-preview"><FileText size={34} /><span>PDF</span></div>}
-                    <div><FileImage size={14} /><span title={attachment.name}>{attachment.name}</span><button aria-label={`Remove ${attachment.name}`} onClick={() => updatePage((page) => ({ ...page, attachments: page.attachments.filter((item) => item.id !== attachment.id) }))}><X size={13} /></button></div>
-                  </div>
-                ))}
-
-                {activePage.regions.map((region) => (
-                  <button
-                    className="linked-region"
-                    key={region.id}
-                    style={{ left: region.x, top: region.y, width: region.width, height: region.height }}
-                    onClick={(event) => { event.stopPropagation(); navigateTo(region.targetNoteId); }}
-                    aria-label={`Open linked material: ${region.label}`}
-                  ><span><Link2 size={13} />{region.label}</span></button>
-                ))}
-
-                {lassoRect && <div className="lasso-preview" style={{ left: lassoRect.x, top: lassoRect.y, width: lassoRect.width, height: lassoRect.height }} />}
-
-                {outgoingLinks.length > 0 && (
-                  <div className="page-connections">
-                    <span>Continue through</span>
-                    {outgoingLinks.map((link) => <button key={link.id} onClick={() => navigateTo(link.targetNoteId, link.targetPageId)}><Link2 size={13} />{link.label}<ArrowRight size={13} /></button>)}
-                  </div>
-                )}
-              </div>
+                style={{ backgroundImage: activePage.backgroundAssetId && assetUrls[activePage.backgroundAssetId] ? `linear-gradient(rgba(255,255,255,.24),rgba(255,255,255,.24)),url(${assetUrls[activePage.backgroundAssetId]})` : undefined, fontFamily: activeNote.font === "Monospace" ? "var(--font-geist-mono)" : activeNote.font, lineHeight: activeNote.lineHeight }}
+                onPointerDown={handleSurfacePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={endPointerGesture}
+              >{renderPageObjects()}</div>
             </div>
-          </div>
+          </div> : <div
+            ref={canvasAreaRef}
+            className={`editor-surface infinite-canvas-area tool-${tool} ${spaceDown ? "is-pannable" : ""}`}
+            data-testid="note-stage"
+            onPointerDown={handleSurfacePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={endPointerGesture}
+            onWheel={(event) => {
+              event.preventDefault();
+              if (event.ctrlKey || event.metaKey) updateCanvasZoom(activeNote.canvas.zoom * (event.deltaY > 0 ? .92 : 1.08), { x: event.clientX, y: event.clientY });
+              else updateNote(activeNote.id, (note) => ({ ...note, canvas: { ...note.canvas, panX: note.canvas.panX - event.deltaX, panY: note.canvas.panY - event.deltaY } }));
+            }}
+          ><div className="canvas-world" style={{ transform: `translate(${activeNote.canvas.panX}px,${activeNote.canvas.panY}px) scale(${activeNote.canvas.zoom})`, fontFamily: activeNote.font === "Monospace" ? "var(--font-geist-mono)" : activeNote.font, lineHeight: activeNote.lineHeight }}>{renderPageObjects()}</div><div className="canvas-origin" style={{ left: activeNote.canvas.panX, top: activeNote.canvas.panY }} /></div>}
 
           <div className="zoom-controls">
-            <button aria-label="Zoom out" onClick={() => setZoom((value) => Math.max(45, value - 10))}><ZoomOut size={15} /></button>
-            <button className="zoom-value" onClick={() => setZoom(78)}>{zoom}%</button>
-            <button aria-label="Zoom in" onClick={() => setZoom((value) => Math.min(130, value + 10))}><ZoomIn size={15} /></button>
+            <button aria-label="Zoom out" onClick={() => activeNote.mode === "canvas" ? updateCanvasZoom(activeNote.canvas.zoom - .1) : setNotebookZoom((value) => Math.max(40, value - 10))}><ZoomOut size={15} /></button>
+            <button className="zoom-value" onClick={() => activeNote.mode === "canvas" ? updateNote(activeNote.id, (note) => ({ ...note, canvas: { panX: 60, panY: 60, zoom: .82 } })) : setNotebookZoom(78)}>{activeNote.mode === "canvas" ? Math.round(activeNote.canvas.zoom * 100) : notebookZoom}%</button>
+            <button aria-label="Zoom in" onClick={() => activeNote.mode === "canvas" ? updateCanvasZoom(activeNote.canvas.zoom + .1) : setNotebookZoom((value) => Math.min(140, value + 10))}><ZoomIn size={15} /></button>
+            {activeNote.mode === "canvas" && <button aria-label="Fit canvas content" onClick={fitCanvasContent}><Maximize2 size={15} /></button>}
           </div>
         </section>
 
-        {rightOpen && (
-          <aside className="right-panel">
-            <div className="inspector-tabs"><button className="active">References</button><button>Properties</button><button aria-label="Close inspector" onClick={() => setRightOpen(false)}><X size={16} /></button></div>
-            <div className="inspector-scroll">
-              <section className="inspector-section">
-                <div className="inspector-heading"><span>Linked from</span><small>{incomingLinks.length}</small></div>
-                {incomingLinks.length ? incomingLinks.map((link) => {
-                  const source = workspace.notes.find((note) => note.id === link.sourceNoteId);
-                  return <button className="reference-card" key={link.id} onClick={() => navigateTo(link.sourceNoteId, link.sourcePageId)}><div><FileText size={15} /><span>{source?.title}</span></div><p>{link.context}</p><small>{source?.folder}<ArrowRight size={12} /></small></button>;
-                }) : <div className="empty-references"><Link2 size={19} /><p>No notes point here yet.</p><span>Lasso material or use ⌘K to make a connection.</span></div>}
-              </section>
-
-              <section className="inspector-section">
-                <div className="inspector-heading"><span>Links on this page</span><small>{outgoingLinks.length}</small></div>
-                {outgoingLinks.map((link) => <button className="outgoing-row" key={link.id} onClick={() => navigateTo(link.targetNoteId, link.targetPageId)}><Link2 size={14} /><span><strong>{link.label}</strong><small>{link.context}</small></span><ChevronRight size={14} /></button>)}
-              </section>
-
-              <section className="inspector-section settings-section">
-                <div className="inspector-heading"><span>Page setup</span></div>
-                <label>Template<select value={activePage.template} onChange={(event) => updatePage((page) => ({ ...page, template: event.target.value as Template, background: undefined }))}><option value="plain">Plain</option><option value="ruled">Ruled</option><option value="grid">Grid</option><option value="dots">Dotted</option></select></label>
-                <button className="secondary-action" onClick={() => templateInput.current?.click()}><ImageIcon size={15} />Use image as template</button>
-                {activePage.background && <button className="remove-background" onClick={() => updatePage((page) => ({ ...page, background: undefined }))}><Trash2 size={14} />Remove custom template</button>}
-              </section>
-
-              <section className="inspector-section local-card">
-                <div className="local-icon"><Sparkles size={18} /></div>
-                <div><strong>Local by design</strong><p>Your V1 workspace is saved only in this browser on this computer.</p></div>
-              </section>
+        {rightOpen && <aside className="right-panel">
+          <div className="inspector-tabs">
+            <div className="inspector-tablist" role="tablist" aria-label="Inspector">
+              {(["references", "properties", "trash"] as InspectorTab[]).map((tab) => <button key={tab} role="tab" aria-selected={inspectorTab === tab} className={inspectorTab === tab ? "active" : ""} onClick={() => setInspectorTab(tab)}>{tab === "references" ? "References" : tab === "properties" ? "Properties" : "Trash"}</button>)}
             </div>
-          </aside>
-        )}
+            <button aria-label="Close inspector" onClick={() => setRightOpen(false)}><X size={16} /></button>
+          </div>
+          <div className="inspector-scroll">
+            {inspectorTab === "references" && <>
+              <section className="inspector-section"><div className="inspector-heading"><span>Linked from</span><small>{incomingLinks.length}</small></div>{incomingLinks.length ? incomingLinks.map((link) => { const source = workspace.notes.find((note) => note.id === link.source.noteId); return <button className="reference-card" key={link.id} onClick={() => followRef(link.source)}><div><FileText size={15} /><span>{source?.title ?? "Missing source"}</span></div><p>{link.context}</p><small>{link.source.kind}<ArrowRight size={12} /></small></button>; }) : <div className="empty-references"><Link2 size={19} /><p>No material points here yet.</p><span>Select an object or text and press ⌘K.</span></div>}</section>
+              <section className="inspector-section"><div className="inspector-heading"><span>Links on this page</span><small>{outgoingLinks.length}</small></div>{outgoingLinks.map((link) => <button className={`outgoing-row ${link.broken ? "broken" : ""}`} key={link.id} onClick={() => link.broken ? setLinkDraft({ source: link.source, repairLinkId: link.id }) : followRef(link.target)}><Link2 size={14} /><span><strong>{link.label}</strong><small>{link.broken ? "Destination missing · click to repair" : link.context}</small></span><ChevronRight size={14} /></button>)}</section>
+            </>}
+            {inspectorTab === "properties" && <>
+              <section className="inspector-section settings-section"><div className="inspector-heading"><span>Note</span></div><label>Folder<select value={activeNote.folderId} onChange={(event) => applyWorkspace((current) => moveNote(current, activeNote.id, event.target.value))}>{workspace.folders.map((folder) => <option key={folder.id} value={folder.id}>{getFolderName(workspace, folder.id)}</option>)}</select></label><label>Page title<input value={activePage.title} onChange={(event) => updatePage((page) => ({ ...page, title: event.target.value }))} /></label><label>Template<select value={activePage.template} onChange={(event) => updatePage((page) => ({ ...page, template: event.target.value as PageTemplate, backgroundAssetId: undefined }))}><option value="plain">Plain</option><option value="ruled">Ruled</option><option value="grid">Grid</option><option value="dots">Dotted</option></select></label><button className="secondary-action" onClick={() => templateInput.current?.click()}><ImageIcon size={15} />Use image as template</button>{activePage.backgroundAssetId && <button className="remove-background" onClick={() => updatePage((page) => ({ ...page, backgroundAssetId: undefined }))}><Trash2 size={14} />Remove custom template</button>}</section>
+              {selected && selectedTransform && <section className="inspector-section transform-properties"><div className="inspector-heading"><span>Selected {selected.kind}</span></div>{(["x", "y", "width", "height", "rotation"] as const).map((key) => <label key={key}>{key[0].toUpperCase() + key.slice(1)}<input type="number" value={Math.round(selectedTransform[key])} onChange={(event) => updateSelectedTransform(selected, { [key]: Number(event.target.value) }, true)} /></label>)}<button className="remove-background" onClick={deleteSelected}><Trash2 size={14} />Move object to Trash</button></section>}
+              <section className="inspector-section local-card"><div className="local-icon"><Sparkles size={18} /></div><div><strong>Durable and local</strong><p>Notes use IndexedDB; attachments are separate blobs. Export a .lattice file for backup or transfer.</p></div></section>
+            </>}
+            {inspectorTab === "trash" && <section className="inspector-section trash-section"><div className="inspector-heading"><span>Recycle bin</span><small>{workspace.trash.length}</small></div>{workspace.trash.length ? workspace.trash.map((item) => <div className="trash-row" key={item.id}><div><Trash2 size={14} /><span><strong>{item.kind}</strong><small>{dateTimeFormatter.format(new Date(item.deletedAt))}</small></span></div><div><button aria-label="Restore item" onClick={() => restoreItem(item.id)}><ArchiveRestore size={14} /></button><button aria-label="Delete permanently" onClick={() => void permanentlyDelete(item.id)}><X size={14} /></button></div></div>) : <div className="empty-references"><Trash2 size={19} /><p>Trash is empty.</p></div>}</section>}
+          </div>
+        </aside>}
       </div>
 
-      {linkModal && (
-        <div className="modal-backdrop" role="presentation" onMouseDown={() => { setLinkModal(null); setLassoRect(null); }}>
-          <div className="link-modal" role="dialog" aria-modal="true" aria-labelledby="link-dialog-title" onMouseDown={(event) => event.stopPropagation()}>
-            <div className="modal-icon"><Link2 size={20} /></div>
-            <div className="modal-copy"><span className="eyebrow">Lasso selection</span><h2 id="link-dialog-title">Link this region</h2><p>Choose where this selected material should lead.</p></div>
-            <button className="modal-close" aria-label="Close" onClick={() => { setLinkModal(null); setLassoRect(null); }}><X size={17} /></button>
-            <div className="modal-search"><Search size={16} /><input autoFocus placeholder="Search notes and pages…" /></div>
-            <div className="link-targets">
-              {workspace.notes.filter((note) => note.id !== activeNote.id).map((note) => <button key={note.id} onClick={() => createRegionLink(note.id)}><FileText size={17} /><span><strong>{note.title}</strong><small>{note.folder} · {note.pages.length} pages</small></span><ArrowRight size={15} /></button>)}
-            </div>
-            <button className="create-target" onClick={() => { createNote(); setLinkModal(null); setLassoRect(null); }}><Plus size={16} />Create a new note instead</button>
-          </div>
+      {linkDraft && <div className="modal-backdrop" role="presentation" onMouseDown={() => setLinkDraft(null)}>
+        <div ref={linkDialogRef} className="link-modal" role="dialog" aria-modal="true" aria-labelledby="link-dialog-title" onKeyDown={trapDialogFocus} onMouseDown={(event) => event.stopPropagation()}>
+          <div className="modal-icon"><Link2 size={20} /></div><div className="modal-copy"><span className="eyebrow">{linkDraft.source.kind} selection</span><h2 id="link-dialog-title">Choose a destination</h2><p>Link to an exact note page. Backlinks are created automatically.</p></div><button className="modal-close" aria-label="Close" onClick={() => setLinkDraft(null)}><X size={17} /></button>
+          <div className="modal-search"><Search size={16} /><input autoFocus value={linkSearch} onChange={(event) => setLinkSearch(event.target.value)} placeholder="Search notes and pages…" /></div>
+          <div className="link-targets">{linkTargets.map((target) => <button key={`${target.ref.kind}-${target.ref.id}`} onClick={() => createLink(target.ref, target.label)}>{target.ref.kind === "folder" ? <Folder size={17} /> : target.ref.kind === "image" ? <ImageIcon size={17} /> : <FileText size={17} />}<span><strong>{target.label}</strong><small>{target.detail}</small></span><ArrowRight size={15} /></button>)}</div>
+          <button className="create-target" onClick={() => { const inbox = workspace.folders.find((folder) => folder.name === "Inbox") ?? workspace.folders[0]; const note = createEmptyNote(inbox.id); applyWorkspace((current) => ({ ...current, notes: [note, ...current.notes] })); createLink({ kind: "page", id: note.pages[0].id, noteId: note.id, pageId: note.pages[0].id }, note.title); }}><Plus size={16} />Create and link a new note</button>
         </div>
-      )}
+      </div>}
 
+      {saveError && <div className="save-error-banner" role="alert">{saveError}<button onClick={() => setSaveError(null)} aria-label="Dismiss save error"><X size={14} /></button></div>}
       {toast && <div className="toast" role="status">{toast}</div>}
     </main>
   );
