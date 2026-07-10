@@ -950,14 +950,20 @@ export function Workspace() {
         const ref: SelectedObject = { kind: "region", id: region.id, noteId: activeNote.id, pageId: activePage.id };
         const link = workspace.links.find((item) => item.id === region.linkId);
         return (
-          <button
+          <div
             className={`note-object linked-region ${selected?.id === region.id ? "selected" : ""} ${link?.broken ? "broken" : ""}`}
             key={region.id}
             style={{ left: region.x, top: region.y, width: region.width, height: region.height, transform: `rotate(${region.rotation}deg)` }}
-            onClick={(event) => { event.stopPropagation(); if (event.detail === 2 && link && !link.broken) followRef(link.target); else setSelected(ref); }}
             onPointerDown={(event) => { if (tool !== "lasso" && tool !== "draw") event.stopPropagation(); }}
-            aria-label={`${link?.broken ? "Broken link" : "Open linked material"}: ${region.label}`}
-          ><span><Link2 size={13} />{region.label}</span>{renderObjectHandles(ref)}</button>
+          >
+            <button
+              className="region-link-target"
+              onClick={(event) => { event.stopPropagation(); if (event.detail === 2 && link && !link.broken) followRef(link.target); else setSelected(ref); }}
+              aria-label={`${link?.broken ? "Broken link" : "Open linked material"}: ${region.label}`}
+            />
+            <span><Link2 size={13} />{region.label}</span>
+            {renderObjectHandles(ref)}
+          </div>
         );
       })}
       {lassoRect && <div className="lasso-preview" style={{ left: lassoRect.x, top: lassoRect.y, width: lassoRect.width, height: lassoRect.height }} />}
