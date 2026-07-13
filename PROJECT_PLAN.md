@@ -8,13 +8,13 @@ AI is explicitly out of scope. The application should remain usable without paid
 
 ## V1 scope
 
-- [x] Desktop workspace with file explorer, search, path breadcrumbs, Back/Forward, and local save state
+- [x] Desktop workspace with a first-class folder/note/external-file explorer, search, path breadcrumbs, Back/Forward, and local save state
 - [x] Notebook mode with a page-thumbnail viewer and page creation
-- [x] Canvas mode using the same note material
+- [x] Canvas mode using the same note material, chosen permanently when a note is created
 - [x] Editable and movable text blocks
 - [x] Basic mouse drawing with color and brush-size controls
-- [x] Lasso-created deep-link regions
-- [x] Blue link language, automatic references, and linked-region navigation
+- [x] Lasso-selected, content-native deep links for text, strokes, shapes, images, and PDFs
+- [x] Blue link language, automatic references, and linked-content navigation
 - [x] Built-in blank, ruled, grid, and dotted templates
 - [x] PNG/JPEG placement and use as a page template
 - [x] PDF placement as linked source material
@@ -30,14 +30,16 @@ AI is explicitly out of scope. The application should remain usable without paid
 
 ## Current implementation status
 
-The V1 workspace is implemented. It contains realistic seed notes so navigation, exact backlinks, page thumbnails, notebook/canvas switching, rich text, vector drawing, lasso links, transforms, templates, PDF rendering, and imports can be exercised immediately. IndexedDB stores workspace structure and attachment blobs separately, migrates the legacy localStorage format once, and reports save failures without hiding them.
+The V1 workspace is implemented and now opens on a dashboard-first home surface. It contains realistic seed notes so navigation, exact backlinks, page thumbnails, permanent notebook/canvas surfaces, rich text, vector drawing, freeform lasso links, transforms, templates, PDF rendering, and imports can be exercised immediately. Each new note asks for its title, folder, first-page style, and permanent Notebook or Canvas surface. The dashboard replaces passive totals with common destinations and recent work. The file explorer shows folders, notes, and imported external files as first-class records backed by separate IndexedDB blobs. The active file path lives in a dedicated bottom rail alongside separate rounded Back and Forward controls.
 
-Links use stable object references and can target notes, pages, folders, text spans, shapes, images, PDFs, and lasso/PDF regions. Navigation history restores the note, page, selected object, canvas viewport, notebook zoom, and scroll position. Broken destinations remain visible and can be repaired or restored from the recycle bin.
+Product-polish fixes now in place include normal left-to-right typing without content-editable caret reversal, workspace menu actions that close the menu, working Help and Settings controls, honest noninteractive current-location crumbs, and panel actions that reopen the panel they target.
+
+Links use stable object references and can target notes, pages, folders, text spans, drawing strokes, shapes, images, PDFs, and legacy page regions. The lasso is a temporary selection gesture: enclosed words become inline blue anchors, enclosed strokes become blue clickable paths, and shapes or imported objects use their own visible bounds as targets. Linked content follows its saved destination on a single pointer action, including from inside editable text. No lasso outline is persisted for new links; legacy rectangular and polygon regions remain readable for existing workspaces. Navigation history restores the note, page, selected object, canvas viewport, notebook zoom, and scroll position. Broken destinations remain visible and can be repaired or restored from the recycle bin.
 
 ## Next work
 
 V1 implementation and verification are complete. The production build, static type analysis, lint rules, model/storage tests, rendered-product checks, accessibility audit, and browser interaction acceptance pass.
 
-The next iteration can concentrate on polish and deliberately deferred concepts: collaboration, graph analysis, spaced repetition, presentation pathways, touch input, and optional advanced link visualizations. These remain outside the V1 boundary.
+The next iteration can concentrate on deliberately deferred concepts: collaboration, graph analysis, spaced repetition, presentation pathways, touch input, and optional advanced link visualizations. These remain outside the V1 boundary. The next product-polish step is richer direct manipulation in the file explorer: drag-and-drop moves, file rename/delete lifecycle, and an optional user-chosen on-disk directory adapter where the browser supports the File System Access API. The current explorer remains local-first and portable across supported browsers.
 
 AI assistance remains explicitly out of scope.

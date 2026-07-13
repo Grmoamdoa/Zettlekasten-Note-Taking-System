@@ -47,6 +47,12 @@ describe("workspace model", () => {
     expect(redoHistory(undoHistory(committed)).present.notes).toHaveLength(starterWorkspace.notes.length + 1);
   });
 
+  it("sets a note surface and first-page template only at creation", () => {
+    const note = createEmptyNote("folder-inbox", "Spatial note", "canvas", "dots");
+    expect(note.mode).toBe("canvas");
+    expect(note.pages[0].template).toBe("dots");
+  });
+
   it("migrates legacy notes and plain text into schema version 2", () => {
     const migrated = migrateLegacyWorkspace({ notes: [{ id: "n1", title: "Legacy", folder: "Inbox", pages: [{ id: "p1", title: "Page", blocks: [{ id: "b1", content: "Hello\nworld" }] }] }], links: [] });
     expect(migrated.schemaVersion).toBe(2);

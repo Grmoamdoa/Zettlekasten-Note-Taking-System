@@ -22,11 +22,11 @@ test("server-renders the Lattice workspace", async () => {
   const html = await response.text();
   assert.match(html, /<title>Lattice — Connected notes<\/title>/i);
   assert.match(html, /A system for connected thought/);
-  assert.match(html, /My notes/);
+  assert.match(html, /Notes &amp; files/);
   assert.match(html, />Pages</);
   assert.match(html, /References/);
-  assert.match(html, /Notebook/);
-  assert.match(html, /Canvas/);
+  assert.match(html, /Ruled notebook/);
+  assert.match(html, /Canvas board/);
   assert.doesNotMatch(html, /codex-preview|Your site is taking shape|react-loading-skeleton/i);
 });
 

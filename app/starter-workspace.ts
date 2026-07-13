@@ -20,12 +20,12 @@ export const starterWorkspace: WorkspaceDocument = {
       pages: [
         {
           id: "systems-1", title: "Working premise", template: "ruled", strokes: [], attachments: [],
-          regions: [{ id: "region-1", linkId: "link-1", label: "Source material", x: 76, y: 590, width: 330, height: 130, rotation: 0 }],
+          regions: [],
           blocks: [
             { id: "block-1", type: "text", kind: "title", html: "<div>A system for connected thought</div>", x: 82, y: 72, width: 620, height: 70, rotation: 0 },
             { id: "block-2", type: "text", kind: "body", html: "<div>The useful unit is not the file—it is the idea. A paragraph, sketch, page region, or imported source can remain where it belongs while becoming an entrance into related material.</div>", x: 82, y: 165, width: 650, height: 150, rotation: 0 },
             { id: "block-3", type: "text", kind: "callout", html: "<div><strong>Design principle</strong></div><div>Keep the surface quiet. Complexity should emerge through use: create, select, link, follow, return.</div>", x: 82, y: 355, width: 650, height: 145, rotation: 0 },
-            { id: "block-4", type: "text", kind: "body", html: "<div>Every destination remembers what points to it. Back and Forward preserve the journey; References preserve the surrounding network.</div>", x: 82, y: 560, width: 650, height: 150, rotation: 0 },
+            { id: "block-4", type: "text", kind: "body", html: "<div>Every destination remembers what points to it. Back and Forward preserve the journey; <a href=\"#\" class=\"inline-deep-link\" data-note-id=\"source-note\" data-page-id=\"source-1\" data-source-id=\"starter-span-1\">References preserve the surrounding network.</a></div>", x: 82, y: 560, width: 650, height: 150, rotation: 0 },
           ],
         },
         {
@@ -71,11 +71,12 @@ export const starterWorkspace: WorkspaceDocument = {
       }],
     },
   ],
+  files: [],
   links: [
     {
-      id: "link-1", source: { kind: "region", id: "region-1", noteId: "systems-note", pageId: "systems-1" },
+      id: "link-1", source: { kind: "text", id: "starter-span-1", noteId: "systems-note", pageId: "systems-1" },
       target: { kind: "page", id: "source-1", noteId: "source-note", pageId: "source-1" },
-      label: "Source material", context: "Lasso region on Working premise", createdAt: "2026-07-10T00:00:00.000Z",
+      label: "Source material", context: "Linked text on Working premise", createdAt: "2026-07-10T00:00:00.000Z",
     },
     {
       id: "link-2", source: { kind: "page", id: "capture-1", noteId: "capture-note", pageId: "capture-1" },

@@ -38,6 +38,8 @@ export type LinkRegion = Transform & {
   id: string;
   linkId: string;
   label: string;
+  /** Absolute page-space points for freeform lasso regions. Legacy regions omit this. */
+  points?: { x: number; y: number }[];
 };
 
 export type Attachment = Transform & {
@@ -75,6 +77,19 @@ export type Note = {
   canvas: CanvasViewport;
 };
 
+export type WorkspaceFile = {
+  id: string;
+  folderId: string;
+  assetId: string;
+  name: string;
+  mime: string;
+  size: number;
+  updatedAt: string;
+  noteId: string;
+  pageId: string;
+  attachmentId?: string;
+};
+
 export type FolderRecord = {
   id: string;
   name: string;
@@ -107,6 +122,8 @@ export type WorkspaceDocument = {
   title: string;
   folders: FolderRecord[];
   notes: Note[];
+  /** First-class external files shown in the workspace folder tree. */
+  files: WorkspaceFile[];
   links: LinkRecord[];
   trash: TrashItem[];
   updatedAt: string;
@@ -151,15 +168,20 @@ export function createEmptyPage(title = "Page 1", template: PageTemplate = "plai
   };
 }
 
-export function createEmptyNote(folderId: string, title = "Untitled note"): Note {
-  const page = createEmptyPage();
+export function createEmptyNote(
+  folderId: string,
+  title = "Untitled note",
+  mode: ViewMode = "notebook",
+  template: PageTemplate = "plain",
+): Note {
+  const page = createEmptyPage("Page 1", template);
   page.blocks.unshift({
     id: createId("block"), type: "text", kind: "title", html: `<div>${escapeHtml(title)}</div>`,
     x: 82, y: 32, width: 640, height: 62, rotation: 0,
   });
   page.blocks[1].y = 130;
   return {
-    id: createId("note"), title, folderId, pages: [page], mode: "notebook", font: "Inter",
+    id: createId("note"), title, folderId, pages: [page], mode, font: "Inter",
     lineHeight: 1.6, updatedAt: now(), canvas: { panX: 0, panY: 0, zoom: 0.82 },
   };
 }
@@ -175,6 +197,7 @@ export function isWorkspaceDocument(value: unknown): value is WorkspaceDocument 
     && Array.isArray(candidate.notes)
     && candidate.notes.every((note) => note && typeof note.id === "string" && typeof note.folderId === "string" && Array.isArray(note.pages))
     && Array.isArray(candidate.links)
+    && (candidate.files === undefined || Array.isArray(candidate.files))
     && Array.isArray(candidate.trash);
 }
 
@@ -261,8 +284,21 @@ export function migrateLegacyWorkspace(value: unknown): WorkspaceDocument {
   });
   return {
     schemaVersion: WORKSPACE_SCHEMA_VERSION, id: createId("workspace"), title: "My workspace",
-    folders, notes: notes.length ? notes : [createEmptyNote(ensureFolder("Inbox"))], links, trash: [], updatedAt: now(),
+    folders, notes: notes.length ? notes : [createEmptyNote(ensureFolder("Inbox"))], files: [], links, trash: [], updatedAt: now(),
   };
+}
+
+/** Adds explorer records for attachments saved before first-class workspace files existed. */
+export function ensureWorkspaceFiles(workspace: WorkspaceDocument): WorkspaceDocument {
+  if (Array.isArray(workspace.files)) return workspace;
+  const files: WorkspaceFile[] = workspace.notes.flatMap((note) => note.pages.flatMap((page) =>
+    page.attachments.map((attachment) => ({
+      id: createId("file"), folderId: note.folderId, assetId: attachment.assetId,
+      name: attachment.name, mime: attachment.mime, size: attachment.size,
+      updatedAt: note.updatedAt, noteId: note.id, pageId: page.id, attachmentId: attachment.id,
+    })),
+  ));
+  return { ...workspace, files };
 }
 
 export function folderPath(workspace: WorkspaceDocument, folderId: string): FolderRecord[] {

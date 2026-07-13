@@ -1,19 +1,24 @@
 # Lattice
 
-Lattice is a desktop-first, local connected-note workspace. Its V1 combines a familiar file and page system with notebook and canvas surfaces, deep links, automatic references, page thumbnails, freehand drawing, lasso regions, templates, and imported source material.
+Lattice is a desktop-first, local connected-note workspace. Its V1 combines a familiar file and page system with notebook and canvas surfaces, deep links, automatic references, page thumbnails, freehand drawing, lasso-selected content, templates, and imported source material.
 
 ## Current behavior
 
+- The app opens to a dashboard with recent notes, imported material, templates, quick access, and folder-system access.
+- Notebook or Canvas is chosen when a note is created and remains fixed for that note.
+- The active file path is shown in a bottom navigation rail with separate Back and Forward controls.
 - Notes, pages, and binary attachments save automatically to IndexedDB on the current device.
 - Back and Forward restore the note, page, selection, zoom, pan, and scroll journey.
 - Breadcrumbs show the workspace, folder, note, and page location.
 - Links are blue and every link contributes an automatic incoming reference.
-- Lasso mode turns any selected text, drawing, image, PDF passage, or page region into a deep link.
+- Lasso mode temporarily surrounds text, drawings, shapes, images, or PDFs, then makes the enclosed material itself the deep-link target; the lasso outline disappears.
+- Linked text is blue, linked drawing strokes are clickable along their painted path, and linked shapes, images, and PDFs use their own bounds with a compact link cue.
 - Notebook mode includes a page-thumbnail navigator.
 - Canvas mode is virtually unbounded, with mouse/spacebar panning, pointer-centered zoom, and fit-to-content.
 - PNG/JPEG files can be placed on a page or used as its visual template.
 - PDFs render locally with page controls and linkable passage regions.
 - Rich text formatting, vector drawing, brush controls, object transforms, fonts, line spacing, and page templates are available.
+- The local file explorer organizes folders, notes, and imported external files; external files can be moved between workspace folders.
 - Folder and page lifecycle tools include create, move, rename, reorder, duplicate, Trash, restore, and permanent delete.
 - Portable `.lattice` files provide self-contained workspace backup and transfer.
 - Undo and redo cover editing, creation, deletion, and transform gestures.

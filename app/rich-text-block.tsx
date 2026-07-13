@@ -1,12 +1,14 @@
 "use client";
 
 import DOMPurify from "dompurify";
-import { ClipboardEvent, FocusEvent, MouseEvent, useEffect, useRef } from "react";
+import { ClipboardEvent, FocusEvent, MouseEvent, PointerEvent, useLayoutEffect, useRef } from "react";
 
 export type InlineLinkTarget = {
   noteId: string;
   pageId?: string;
   objectId?: string;
+  sourceId?: string;
+  targetKind?: "workspace" | "folder" | "note" | "page" | "text" | "shape" | "stroke" | "image" | "pdf" | "region";
 };
 
 type RichTextBlockProps = {
@@ -22,7 +24,7 @@ type RichTextBlockProps = {
 
 const SANITIZE_OPTIONS = {
   ALLOWED_TAGS: ["p", "div", "br", "strong", "b", "em", "i", "u", "mark", "span", "a", "ul", "ol", "li"],
-  ALLOWED_ATTR: ["href", "data-note-id", "data-page-id", "data-object-id", "data-source-id", "class", "style"],
+  ALLOWED_ATTR: ["href", "data-note-id", "data-page-id", "data-object-id", "data-source-id", "data-target-kind", "class", "style"],
 };
 
 export const sanitizeRichText = (html: string) => {
@@ -45,8 +47,9 @@ export function plainTextToRichText(text: string) {
 
 export function RichTextBlock({ id, html, label, className, onChange, onFocus, onBlur, onLinkActivate }: RichTextBlockProps) {
   const editorRef = useRef<HTMLDivElement>(null);
+  const pointerActivatedAnchorRef = useRef<HTMLAnchorElement | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const editor = editorRef.current;
     if (!editor || document.activeElement === editor) return;
     const safeHtml = sanitizeRichText(html);
@@ -70,15 +73,36 @@ export function RichTextBlock({ id, html, label, className, onChange, onFocus, o
     publish();
   };
 
-  const handleClick = (event: MouseEvent<HTMLDivElement>) => {
-    const anchor = (event.target as HTMLElement).closest<HTMLAnchorElement>("a[data-note-id]");
-    if (!anchor || !onLinkActivate || !(event.metaKey || event.ctrlKey || event.detail === 2)) return;
-    event.preventDefault();
+  const activateAnchor = (anchor: HTMLAnchorElement) => {
+    if (!onLinkActivate) return;
     onLinkActivate({
       noteId: anchor.dataset.noteId!,
       pageId: anchor.dataset.pageId,
       objectId: anchor.dataset.objectId,
+      sourceId: anchor.dataset.sourceId,
+      targetKind: anchor.dataset.targetKind as InlineLinkTarget["targetKind"],
     });
+  };
+
+  const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    const anchor = (event.target as HTMLElement).closest<HTMLAnchorElement>("a[data-note-id]");
+    if (!anchor || !onLinkActivate) return;
+    event.preventDefault();
+    event.stopPropagation();
+    pointerActivatedAnchorRef.current = anchor;
+    activateAnchor(anchor);
+  };
+
+  const handleClick = (event: MouseEvent<HTMLDivElement>) => {
+    const anchor = (event.target as HTMLElement).closest<HTMLAnchorElement>("a[data-note-id]");
+    if (!anchor || !onLinkActivate) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (pointerActivatedAnchorRef.current === anchor) {
+      pointerActivatedAnchorRef.current = null;
+      return;
+    }
+    activateAnchor(anchor);
   };
 
   return (
@@ -87,6 +111,7 @@ export function RichTextBlock({ id, html, label, className, onChange, onFocus, o
       id={`editor-${id}`}
       data-editor-id={id}
       className={className}
+      dir="ltr"
       contentEditable
       suppressContentEditableWarning
       role="textbox"
@@ -95,10 +120,10 @@ export function RichTextBlock({ id, html, label, className, onChange, onFocus, o
       spellCheck
       onInput={publish}
       onPaste={handlePaste}
+      onPointerDown={handlePointerDown}
       onFocus={(event) => onFocus?.(event.currentTarget)}
       onBlur={onBlur}
       onClick={handleClick}
-      dangerouslySetInnerHTML={{ __html: sanitizeRichText(html) }}
     />
   );
 }
