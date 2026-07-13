@@ -473,3 +473,72 @@ body { background: #f6f7f9; }
   .bottom-navigation .breadcrumbs .current-crumb { max-width: 180px; }
   .history-bauble { width: 32px; height: 32px; border-radius: 10px; }
 }
+
+/* Finder-style file system surface. File organization lives here, away from the writing sidebar. */
+.workspace-grid.file-system-mode { grid-template-columns: minmax(0, 1fr); background: #f0f2f6; }
+.file-explorer-workspace { min-width: 0; min-height: 0; display: grid; grid-template-rows: 72px 49px minmax(0, 1fr); overflow: hidden; background: #f4f5f8; }
+.explorer-toolbar { display: flex; align-items: center; gap: 16px; padding: 0 24px; border-bottom: 1px solid #e3e6ec; background: rgba(255,255,255,.96); }
+.explorer-toolbar-nav { display: flex; align-items: center; gap: 2px; }
+.explorer-title-block { min-width: 150px; flex: 1; }
+.explorer-title-block h1 { margin: 0; color: #1d2a3c; font-size: 20px; letter-spacing: -.04em; }
+.explorer-toolbar-actions { display: flex; align-items: center; gap: 8px; }
+.explorer-toolbar-actions .secondary-action { height: 32px; padding-inline: 11px; margin: 0; }
+.explorer-view-toggle { display: flex; padding: 2px; border: 1px solid #dfe4eb; border-radius: 8px; background: #f5f6f8; }
+.explorer-view-toggle button { width: 29px; height: 27px; display: grid; place-items: center; border: 0; border-radius: 6px; color: #8792a2; background: transparent; cursor: pointer; }
+.explorer-view-toggle button.active { color: #4856c5; background: #fff; box-shadow: 0 1px 4px rgba(36,49,75,.12); }
+.explorer-sort { display: flex; align-items: center; gap: 5px; color: #8b96a5; font-size: 9px; }
+.explorer-sort select { height: 30px; border: 1px solid #e0e4ea; border-radius: 7px; padding: 0 7px; color: #526074; background: #fff; font-size: 10px; }
+.explorer-pathbar { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 0 24px; border-bottom: 1px solid #e7e9ee; background: #fafbfc; }
+.explorer-pathbar nav { min-width: 0; display: flex; align-items: center; gap: 3px; overflow: hidden; }
+.explorer-pathbar nav > span { display: inline-flex; align-items: center; gap: 3px; min-width: 0; }
+.explorer-pathbar nav button { max-width: 190px; overflow: hidden; border: 0; border-radius: 5px; padding: 5px 6px; color: #7f8b9c; background: transparent; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; font-size: 10px; }
+.explorer-pathbar nav button:hover, .explorer-pathbar nav button.current { color: #34445b; background: #edf1f7; }
+.explorer-search { width: min(250px, 30vw); height: 30px; display: flex; align-items: center; gap: 7px; flex: none; padding: 0 9px; border: 1px solid #e1e5eb; border-radius: 7px; color: #99a3b0; background: #fff; }
+.explorer-search:focus-within { border-color: #aebff2; box-shadow: 0 0 0 3px rgba(51,110,232,.07); }
+.explorer-search input { min-width: 0; flex: 1; border: 0; outline: 0; color: #34445b; background: transparent; font-size: 10px; }
+.explorer-body { min-height: 0; display: grid; grid-template-columns: 214px minmax(0, 1fr); }
+.explorer-nav { min-height: 0; overflow: auto; padding: 21px 13px; border-right: 1px solid #e1e5eb; background: #f9fafc; }
+.explorer-nav-heading { display: block; padding: 0 9px 7px; color: #a0a9b6; font-size: 8px; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; }
+.explorer-nav-heading:not(:first-child) { margin-top: 21px; }
+.explorer-nav > button, .explorer-nav-folders button { width: 100%; min-height: 31px; display: flex; align-items: center; gap: 8px; border: 0; border-radius: 7px; padding: 0 9px; color: #68768a; background: transparent; text-align: left; font-size: 10px; cursor: pointer; }
+.explorer-nav > button:hover, .explorer-nav-folders button:hover, .explorer-nav > button.active, .explorer-nav-folders button.active { color: #4053be; background: #eaf0ff; }
+.explorer-nav-folders { display: grid; gap: 2px; }
+.explorer-nav button small { margin-left: auto; color: #a2abb8; font-size: 8px; }
+.explorer-content { min-width: 0; min-height: 0; overflow: auto; padding: 25px 28px 36px; }
+.explorer-content-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 17px; }
+.explorer-content-heading h2 { margin: 0; color: #26364d; font-size: 17px; letter-spacing: -.03em; }
+.explorer-hint { color: #a0a9b5; font-size: 9px; }
+.explorer-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 10px; align-content: start; }
+.explorer-card { min-width: 0; min-height: 142px; position: relative; display: grid; align-content: start; gap: 11px; border: 1px solid transparent; border-radius: 11px; padding: 17px 14px 13px; background: transparent; cursor: default; }
+.explorer-card:hover { border-color: #e0e5ee; background: rgba(255,255,255,.72); box-shadow: 0 5px 16px rgba(34,48,70,.05); }
+.explorer-card.selected, .explorer-card:focus-visible { border-color: #9bb5ef; background: #edf3ff; box-shadow: 0 0 0 2px rgba(51,110,232,.09); outline: none; }
+.explorer-card.drop-target { border-color: #6674d7; background: #e8edff; }
+.explorer-card.dragging { opacity: .45; }
+.explorer-card-icon { width: 58px; height: 58px; display: grid; place-items: center; border-radius: 14px; color: #5d6acb; background: #e9edff; }
+.explorer-card[data-testid^="explorer-folder-"] .explorer-card-icon { color: #d49435; background: #fff2d9; }
+.explorer-card[data-testid^="explorer-file-"] .explorer-card-icon { color: #b76f42; background: #fff0e5; }
+.explorer-card-copy { min-width: 0; display: grid; gap: 4px; }
+.explorer-card-name { overflow: hidden; color: #34435a; font-size: 11px; font-weight: 680; text-overflow: ellipsis; white-space: nowrap; }
+.explorer-card-copy small { overflow: hidden; color: #9ba5b2; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
+.explorer-card-actions { position: absolute; top: 7px; right: 7px; display: flex; gap: 1px; opacity: 0; }
+.explorer-card:hover .explorer-card-actions, .explorer-card.selected .explorer-card-actions, .explorer-card:focus-within .explorer-card-actions { opacity: 1; }
+.explorer-card-actions button { width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 5px; color: #8390a2; background: rgba(255,255,255,.78); cursor: pointer; }
+.explorer-card-actions button:hover { color: #4b5bc7; background: #fff; }
+.explorer-list { display: grid; align-content: start; gap: 3px; }
+.explorer-list-header { display: grid; grid-template-columns: minmax(0,1fr) 180px 140px; gap: 16px; padding: 0 14px 8px 58px; border-bottom: 1px solid #e3e7ed; color: #a0a9b5; font-size: 8px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+.explorer-list .explorer-card { min-height: 52px; display: flex; align-items: center; gap: 12px; padding: 7px 12px; border-radius: 8px; }
+.explorer-list .explorer-card-icon { width: 32px; height: 32px; border-radius: 8px; flex: none; }
+.explorer-list .explorer-card-copy { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 180px; align-items: center; gap: 16px; }
+.explorer-list .explorer-card-copy small { color: #8491a3; }
+.explorer-list .explorer-card-actions { position: static; margin-left: auto; }
+.explorer-empty { grid-column: 1 / -1; min-height: 220px; display: grid; place-content: center; justify-items: center; gap: 8px; color: #a1aab7; }
+.explorer-empty strong { color: #68768a; font-size: 12px; }
+.explorer-empty span { color: #9ba5b2; font-size: 10px; }
+
+@media (max-width: 900px) {
+  .explorer-toolbar { padding-inline: 16px; gap: 10px; }.explorer-toolbar-actions .explorer-sort { display: none; }.explorer-content { padding-inline: 18px; }.explorer-body { grid-template-columns: 184px minmax(0,1fr); }
+}
+@media (max-width: 680px) {
+  .file-explorer-workspace { grid-template-rows: auto 49px minmax(0,1fr); }
+  .explorer-toolbar { height: auto; min-height: 68px; flex-wrap: wrap; padding-block: 10px; }.explorer-title-block { order: -1; flex-basis: calc(100% - 70px); }.explorer-toolbar-actions { margin-left: auto; }.explorer-toolbar-actions .secondary-action { width: 32px; overflow: hidden; padding-inline: 8px; font-size: 0; }.explorer-pathbar { padding-inline: 14px; }.explorer-search { width: 35px; padding-inline: 9px; }.explorer-search input { display: none; }.explorer-body { display: block; }.explorer-nav { display: flex; align-items: center; gap: 3px; padding: 8px 10px; border-right: 0; border-bottom: 1px solid #e1e5eb; overflow-x: auto; }.explorer-nav-heading, .explorer-nav-folders, .explorer-nav > button:nth-of-type(n+4) { display: none; }.explorer-nav > button { flex: none; width: auto; }.explorer-content { padding: 18px 13px 30px; }.explorer-hint { display: none; }.explorer-grid { grid-template-columns: repeat(auto-fill, minmax(125px, 1fr)); gap: 7px; }.explorer-list-header { display: none; }.explorer-list .explorer-card-copy { grid-template-columns: minmax(0,1fr); gap: 3px; }.explorer-list .explorer-card-copy small { font-size: 8px; }
+}
