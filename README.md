@@ -18,7 +18,8 @@ Lattice is a desktop-first, local connected-note workspace. Its V1 combines a fa
 - PNG/JPEG files can be placed on a page or used as its visual template.
 - PDFs render locally with page controls and linkable passage regions.
 - Rich text formatting, vector drawing, brush controls, object transforms, fonts, line spacing, and page templates are available.
-- The local file explorer organizes folders, notes, and imported external files; external files can be moved between workspace folders.
+- The local file explorer behaves like a desktop tree: expand/collapse, select, open, inline rename, nested folder creation, standalone multi-file import, drag-and-drop moves, Trash/restore, and code-native file/folder icons.
+- Files and folders have stable direct-link identities. Moving or renaming them preserves links; Trash marks links broken until the same item is restored.
 - Folder and page lifecycle tools include create, move, rename, reorder, duplicate, Trash, restore, and permanent delete.
 - Portable `.lattice` files provide self-contained workspace backup and transfer.
 - Undo and redo cover editing, creation, deletion, and transform gestures.

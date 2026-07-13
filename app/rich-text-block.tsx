@@ -8,7 +8,7 @@ export type InlineLinkTarget = {
   pageId?: string;
   objectId?: string;
   sourceId?: string;
-  targetKind?: "workspace" | "folder" | "note" | "page" | "text" | "shape" | "stroke" | "image" | "pdf" | "region";
+  targetKind?: "workspace" | "folder" | "file" | "note" | "page" | "text" | "shape" | "stroke" | "image" | "pdf" | "region";
 };
 
 type RichTextBlockProps = {

@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { starterWorkspace } from "../app/starter-workspace";
 import {
   backlinksFor, commitHistory, createEmptyNote, createFolder, createHistory, duplicatePage,
-  migrateLegacyWorkspace, moveNote, redoHistory, reorderPage, restoreTrashItem, trashPage,
-  undoHistory,
+  getFolderName, migrateLegacyWorkspace, moveFile, moveFolder, moveNote, redoHistory, renameFile,
+  reorderPage, restoreTrashItem, trashFile, trashFolder, trashPage, undoHistory,
 } from "../app/workspace-model";
 
 describe("workspace model", () => {
@@ -51,6 +51,35 @@ describe("workspace model", () => {
     const note = createEmptyNote("folder-inbox", "Spatial note", "canvas", "dots");
     expect(note.mode).toBe("canvas");
     expect(note.pages[0].template).toBe("dots");
+  });
+
+  it("moves folders and files without changing their stable link identities", () => {
+    const file = { id: "file-1", folderId: "folder-sources", assetId: "asset-1", name: "source.pdf", mime: "application/pdf", size: 42, updatedAt: "2026-07-10T00:00:00.000Z", noteId: "source-note", pageId: "source-1", attachmentId: "attachment-1" };
+    const linked = { ...starterWorkspace, files: [file], links: [...starterWorkspace.links, { id: "file-link", source: { kind: "page" as const, id: "systems-1", noteId: "systems-note", pageId: "systems-1" }, target: { kind: "file" as const, id: file.id }, label: file.name, context: "File link", createdAt: "2026-07-10T00:00:00.000Z" }] };
+    const movedFolder = moveFolder(linked, "folder-sources", "folder-ideas");
+    expect(getFolderName(movedFolder, "folder-sources")).toBe("Ideas / Sources");
+    const movedFile = moveFile(movedFolder, file.id, "folder-inbox");
+    const renamed = renameFile(movedFile, file.id, "renamed.pdf");
+    expect(renamed.files[0]).toMatchObject({ id: file.id, folderId: "folder-inbox", name: "renamed.pdf" });
+    expect(renamed.links.find((link) => link.id === "file-link")?.label).toBe("renamed.pdf");
+    expect(renamed.links.find((link) => link.id === "file-link")?.broken).toBeFalsy();
+  });
+
+  it("trashes and restores files and complete folder subtrees with their links", () => {
+    const file = { id: "file-1", folderId: "folder-knowledge", assetId: "asset-1", name: "diagram.png", mime: "image/png", size: 42, updatedAt: "2026-07-10T00:00:00.000Z", noteId: "systems-note", pageId: "systems-1", attachmentId: "attachment-1" };
+    const linked = { ...starterWorkspace, files: [file], links: [...starterWorkspace.links, { id: "file-link", source: { kind: "page" as const, id: "capture-1", noteId: "capture-note", pageId: "capture-1" }, target: { kind: "file" as const, id: file.id }, label: file.name, context: "File link", createdAt: "2026-07-10T00:00:00.000Z" }] };
+    const fileTrashed = trashFile(linked, file.id);
+    expect(fileTrashed.links.find((link) => link.id === "file-link")?.broken).toBe(true);
+    const fileRestored = restoreTrashItem(fileTrashed, fileTrashed.trash.at(-1)!.id);
+    expect(fileRestored.files.some((item) => item.id === file.id)).toBe(true);
+    expect(fileRestored.links.find((link) => link.id === "file-link")?.broken).toBe(false);
+
+    const folderTrashed = trashFolder(linked, "folder-ideas");
+    expect(folderTrashed.folders.some((folder) => folder.id === "folder-knowledge")).toBe(false);
+    expect(folderTrashed.files.some((item) => item.id === file.id)).toBe(false);
+    const folderRestored = restoreTrashItem(folderTrashed, folderTrashed.trash.at(-1)!.id);
+    expect(folderRestored.folders.some((folder) => folder.id === "folder-knowledge")).toBe(true);
+    expect(folderRestored.files.some((item) => item.id === file.id)).toBe(true);
   });
 
   it("migrates legacy notes and plain text into schema version 2", () => {

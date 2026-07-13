@@ -2,7 +2,7 @@ export const WORKSPACE_SCHEMA_VERSION = 2;
 
 export type ViewMode = "notebook" | "canvas";
 export type PageTemplate = "plain" | "ruled" | "grid" | "dots";
-export type ObjectKind = "workspace" | "folder" | "note" | "page" | "text" | "shape" | "stroke" | "image" | "pdf" | "region";
+export type ObjectKind = "workspace" | "folder" | "file" | "note" | "page" | "text" | "shape" | "stroke" | "image" | "pdf" | "region";
 
 export type ObjectRef = {
   kind: ObjectKind;
@@ -85,8 +85,8 @@ export type WorkspaceFile = {
   mime: string;
   size: number;
   updatedAt: string;
-  noteId: string;
-  pageId: string;
+  noteId?: string;
+  pageId?: string;
   attachmentId?: string;
 };
 
@@ -109,11 +109,17 @@ export type LinkRecord = {
 
 export type TrashItem = {
   id: string;
-  kind: "folder" | "note" | "page" | "object";
+  kind: "folder" | "file" | "note" | "page" | "object";
   parentId?: string;
   index?: number;
   data: unknown;
   deletedAt: string;
+};
+
+export type FolderTrashPayload = {
+  folders: FolderRecord[];
+  notes: Note[];
+  files: WorkspaceFile[];
 };
 
 export type WorkspaceDocument = {
@@ -324,12 +330,72 @@ export function createFolder(workspace: WorkspaceDocument, name: string, parentI
 export function renameFolder(workspace: WorkspaceDocument, folderId: string, name: string): WorkspaceDocument {
   const cleanName = name.trim();
   if (!cleanName) return workspace;
-  return { ...workspace, updatedAt: now(), folders: workspace.folders.map((folder) => folder.id === folderId ? { ...folder, name: cleanName } : folder) };
+  return { ...workspace, updatedAt: now(), folders: workspace.folders.map((folder) => folder.id === folderId ? { ...folder, name: cleanName } : folder), links: workspace.links.map((link) => link.target.id === folderId ? { ...link, label: cleanName } : link) };
 }
 
 export function moveNote(workspace: WorkspaceDocument, noteId: string, folderId: string): WorkspaceDocument {
   if (!workspace.folders.some((folder) => folder.id === folderId)) return workspace;
   return { ...workspace, updatedAt: now(), notes: workspace.notes.map((note) => note.id === noteId ? { ...note, folderId, updatedAt: now() } : note) };
+}
+
+export function renameNote(workspace: WorkspaceDocument, noteId: string, name: string): WorkspaceDocument {
+  const cleanName = name.trim();
+  if (!cleanName) return workspace;
+  return { ...workspace, updatedAt: now(), notes: workspace.notes.map((note) => note.id === noteId ? { ...note, title: cleanName, updatedAt: now() } : note), links: workspace.links.map((link) => link.target.id === noteId || link.target.noteId === noteId && link.target.kind === "note" ? { ...link, label: cleanName } : link) };
+}
+
+export function renameFile(workspace: WorkspaceDocument, fileId: string, name: string): WorkspaceDocument {
+  const cleanName = name.trim();
+  if (!cleanName) return workspace;
+  return { ...workspace, updatedAt: now(), files: workspace.files.map((file) => file.id === fileId ? { ...file, name: cleanName, updatedAt: now() } : file), links: workspace.links.map((link) => link.target.id === fileId ? { ...link, label: cleanName } : link) };
+}
+
+export function moveFile(workspace: WorkspaceDocument, fileId: string, folderId: string): WorkspaceDocument {
+  if (!workspace.folders.some((folder) => folder.id === folderId)) return workspace;
+  return { ...workspace, updatedAt: now(), files: workspace.files.map((file) => file.id === fileId ? { ...file, folderId, updatedAt: now() } : file) };
+}
+
+export function moveFolder(workspace: WorkspaceDocument, folderId: string, parentId: string | null): WorkspaceDocument {
+  const folder = workspace.folders.find((item) => item.id === folderId);
+  if (!folder || parentId === folderId || (parentId && !workspace.folders.some((item) => item.id === parentId))) return workspace;
+  const descendants = new Set<string>();
+  const collect = (id: string) => workspace.folders.filter((item) => item.parentId === id).forEach((item) => { descendants.add(item.id); collect(item.id); });
+  collect(folderId);
+  if (parentId && descendants.has(parentId)) return workspace;
+  return { ...workspace, updatedAt: now(), folders: workspace.folders.map((item) => item.id === folderId ? { ...item, parentId } : item) };
+}
+
+export function trashFile(workspace: WorkspaceDocument, fileId: string): WorkspaceDocument {
+  const index = workspace.files.findIndex((file) => file.id === fileId);
+  if (index < 0) return workspace;
+  const file = workspace.files[index];
+  return {
+    ...workspace, updatedAt: now(), files: workspace.files.filter((item) => item.id !== fileId),
+    trash: [...workspace.trash, { id: createId("trash"), kind: "file", parentId: file.folderId, index, data: file, deletedAt: now() }],
+    links: workspace.links.map((link) => link.source.id === fileId || link.target.id === fileId ? { ...link, broken: true } : link),
+  };
+}
+
+export function trashFolder(workspace: WorkspaceDocument, folderId: string): WorkspaceDocument {
+  const root = workspace.folders.find((folder) => folder.id === folderId);
+  if (!root) return workspace;
+  const folderIds = new Set<string>([folderId]);
+  const collect = (id: string) => workspace.folders.filter((folder) => folder.parentId === id).forEach((folder) => { folderIds.add(folder.id); collect(folder.id); });
+  collect(folderId);
+  const folders = workspace.folders.filter((folder) => folderIds.has(folder.id));
+  const notes = workspace.notes.filter((note) => folderIds.has(note.folderId));
+  const files = workspace.files.filter((file) => folderIds.has(file.folderId));
+  if (workspace.notes.length - notes.length < 1) return workspace;
+  const affectedIds = new Set<string>([...folderIds, ...files.map((file) => file.id), ...notes.map((note) => note.id)]);
+  notes.forEach((note) => note.pages.forEach((page) => affectedIds.add(page.id)));
+  return {
+    ...workspace, updatedAt: now(),
+    folders: workspace.folders.filter((folder) => !folderIds.has(folder.id)),
+    notes: workspace.notes.filter((note) => !folderIds.has(note.folderId)),
+    files: workspace.files.filter((file) => !folderIds.has(file.folderId)),
+    trash: [...workspace.trash, { id: createId("trash"), kind: "folder", parentId: root.parentId ?? undefined, data: { folders, notes, files } satisfies FolderTrashPayload, deletedAt: now() }],
+    links: workspace.links.map((link) => affectedIds.has(link.source.id) || affectedIds.has(link.target.id) || affectedIds.has(link.source.noteId ?? "") || affectedIds.has(link.target.noteId ?? "") || affectedIds.has(link.source.pageId ?? "") || affectedIds.has(link.target.pageId ?? "") ? { ...link, broken: true } : link),
+  };
 }
 
 export function createPage(note: Note, template: PageTemplate): { note: Note; page: Page } {
@@ -392,6 +458,7 @@ export function restoreTrashItem(workspace: WorkspaceDocument, trashId: string):
   const item = workspace.trash.find((candidate) => candidate.id === trashId);
   if (!item) return workspace;
   let notes = workspace.notes;
+  let folders = workspace.folders;
   if (item.kind === "note") {
     notes = [...notes];
     notes.splice(Math.max(0, Math.min(item.index ?? notes.length, notes.length)), 0, item.data as Note);
@@ -403,13 +470,35 @@ export function restoreTrashItem(workspace: WorkspaceDocument, trashId: string):
       return { ...note, pages, updatedAt: now() };
     });
   }
+  let files = workspace.files;
+  if (item.kind === "file") {
+    files = [...files];
+    files.splice(Math.max(0, Math.min(item.index ?? files.length, files.length)), 0, item.data as WorkspaceFile);
+  }
+  if (item.kind === "folder") {
+    const payload = item.data as FolderTrashPayload | FolderRecord;
+    if ("folders" in payload) {
+      folders = [...folders, ...payload.folders];
+      notes = [...notes, ...payload.notes];
+      files = [...files, ...payload.files];
+    } else folders = [...folders, payload];
+  }
   const restoredIds = new Set<string>();
   if (item.kind === "note") {
     const note = item.data as Note;
     restoredIds.add(note.id); note.pages.forEach((page) => restoredIds.add(page.id));
   } else if (item.kind === "page") restoredIds.add((item.data as Page).id);
+  else if (item.kind === "file") restoredIds.add((item.data as WorkspaceFile).id);
+  else if (item.kind === "folder") {
+    const payload = item.data as FolderTrashPayload | FolderRecord;
+    if ("folders" in payload) {
+      payload.folders.forEach((folder) => restoredIds.add(folder.id));
+      payload.files.forEach((file) => restoredIds.add(file.id));
+      payload.notes.forEach((note) => { restoredIds.add(note.id); note.pages.forEach((page) => restoredIds.add(page.id)); });
+    } else restoredIds.add(payload.id);
+  }
   return {
-    ...workspace, notes, updatedAt: now(), trash: workspace.trash.filter((candidate) => candidate.id !== trashId),
+    ...workspace, folders, notes, files, updatedAt: now(), trash: workspace.trash.filter((candidate) => candidate.id !== trashId),
     links: workspace.links.map((link) => restoredIds.has(link.source.id) || restoredIds.has(link.target.id) || restoredIds.has(link.source.noteId ?? "") || restoredIds.has(link.target.noteId ?? "") || restoredIds.has(link.source.pageId ?? "") || restoredIds.has(link.target.pageId ?? "") ? { ...link, broken: false } : link),
   };
 }

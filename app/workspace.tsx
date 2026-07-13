@@ -17,10 +17,11 @@ import { starterWorkspace } from "./starter-workspace";
 import {
   Attachment, backlinksFor, commitHistory, createEmptyNote, createFolder, createHistory, createId,
   createPage as createModelPage, duplicatePage as duplicateModelPage, folderPath, getFolderName,
-  HistoryState, isWorkspaceDocument, ensureWorkspaceFiles, LinkRecord, migrateLegacyWorkspace, moveNote, Note, ObjectRef,
-  outgoingFor, Page, PageTemplate, redoHistory, removeTrashItem, renameFolder, reorderPage,
-  restoreTrashItem, stripHtml, TextBlock, Transform, trashNote, trashPage, undoHistory,
-  ViewMode, WORKSPACE_SCHEMA_VERSION, WorkspaceDocument,
+  HistoryState, isWorkspaceDocument, ensureWorkspaceFiles, LinkRecord, migrateLegacyWorkspace, moveFile as moveModelFile,
+  moveFolder as moveModelFolder, moveNote, Note, ObjectRef, outgoingFor, Page, PageTemplate, redoHistory,
+  removeTrashItem, renameFile, renameFolder, renameNote, reorderPage, restoreTrashItem, stripHtml, TextBlock,
+  Transform, trashFile, trashFolder, trashNote, trashPage, undoHistory,
+  FolderTrashPayload, ViewMode, WORKSPACE_SCHEMA_VERSION, WorkspaceDocument, WorkspaceFile,
 } from "./workspace-model";
 import { AttachmentWrite, createWorkspaceStorage, dataUrlToBlob } from "./workspace-storage";
 
@@ -46,6 +47,8 @@ type TransformGesture = {
   original: Transform;
 };
 type NoteDraft = { title: string; folderId: string; mode: ViewMode; template: PageTemplate };
+type ExplorerRef = { kind: "folder" | "note" | "file"; id: string };
+type ExplorerRename = ExplorerRef & { value: string };
 
 const legacyExtraction = async (legacy: unknown) => {
   const clone = structuredClone(legacy) as { notes?: Array<{ pages?: Array<Record<string, unknown>> }> };
@@ -288,6 +291,10 @@ export function Workspace() {
   const [noteDraft, setNoteDraft] = useState<NoteDraft | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [focusedFolderId, setFocusedFolderId] = useState<string | null>(null);
+  const [expandedFolderIds, setExpandedFolderIds] = useState<Set<string>>(() => new Set(starterWorkspace.folders.map((folder) => folder.id)));
+  const [selectedExplorer, setSelectedExplorer] = useState<ExplorerRef | null>(null);
+  const [renamingExplorer, setRenamingExplorer] = useState<ExplorerRename | null>(null);
+  const [draggedExplorer, setDraggedExplorer] = useState<ExplorerRef | null>(null);
   const [draggedPageId, setDraggedPageId] = useState<string | null>(null);
   const [formatState, setFormatState] = useState({ bold: false, italic: false, underline: false });
   const interactionStart = useRef<WorkspaceDocument | null>(null);
@@ -302,6 +309,7 @@ export function Workspace() {
   const stickerInput = useRef<HTMLInputElement>(null);
   const templateInput = useRef<HTMLInputElement>(null);
   const workspaceImportInput = useRef<HTMLInputElement>(null);
+  const explorerFileInput = useRef<HTMLInputElement>(null);
   const linkDialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -348,6 +356,7 @@ export function Workspace() {
       if (page.backgroundAssetId) ids.add(page.backgroundAssetId);
       page.attachments.forEach((attachment) => ids.add(attachment.assetId));
     }));
+    document.files.forEach((file) => ids.add(file.assetId));
     const next: Record<string, string> = {};
     await Promise.all([...ids].map(async (id) => {
       const attachment = await storage.getAttachment(id);
@@ -460,20 +469,44 @@ export function Workspace() {
     window.setTimeout(() => setHighlightedId(undefined), 1600);
   }, [currentNavEntry, historyIndex, navHistory]);
 
+  const revealFolder = useCallback((folderId: string) => {
+    const document = historyRef.current.present;
+    setExpandedFolderIds((current) => {
+      const next = new Set(current);
+      folderPath(document, folderId).forEach((folder) => next.add(folder.id));
+      return next;
+    });
+    setSidebarOpen(true);
+    setSidebarTab("files");
+  }, []);
+
   const followRef = useCallback((target: ObjectRef) => {
     if (target.kind === "folder") {
-      setSidebarOpen(true);
-      setSidebarTab("files");
+      revealFolder(target.id);
+      setSelectedExplorer({ kind: "folder", id: target.id });
       setFocusedFolderId(target.id);
       const folder = historyRef.current.present.folders.find((item) => item.id === target.id);
       setToast(folder ? `Opened ${folder.name}` : "That folder no longer exists");
       window.setTimeout(() => setFocusedFolderId(null), 1800);
       return;
     }
+    if (target.kind === "file") {
+      const file = historyRef.current.present.files.find((item) => item.id === target.id);
+      if (!file) { setToast("That file no longer exists"); return; }
+      revealFolder(file.folderId);
+      setSelectedExplorer({ kind: "file", id: file.id });
+      if (file.noteId && file.pageId) navigateTo(file.noteId, file.pageId, file.attachmentId ? {
+        kind: file.mime === "application/pdf" ? "pdf" : "image", id: file.attachmentId,
+        noteId: file.noteId, pageId: file.pageId,
+      } : undefined);
+      else if (assetUrlsRef.current[file.assetId]) window.open(assetUrlsRef.current[file.assetId], "_blank", "noopener,noreferrer");
+      setToast(`Opened ${file.name}`);
+      return;
+    }
     const noteId = target.noteId ?? (target.kind === "note" ? target.id : undefined);
     if (!noteId) return;
     navigateTo(noteId, target.pageId ?? (target.kind === "page" ? target.id : undefined), target);
-  }, [navigateTo]);
+  }, [navigateTo, revealFolder]);
 
   const moveNavigationHistory = useCallback((direction: -1 | 1) => {
     const index = historyIndex + direction;
@@ -889,6 +922,27 @@ export function Workspace() {
     setToast(file.type === "application/pdf" ? "PDF imported and ready to read" : "Image placed on page");
   };
 
+  const importExplorerFiles = async (fileList: FileList) => {
+    const selectedFolderId = selectedExplorer?.kind === "folder" ? selectedExplorer.id
+      : selectedExplorer?.kind === "note" ? workspace.notes.find((note) => note.id === selectedExplorer.id)?.folderId
+        : selectedExplorer?.kind === "file" ? workspace.files.find((file) => file.id === selectedExplorer.id)?.folderId : undefined;
+    const folderId = selectedFolderId ?? workspace.folders.find((folder) => folder.name === "Inbox")?.id ?? workspace.folders[0].id;
+    const created: WorkspaceFile[] = [];
+    const nextUrls: Record<string, string> = {};
+    for (const file of Array.from(fileList)) {
+      const assetId = createId("asset");
+      const metadata = await storage.putAttachment({ id: assetId, blob: file, name: file.name, mime: file.type });
+      nextUrls[assetId] = URL.createObjectURL(file);
+      created.push({ id: createId("file"), folderId, assetId, name: file.name, mime: file.type || "application/octet-stream", size: metadata.size, updatedAt: new Date().toISOString() });
+    }
+    if (!created.length) return;
+    setAssetUrls((current) => ({ ...current, ...nextUrls }));
+    applyWorkspace((current) => ({ ...current, files: [...current.files, ...created] }));
+    setExpandedFolderIds((current) => new Set(current).add(folderId));
+    setSelectedExplorer({ kind: "file", id: created.at(-1)!.id });
+    setToast(`${created.length} file${created.length === 1 ? "" : "s"} added to ${getFolderName(workspace, folderId)}`);
+  };
+
   const exportWorkspace = async () => {
     try {
       const blob = await storage.exportPortable({ workspace });
@@ -928,7 +982,10 @@ export function Workspace() {
 
   const addNote = (defaults: Partial<NoteDraft> = {}) => {
     const inbox = workspace.folders.find((folder) => folder.name === "Inbox") ?? workspace.folders[0];
-    setNoteDraft({ title: "", folderId: inbox.id, mode: "notebook", template: "plain", ...defaults });
+    const selectedFolderId = selectedExplorer?.kind === "folder" ? selectedExplorer.id
+      : selectedExplorer?.kind === "note" ? workspace.notes.find((note) => note.id === selectedExplorer.id)?.folderId
+        : selectedExplorer?.kind === "file" ? workspace.files.find((file) => file.id === selectedExplorer.id)?.folderId : undefined;
+    setNoteDraft({ title: "", folderId: selectedFolderId ?? inbox.id, mode: "notebook", template: "plain", ...defaults });
   };
 
   const addPage = () => {
@@ -958,29 +1015,44 @@ export function Workspace() {
     if (noteId === activeNote.id) { setActiveNoteId(next.id); setActivePageId(next.pages[0].id); }
   };
 
-  const addFolder = () => {
-    const name = window.prompt("Folder name");
-    if (name?.trim()) applyWorkspace((current) => createFolder(current, name));
+  const explorerFolderId = (ref = selectedExplorer) => {
+    if (!ref) return null;
+    if (ref.kind === "folder") return ref.id;
+    if (ref.kind === "note") return workspace.notes.find((note) => note.id === ref.id)?.folderId ?? null;
+    return workspace.files.find((file) => file.id === ref.id)?.folderId ?? null;
   };
 
-  const editFolder = (folderId: string) => {
-    const folder = workspace.folders.find((item) => item.id === folderId);
-    if (!folder) return;
-    const name = window.prompt("Rename folder", folder.name);
-    if (name?.trim()) applyWorkspace((current) => renameFolder(current, folderId, name));
+  const addFolder = (parentId = explorerFolderId()) => {
+    const name = window.prompt("Folder name");
+    if (name?.trim()) {
+      applyWorkspace((current) => createFolder(current, name, parentId));
+      if (parentId) setExpandedFolderIds((current) => new Set(current).add(parentId));
+    }
+  };
+
+  const beginExplorerRename = (ref: ExplorerRef, value: string) => {
+    setSelectedExplorer(ref);
+    setRenamingExplorer({ ...ref, value });
+  };
+
+  const commitExplorerRename = () => {
+    if (!renamingExplorer?.value.trim()) { setRenamingExplorer(null); return; }
+    applyWorkspace((current) => renamingExplorer.kind === "folder"
+      ? renameFolder(current, renamingExplorer.id, renamingExplorer.value)
+      : renamingExplorer.kind === "note"
+        ? renameNote(current, renamingExplorer.id, renamingExplorer.value)
+        : renameFile(current, renamingExplorer.id, renamingExplorer.value));
+    setRenamingExplorer(null);
   };
 
   const deleteFolder = (folderId: string) => {
     const folder = workspace.folders.find((item) => item.id === folderId);
-    const inbox = workspace.folders.find((item) => item.name === "Inbox");
-    if (!folder || !inbox || folder.id === inbox.id) return;
-    if (!window.confirm(`Move notes from “${folder.name}” to Inbox and place the folder in Trash?`)) return;
-    applyWorkspace((current) => ({
-      ...current,
-      notes: current.notes.map((note) => note.folderId === folderId ? { ...note, folderId: inbox.id } : note),
-      folders: current.folders.filter((item) => item.id !== folderId).map((item) => item.parentId === folderId ? { ...item, parentId: folder.parentId } : item),
-      trash: [...current.trash, { id: createId("trash"), kind: "folder", parentId: folder.parentId ?? undefined, data: folder, deletedAt: new Date().toISOString() }],
-    }));
+    if (!folder || folder.name === "Inbox") return;
+    if (!window.confirm(`Move “${folder.name}” and everything inside it to Trash?`)) return;
+    const next = trashFolder(workspace, folderId);
+    if (next === workspace) { setToast("A workspace must keep at least one note."); return; }
+    applyWorkspace(() => next);
+    setSelectedExplorer(null);
   };
 
   const moveFolderParent = (folderId: string) => {
@@ -998,7 +1070,7 @@ export function Workspace() {
     const collect = (id: string) => workspace.folders.filter((item) => item.parentId === id).forEach((item) => { descendants.add(item.id); collect(item.id); });
     collect(folderId);
     if (parent && descendants.has(parent.id)) { setToast("A folder cannot move inside one of its descendants."); return; }
-    applyWorkspace((current) => ({ ...current, folders: current.folders.map((item) => item.id === folderId ? { ...item, parentId: parent?.id ?? null } : item) }));
+    applyWorkspace((current) => moveModelFolder(current, folderId, parent?.id ?? null));
   };
 
   const moveFile = (fileId: string) => {
@@ -1009,18 +1081,36 @@ export function Workspace() {
     const folder = workspace.folders.find((item) => item.name.toLowerCase() === choice.trim().toLowerCase()
       || getFolderName(workspace, item.id).toLowerCase() === choice.trim().toLowerCase());
     if (!folder) { setToast("No folder with that name or path was found."); return; }
-    applyWorkspace((current) => ({
-      ...current,
-      files: current.files.map((item) => item.id === fileId ? { ...item, folderId: folder.id, updatedAt: new Date().toISOString() } : item),
-    }));
+    applyWorkspace((current) => moveModelFile(current, fileId, folder.id));
+  };
+
+  const removeFile = (fileId: string) => {
+    applyWorkspace((current) => trashFile(current, fileId));
+    if (selectedExplorer?.kind === "file" && selectedExplorer.id === fileId) setSelectedExplorer(null);
+  };
+
+  const startExplorerDrag = (event: React.DragEvent, ref: ExplorerRef) => {
+    event.dataTransfer?.setData("application/x-lattice-explorer", JSON.stringify(ref));
+    event.dataTransfer?.setData("text/plain", ref.id);
+    setDraggedExplorer(ref);
+  };
+
+  const dropExplorerItem = (targetFolderId: string, event?: React.DragEvent) => {
+    let ref = draggedExplorer;
+    const encoded = event?.dataTransfer?.getData("application/x-lattice-explorer");
+    if (encoded) { try { ref = JSON.parse(encoded) as ExplorerRef; } catch { /* use state fallback */ } }
+    if (!ref) return;
+    if (ref.kind === "folder") applyWorkspace((current) => moveModelFolder(current, ref.id, targetFolderId));
+    else if (ref.kind === "note") applyWorkspace((current) => moveNote(current, ref.id, targetFolderId));
+    else applyWorkspace((current) => moveModelFile(current, ref.id, targetFolderId));
+    setExpandedFolderIds((current) => new Set(current).add(targetFolderId));
+    setDraggedExplorer(null);
   };
 
   const restoreItem = (trashId: string) => {
     const item = workspace.trash.find((candidate) => candidate.id === trashId);
     if (!item) return;
-    if (item.kind === "folder") {
-      applyWorkspace((current) => ({ ...current, folders: [...current.folders, item.data as WorkspaceDocument["folders"][number]], trash: current.trash.filter((candidate) => candidate.id !== trashId) }));
-    } else if (item.kind === "object") {
+    if (item.kind === "object") {
       const payload = item.data as { ref: SelectedObject; value: TextBlock | Attachment | Page["regions"][number]; noteId: string };
       applyWorkspace((current) => ({
         ...current,
@@ -1055,6 +1145,11 @@ export function Workspace() {
     };
     if (item.kind === "note") (item.data as Note).pages.forEach(collectPageAssets);
     if (item.kind === "page") collectPageAssets(item.data as Page);
+    if (item.kind === "file") candidateIds.add((item.data as WorkspaceFile).assetId);
+    if (item.kind === "folder" && item.data && typeof item.data === "object" && "files" in item.data) {
+      (item.data as FolderTrashPayload).files.forEach((file) => candidateIds.add(file.assetId));
+      (item.data as FolderTrashPayload).notes.forEach((note) => note.pages.forEach(collectPageAssets));
+    }
     if (item.kind === "object") {
       const value = (item.data as { value?: unknown }).value;
       if (value && typeof value === "object" && "assetId" in value) candidateIds.add(String((value as Attachment).assetId));
@@ -1064,14 +1159,17 @@ export function Workspace() {
       if (page.backgroundAssetId) used.add(page.backgroundAssetId);
       page.attachments.forEach((attachment) => used.add(attachment.assetId));
     }));
+    workspace.files.forEach((file) => used.add(file.assetId));
     await Promise.all([...candidateIds].filter((id) => !used.has(id)).map((id) => storage.deleteAttachment(id)));
     applyWorkspace((current) => removeTrashItem(current, trashId));
     await refreshAssetUrls();
   };
 
-  const selectedTarget = selected ?? { kind: "page", id: activePage.id, noteId: activeNote.id, pageId: activePage.id } as ObjectRef;
+  const selectedTarget = selected ?? (selectedExplorer?.kind === "folder" || selectedExplorer?.kind === "file"
+    ? { kind: selectedExplorer.kind, id: selectedExplorer.id } as ObjectRef
+    : { kind: "page", id: activePage.id, noteId: activeNote.id, pageId: activePage.id } as ObjectRef);
   const incomingLinks = backlinksFor(workspace, selectedTarget);
-  const outgoingLinks = outgoingFor(workspace, { kind: "page", id: activePage.id, noteId: activeNote.id, pageId: activePage.id });
+  const outgoingLinks = outgoingFor(workspace, selectedTarget);
   const selectedTransform = selected ? objectTransform(activePage, selected) : undefined;
   const path = folderPath(workspace, activeNote.folderId);
 
@@ -1090,6 +1188,7 @@ export function Workspace() {
     const query = linkSearch.trim().toLowerCase();
     const targets: Array<{ ref: ObjectRef; label: string; detail: string }> = [];
     workspace.folders.forEach((folder) => targets.push({ ref: { kind: "folder", id: folder.id }, label: folder.name, detail: `Folder · ${getFolderName(workspace, folder.id)}` }));
+    workspace.files.forEach((file) => targets.push({ ref: { kind: "file", id: file.id }, label: file.name, detail: `File · ${getFolderName(workspace, file.folderId)} · ${Math.max(1, Math.round(file.size / 1024))} KB` }));
     workspace.notes.forEach((note) => note.pages.forEach((page) => {
       targets.push({ ref: { kind: "page", id: page.id, noteId: note.id, pageId: page.id }, label: note.title, detail: `Page · ${page.title}` });
       page.blocks.forEach((block) => targets.push({ ref: { kind: block.type, id: block.id, noteId: note.id, pageId: page.id }, label: stripHtml(block.html).slice(0, 58) || "Text block", detail: `${note.title} · ${page.title}` }));
@@ -1099,36 +1198,64 @@ export function Workspace() {
     return targets.filter((target) => !query || `${target.label} ${target.detail}`.toLowerCase().includes(query)).slice(0, 80);
   }, [linkSearch, workspace]);
 
+  const explorerName = (ref: ExplorerRef, name: string) => renamingExplorer?.kind === ref.kind && renamingExplorer.id === ref.id
+    ? <input
+        className="explorer-rename"
+        aria-label={`Rename ${name}`}
+        autoFocus
+        value={renamingExplorer.value}
+        onChange={(event) => setRenamingExplorer({ ...renamingExplorer, value: event.target.value })}
+        onBlur={commitExplorerRename}
+        onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => { if (event.key === "Enter") commitExplorerRename(); if (event.key === "Escape") setRenamingExplorer(null); }}
+      />
+    : <strong>{name}</strong>;
+
+  const explorerKeyDown = (event: React.KeyboardEvent, ref: ExplorerRef, name: string) => {
+    if (event.key === "F2") { event.preventDefault(); beginExplorerRename(ref, name); }
+    if (event.key === "Delete" || event.key === "Backspace") {
+      event.preventDefault();
+      if (ref.kind === "folder") deleteFolder(ref.id);
+      else if (ref.kind === "note") removeNote(ref.id);
+      else removeFile(ref.id);
+    }
+  };
+
   const renderFolder = (folderId: string, depth = 0): React.ReactNode => {
     const folder = workspace.folders.find((item) => item.id === folderId);
     if (!folder) return null;
     const notes = workspace.notes.filter((note) => note.folderId === folder.id);
     const files = workspace.files.filter((file) => file.folderId === folder.id);
     const children = workspace.folders.filter((item) => item.parentId === folder.id).sort((a, b) => a.order - b.order);
+    const expanded = expandedFolderIds.has(folder.id);
+    const folderRef: ExplorerRef = { kind: "folder", id: folder.id };
+    const selectedFolder = selectedExplorer?.kind === "folder" && selectedExplorer.id === folder.id;
     return (
-      <div className="folder-group" key={folder.id} style={{ ["--depth" as string]: depth }}>
-        <div className={`folder-row ${focusedFolderId === folder.id ? "focused" : ""}`} style={{ paddingLeft: 4 + depth * 12 }}>
-          <ChevronDown size={13} /><FolderOpen size={15} /><span>{folder.name}</span><small>{notes.length + files.length}</small>
-          <button aria-label={`Rename ${folder.name}`} onClick={() => editFolder(folder.id)}><MoreHorizontal size={13} /></button>
-          <button aria-label={`Move ${folder.name}`} onClick={() => moveFolderParent(folder.id)}><FolderInput size={12} /></button>
-          {folder.name !== "Inbox" && <button aria-label={`Delete ${folder.name}`} onClick={() => deleteFolder(folder.id)}><Trash2 size={12} /></button>}
+      <div className="folder-group" key={folder.id} role="treeitem" aria-expanded={expanded} aria-selected={selectedFolder} style={{ ["--depth" as string]: depth }}>
+        <div
+          data-testid={`folder-${folder.id}`} className={`folder-row explorer-row ${focusedFolderId === folder.id ? "focused" : ""} ${selectedFolder ? "selected" : ""} ${draggedExplorer?.kind === "folder" && draggedExplorer.id === folder.id ? "dragging" : ""}`}
+          style={{ paddingLeft: 4 + depth * 12 }} tabIndex={selectedFolder ? 0 : -1}
+          draggable onDragStart={(event) => startExplorerDrag(event, folderRef)} onDragEnd={() => setDraggedExplorer(null)}
+          onDragOver={(event) => { event.preventDefault(); event.currentTarget.classList.add("drop-target"); }}
+          onDragLeave={(event) => event.currentTarget.classList.remove("drop-target")}
+          onDrop={(event) => { event.preventDefault(); event.currentTarget.classList.remove("drop-target"); dropExplorerItem(folder.id, event); }}
+          onClick={() => setSelectedExplorer(folderRef)} onDoubleClick={() => setExpandedFolderIds((current) => { const next = new Set(current); if (next.has(folder.id)) next.delete(folder.id); else next.add(folder.id); return next; })}
+          onKeyDown={(event) => { explorerKeyDown(event, folderRef, folder.name); if (event.key === "ArrowRight") setExpandedFolderIds((current) => new Set(current).add(folder.id)); if (event.key === "ArrowLeft") setExpandedFolderIds((current) => { const next = new Set(current); next.delete(folder.id); return next; }); }}
+        >
+          <button className="folder-disclosure" aria-label={`${expanded ? "Collapse" : "Expand"} ${folder.name}`} onClick={(event) => { event.stopPropagation(); setExpandedFolderIds((current) => { const next = new Set(current); if (next.has(folder.id)) next.delete(folder.id); else next.add(folder.id); return next; }); }}>{expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}</button>
+          {expanded ? <FolderOpen className="folder-icon" size={15} /> : <Folder className="folder-icon" size={15} />}
+          <span className="explorer-name">{renamingExplorer?.kind === "folder" && renamingExplorer.id === folder.id ? explorerName(folderRef, folder.name) : <strong>{folder.name}</strong>}</span><small>{notes.length + files.length + children.length}</small>
+          <div className="explorer-actions"><button aria-label={`New folder in ${folder.name}`} onClick={(event) => { event.stopPropagation(); addFolder(folder.id); }}><FolderPlus size={12} /></button><button aria-label={`Link from ${folder.name}`} onClick={(event) => { event.stopPropagation(); setLinkDraft({ source: { kind: "folder", id: folder.id } }); }}><Link2 size={12} /></button><button aria-label={`Rename ${folder.name}`} onClick={(event) => { event.stopPropagation(); beginExplorerRename(folderRef, folder.name); }}><MoreHorizontal size={13} /></button><button aria-label={`Move ${folder.name}`} onClick={(event) => { event.stopPropagation(); moveFolderParent(folder.id); }}><FolderInput size={12} /></button>{folder.name !== "Inbox" && <button aria-label={`Delete ${folder.name}`} onClick={(event) => { event.stopPropagation(); deleteFolder(folder.id); }}><Trash2 size={12} /></button>}</div>
         </div>
-        {notes.map((note) => (
-          <div className={`note-row-shell ${note.id === activeNote.id ? "active" : ""}`} key={note.id} style={{ paddingLeft: 20 + depth * 12 }}>
-            <button data-testid={`note-${note.id}`} className="note-row" onClick={() => navigateTo(note.id)}><FileText size={15} /><span><strong>{note.title}</strong><small>{shortDateFormatter.format(new Date(note.updatedAt))}</small></span></button>
-            <button className="row-action" aria-label={`Move ${note.title} to Trash`} onClick={() => removeNote(note.id)}><Trash2 size={12} /></button>
-          </div>
-        ))}
-        {files.map((file) => (
-          <div className="file-row-shell" key={file.id} style={{ paddingLeft: 20 + depth * 12 }}>
-            <button className="file-row" onClick={() => navigateTo(file.noteId, file.pageId, file.attachmentId ? { kind: file.mime === "application/pdf" ? "pdf" : "image", id: file.attachmentId, noteId: file.noteId, pageId: file.pageId } : undefined)}>
-              {file.mime === "application/pdf" ? <FileText size={14} /> : <ImageIcon size={14} />}
-              <span><strong>{file.name}</strong><small>{Math.max(1, Math.round(file.size / 1024))} KB · external file</small></span>
-            </button>
-            <button className="row-action" aria-label={`Move ${file.name}`} onClick={() => moveFile(file.id)}><FolderInput size={12} /></button>
-          </div>
-        ))}
-        {children.map((child) => renderFolder(child.id, depth + 1))}
+        {expanded && <div role="group">
+          {children.map((child) => renderFolder(child.id, depth + 1))}
+          {notes.map((note) => { const ref: ExplorerRef = { kind: "note", id: note.id }; const isSelected = selectedExplorer?.kind === "note" && selectedExplorer.id === note.id; return <div data-testid={`note-${note.id}`} role="treeitem" aria-selected={isSelected} className={`note-row-shell explorer-row ${note.id === activeNote.id ? "active" : ""} ${isSelected ? "selected" : ""}`} key={note.id} style={{ paddingLeft: 25 + depth * 12 }} tabIndex={isSelected ? 0 : -1} draggable onDragStart={(event) => startExplorerDrag(event, ref)} onDragEnd={() => setDraggedExplorer(null)} onClick={() => setSelectedExplorer(ref)} onDoubleClick={() => navigateTo(note.id)} onKeyDown={(event) => { explorerKeyDown(event, ref, note.title); if (event.key === "Enter") navigateTo(note.id); }}>
+            <FileText className="note-icon" size={14} /><span className="explorer-name">{explorerName(ref, note.title)}<small>{note.mode} · {shortDateFormatter.format(new Date(note.updatedAt))}</small></span><div className="explorer-actions"><button aria-label={`Link from ${note.title}`} onClick={(event) => { event.stopPropagation(); setLinkDraft({ source: { kind: "note", id: note.id, noteId: note.id } }); }}><Link2 size={12} /></button><button aria-label={`Rename ${note.title}`} onClick={(event) => { event.stopPropagation(); beginExplorerRename(ref, note.title); }}><MoreHorizontal size={12} /></button><button aria-label={`Move ${note.title} to Trash`} onClick={(event) => { event.stopPropagation(); removeNote(note.id); }}><Trash2 size={12} /></button></div>
+          </div>; })}
+          {files.map((file) => { const ref: ExplorerRef = { kind: "file", id: file.id }; const isSelected = selectedExplorer?.kind === "file" && selectedExplorer.id === file.id; return <div role="treeitem" aria-selected={isSelected} className={`file-row-shell explorer-row ${isSelected ? "selected" : ""}`} key={file.id} style={{ paddingLeft: 25 + depth * 12 }} tabIndex={isSelected ? 0 : -1} draggable onDragStart={(event) => startExplorerDrag(event, ref)} onDragEnd={() => setDraggedExplorer(null)} onClick={() => setSelectedExplorer(ref)} onDoubleClick={() => followRef({ kind: "file", id: file.id })} onKeyDown={(event) => { explorerKeyDown(event, ref, file.name); if (event.key === "Enter") followRef({ kind: "file", id: file.id }); }}>
+            {file.mime === "application/pdf" ? <FileText className="file-icon" size={14} /> : <ImageIcon className="file-icon" size={14} />}<span className="explorer-name">{explorerName(ref, file.name)}<small>{Math.max(1, Math.round(file.size / 1024))} KB · {file.mime.split("/")[1]?.toUpperCase() || "FILE"}</small></span><div className="explorer-actions"><button aria-label={`Link from ${file.name}`} onClick={(event) => { event.stopPropagation(); setLinkDraft({ source: { kind: "file", id: file.id } }); }}><Link2 size={12} /></button><button aria-label={`Rename ${file.name}`} onClick={(event) => { event.stopPropagation(); beginExplorerRename(ref, file.name); }}><MoreHorizontal size={12} /></button><button aria-label={`Move ${file.name}`} onClick={(event) => { event.stopPropagation(); moveFile(file.id); }}><FolderInput size={12} /></button><button aria-label={`Delete ${file.name}`} onClick={(event) => { event.stopPropagation(); removeFile(file.id); }}><Trash2 size={12} /></button></div>
+          </div>; })}
+        </div>}
       </div>
     );
   };
@@ -1342,8 +1469,8 @@ export function Workspace() {
             {(["files", "pages", "search"] as SidebarTab[]).map((tab) => <button key={tab} role="tab" aria-selected={sidebarTab === tab} className={sidebarTab === tab ? "active" : ""} onClick={() => setSidebarTab(tab)}>{tab === "files" ? <Folder size={15} /> : tab === "pages" ? <StickyNote size={15} /> : <Search size={15} />}{tab[0].toUpperCase() + tab.slice(1)}</button>)}
           </div>
           {sidebarTab === "files" && <div className="panel-content file-panel" role="tabpanel">
-            <div className="panel-heading"><div><span className="eyebrow">Local file system</span><h2>Notes & files</h2></div><div className="heading-actions"><button className="square-add" aria-label="New folder" onClick={addFolder}><FolderPlus size={16} /></button><button data-testid="new-note-button" className="square-add" aria-label="New note" onClick={() => addNote()}><FilePlus2 size={17} /></button></div></div>
-            <div className="file-tree">{workspace.folders.filter((folder) => folder.parentId === null).sort((a, b) => a.order - b.order).map((folder) => renderFolder(folder.id))}</div>
+            <div className="panel-heading"><div><span className="eyebrow">Local file system</span><h2>Notes & files</h2></div><div className="heading-actions"><button className="square-add" aria-label="Import files" onClick={() => explorerFileInput.current?.click()}><Upload size={15} /></button><button className="square-add" aria-label="New folder" onClick={() => addFolder()}><FolderPlus size={16} /></button><button data-testid="new-note-button" className="square-add" aria-label="New note" onClick={() => addNote()}><FilePlus2 size={17} /></button></div></div>
+            <div className="file-tree" role="tree" aria-label="Files and folders">{workspace.folders.filter((folder) => folder.parentId === null).sort((a, b) => a.order - b.order).map((folder) => renderFolder(folder.id))}</div>
             <button className="new-note-wide" onClick={() => addNote()}><Plus size={16} />New note</button>
           </div>}
           {sidebarTab === "pages" && <div className="panel-content page-panel" role="tabpanel">
@@ -1379,6 +1506,7 @@ export function Workspace() {
             {tool === "draw" && <div className="brush-popover"><span>Brush</span>{["#2d4058", "#2166d1", "#d2553f", "#c8892f"].map((color) => <button key={color} aria-label={`Brush color ${color}`} className={brushColor === color ? "active" : ""} style={{ background: color }} onClick={() => setBrushColor(color)} />)}<input aria-label="Brush size" type="range" min="1" max="12" value={brushSize} onChange={(event) => setBrushSize(Number(event.target.value))} /></div>}
           </>}
           <input ref={stickerInput} hidden type="file" accept="image/png,image/jpeg,image/webp,application/pdf" onChange={(event) => { const file = event.target.files?.[0]; if (file) void importMaterial(file); event.currentTarget.value = ""; }} />
+          <input ref={explorerFileInput} aria-label="Explorer file input" hidden multiple type="file" onChange={(event) => { if (event.target.files?.length) void importExplorerFiles(event.target.files); event.currentTarget.value = ""; }} />
           <input ref={templateInput} hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => { const file = event.target.files?.[0]; if (file) void importMaterial(file, true); event.currentTarget.value = ""; }} />
           <input ref={workspaceImportInput} hidden type="file" accept=".lattice,application/x-lattice+json,application/json" onChange={(event) => { const file = event.target.files?.[0]; if (file) void importWorkspace(file); event.currentTarget.value = ""; }} />
           {dashboardOpen ? <div className="dashboard-content">
