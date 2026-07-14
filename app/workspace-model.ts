@@ -136,8 +136,10 @@ export type LinkRecord = {
   context: string;
   createdAt: string;
   broken?: boolean;
-  /** Exact page-space lasso used to link only part of a freehand stroke. */
-  selection?: { kind: "stroke-polygon"; points: { x: number; y: number }[] };
+  /** Durable source geometry for reconstructing a precise text or legacy stroke link. */
+  selection?:
+    | { kind: "stroke-polygon"; points: { x: number; y: number }[] }
+    | { kind: "text-range"; blockId: string; start: number; end: number };
 };
 
 export type TrashItem = {

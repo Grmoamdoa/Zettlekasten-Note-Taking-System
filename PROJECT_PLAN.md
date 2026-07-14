@@ -1,5 +1,25 @@
 # Lattice V1 project plan
 
+## Current work: whole-word lasso selection
+
+- [x] Promote any lasso-touched character to its complete whitespace-delimited word
+- [x] Preserve attached punctuation and join adjacent selected words into one link span
+- [x] Retain durable start/end metadata so the blue tap target can be reconstructed
+- [x] Verify the whole-word behavior in tests and the live app, then publish it
+
+Completed on 2026-07-13. Lasso text hits now expand from individual character geometry to complete whitespace-delimited words before contiguous link spans are created. Attached punctuation stays with the word, and neighboring touched words combine into a single blue tap target.
+
+## Current work: durable precise-text tap targets
+
+- [x] Persist exact block/start/end geometry with every new lassoed text connection
+- [x] Reconstruct a missing inline anchor from its saved text-range connection during rendering
+- [x] Verify in the live app that new lassoed text is blue and exposes pointer interaction
+- [x] Complete full verification and publish the durable format
+
+Completed on 2026-07-13. New text connections persist the originating block and exact start/end offsets, allowing the renderer to restore the inline anchor if authored HTML ever loses it. Live verification confirmed the link treatment is blue with pointer interaction. Legacy connections created without range metadata cannot infer their former selection and must be recreated once.
+
+Verification passed the production build, both server-render checks, all 32 focused text-link and workspace-model tests, TypeScript, and ESLint. The broader suite's unrelated Focus Preview scroll-reset assertion remains timing-sensitive: it passed once in isolation but failed in subsequent whole-file runs. Stabilizing that pre-existing UI test remains a separate follow-up; it does not exercise text selection or link rendering.
+
 ## Current work: immediate inline-link rendering
 
 - [x] Repaint externally created rich-text links even when the text editor retained focus

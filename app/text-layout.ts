@@ -10,6 +10,19 @@ export type TextWrapExclusion = {
 export type TextPixelRect = { left: number; top: number; right: number; bottom: number };
 export type TextSlice = { start: number; end: number };
 
+/** Promote any touched character to its complete whitespace-delimited word. */
+export function expandHitIndexesToWholeWords(text: string, hitIndexes: number[]) {
+  const hits = new Set(hitIndexes);
+  const expanded = new Set<number>();
+  for (const match of text.matchAll(/\S+/g)) {
+    const start = match.index ?? 0;
+    const end = start + match[0].length;
+    if (![...hits].some((index) => index >= start && index < end)) continue;
+    for (let index = start; index < end; index += 1) expanded.add(index);
+  }
+  return [...expanded].sort((a, b) => a - b);
+}
+
 /** Convert character hits into authored-text ranges, keeping spaces between hit words. */
 export function contiguousHitTextSlices(text: string, hitIndexes: number[]): TextSlice[] {
   const hits = new Set(hitIndexes.filter((index) => index >= 0 && index < text.length));

@@ -13,7 +13,7 @@ import {
 } from "react";
 import { PdfPreview } from "./pdf-preview";
 import { RichTextBlock, InlineLinkTarget, sanitizeRichText } from "./rich-text-block";
-import { contiguousHitTextSlices, rectangularTextWrapExclusions } from "./text-layout";
+import { contiguousHitTextSlices, expandHitIndexesToWholeWords, rectangularTextWrapExclusions } from "./text-layout";
 import { pointInPolygon, polylineIntersectsPolygon } from "./geometry";
 import { starterWorkspace } from "./starter-workspace";
 import {
@@ -248,6 +248,13 @@ const linkTextSlices = (html: string, slices: LassoSelection[], target: ObjectRe
   });
   return container.innerHTML;
 };
+
+/** Rebuild precise inline anchors from durable range metadata if authored HTML lost them. */
+export const renderDurableTextLinks = (html: string, blockId: string, links: LinkRecord[]) => links.reduce((currentHtml, link) => {
+  if (link.broken || link.selection?.kind !== "text-range" || link.selection.blockId !== blockId) return currentHtml;
+  if (currentHtml.includes(`data-source-id="${link.source.id}"`) || currentHtml.includes(`data-source-id='${link.source.id}'`)) return currentHtml;
+  return linkTextSlices(currentHtml, [{ source: link.source, text: { blockId, start: link.selection.start, end: link.selection.end } }], link.target);
+}, html);
 
 function DrawingLayer({ strokes, links, highlightedId, deleteMode, onDelete, onLinkActivate, onLinkPressStart, onLinkPressEnd, onLinkPreview }: {
   strokes: Page["strokes"];
@@ -1060,7 +1067,8 @@ export function Workspace() {
         textOffset += node.data.length;
       }
       const authoredText = editor.textContent ?? "";
-      contiguousHitTextSlices(authoredText, hitIndexes).forEach((slice) => selections.push({
+      const wholeWordHits = expandHitIndexesToWholeWords(authoredText, hitIndexes);
+      contiguousHitTextSlices(authoredText, wholeWordHits).forEach((slice) => selections.push({
         source: { kind: "text", id: createId("span"), ...baseRef },
         text: { blockId, ...slice },
         sourceText: authoredText.slice(slice.start, slice.end),
@@ -1238,7 +1246,8 @@ export function Workspace() {
       const nextLinks = linkDraft.repairLinkId
         ? current.links.map((existing) => existing.id === linkDraft.repairLinkId ? { ...existing, target, label, broken: false } : existing)
         : [...current.links, ...selections.map((selection): LinkRecord => ({
-            id: createId("link"), source: selection.source, target, label, selection: selection.selection,
+            id: createId("link"), source: selection.source, target, label,
+            selection: selection.selection ?? (selection.text ? { kind: "text-range", ...selection.text } : undefined),
             context: linkContext,
             createdAt: new Date().toISOString(),
           }))];
@@ -2122,6 +2131,7 @@ export function Workspace() {
       {activePage.blocks.map((block) => {
         const ref: SelectedObject = { kind: block.type, id: block.id, noteId: activeNote.id, pageId: activePage.id };
         const sourceLink = workspace.links.find((link) => link.source.id === block.id && !link.broken);
+        const renderedBlockHtml = renderDurableTextLinks(block.html, block.id, workspace.links);
         return (
           <div
             data-testid={`object-${block.id}`}
@@ -2137,7 +2147,7 @@ export function Workspace() {
             <button className="block-drag-handle" aria-label="Move text block" onPointerDown={(event) => startTransform(event, ref, "move")}><GripVertical size={14} /></button>
             <RichTextBlock
               id={block.id}
-              html={block.html}
+              html={renderedBlockHtml}
               label={`${block.kind} text block`}
               className="rich-editor"
               onChange={(html) => updatePage((page) => ({ ...page, blocks: page.blocks.map((item) => item.id === block.id ? { ...item, html } : item) }), false)}

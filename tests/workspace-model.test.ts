@@ -3,7 +3,7 @@ import { starterWorkspace } from "../app/starter-workspace";
 import {
   addNotebookTemplate, applyNotebookTemplate, backlinksFor, commitHistory, createEmptyNote, createFolder,
   createHistory, createNoteInWorkspace, deriveLinkedNoteTitle, directOutgoingFor, duplicatePage, ensureWorkspaceDefaults, getDefaultFolderId,
-  getFolderName, linkedNotesAwaitingContent, migrateLegacyWorkspace, moveFile, moveFolder, moveNote, newestNotebookTemplates, redoHistory, renameFile,
+  getFolderName, isWorkspaceDocument, linkedNotesAwaitingContent, migrateLegacyWorkspace, moveFile, moveFolder, moveNote, newestNotebookTemplates, redoHistory, renameFile,
   reorderPage, restoreTrashItem, trashFile, trashFolder, trashPage, undoHistory,
   unlinkWorkspaceLink, unwrapInlineLink, outgoingFor,
 } from "../app/workspace-model";
@@ -120,6 +120,22 @@ describe("workspace model", () => {
     expect(html).not.toContain("data-source-id=\"starter-span-1\"");
     expect(unwrapInlineLink("<div><a data-source-id='source.with+symbols'><strong>Keep me</strong></a></div>", "source.with+symbols")).toBe("<div><strong>Keep me</strong></div>");
     expect(unlinkWorkspaceLink(starterWorkspace, "missing-link")).toBe(starterWorkspace);
+  });
+
+  it("accepts durable character ranges on precise text links", () => {
+    const workspace = structuredClone(starterWorkspace);
+    workspace.links.push({
+      id: "precise-text-link",
+      source: { kind: "text", id: "span-precise", noteId: "systems-note", pageId: "systems-1" },
+      target: { kind: "page", id: "source-1", noteId: "source-note", pageId: "source-1" },
+      label: "Source",
+      context: "Lassoed text",
+      createdAt: "2026-07-13T00:00:00.000Z",
+      selection: { kind: "text-range", blockId: "block-2", start: 4, end: 15 },
+    });
+
+    expect(isWorkspaceDocument(workspace)).toBe(true);
+    expect(workspace.links.at(-1)?.selection).toEqual({ kind: "text-range", blockId: "block-2", start: 4, end: 15 });
   });
 
   it("removes only a legacy link region when unlinking", () => {

@@ -1,9 +1,35 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { RichTextBlock } from "../app/rich-text-block";
-import { contiguousHitTextSlices } from "../app/text-layout";
+import { contiguousHitTextSlices, expandHitIndexesToWholeWords } from "../app/text-layout";
+import { renderDurableTextLinks } from "../app/workspace";
 
 describe("rich text layout", () => {
+  it("promotes one touched letter to its complete word and punctuation", () => {
+    const text = "Alpha chosen, omega";
+    const touchedLetter = text.indexOf("s");
+    const expanded = expandHitIndexesToWholeWords(text, [touchedLetter]);
+
+    expect(contiguousHitTextSlices(text, expanded)).toEqual([{ start: 6, end: 13 }]);
+    expect(text.slice(6, 13)).toBe("chosen,");
+  });
+
+  it("reconstructs a blue tap target from a durable text-range connection", () => {
+    const html = renderDurableTextLinks("<div>Alpha chosen text omega</div>", "block-a", [{
+      id: "link-a",
+      source: { kind: "text", id: "span-a", noteId: "note-a", pageId: "page-a" },
+      target: { kind: "page", id: "page-b", noteId: "note-b", pageId: "page-b" },
+      label: "Destination",
+      context: "Lassoed text",
+      createdAt: "2026-07-13T00:00:00.000Z",
+      selection: { kind: "text-range", blockId: "block-a", start: 6, end: 17 },
+    }]);
+
+    expect(html).toContain('class="inline-deep-link"');
+    expect(html).toContain('data-source-id="span-a"');
+    expect(html).toContain(">chosen text</a>");
+  });
+
   it("renders an externally created inline link while the editor still has focus", () => {
     const { rerender } = render(<RichTextBlock id="linked" html="<div>Chosen text stays visible</div>" label="Linked text" className="rich-editor" onChange={() => undefined} />);
     const editor = screen.getByRole("textbox", { name: "Linked text" });
