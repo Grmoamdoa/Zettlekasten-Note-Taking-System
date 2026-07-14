@@ -1,8 +1,26 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { RichTextBlock } from "../app/rich-text-block";
+import { contiguousHitTextSlices } from "../app/text-layout";
 
 describe("rich text layout", () => {
+  it("turns lassoed character hits into exact text slices instead of a whole text box", () => {
+    const text = "First line Second line Third line";
+    const start = text.indexOf("Second");
+    const end = start + "Second line".length;
+    const characterHits = [...Array(end - start).keys()].map((offset) => start + offset).filter((index) => text[index] !== " ");
+
+    expect(contiguousHitTextSlices(text, characterHits)).toEqual([{ start, end }]);
+    expect(text.slice(start, end)).toBe("Second line");
+  });
+
+  it("keeps visually separate lasso hits as separate linkable slices", () => {
+    expect(contiguousHitTextSlices("alpha middle omega", [0, 1, 2, 3, 4, 13, 14, 15, 16, 17])).toEqual([
+      { start: 0, end: 5 },
+      { start: 13, end: 18 },
+    ]);
+  });
+
   it("keeps rectangular wrap exclusions out of saved authored HTML", () => {
     const onChange = vi.fn();
     render(<RichTextBlock id="wrapped" html="<div>Authored text</div>" label="Wrapped text" className="rich-editor" onChange={onChange} availableHeight={120} wrapExclusions={[{ side: "left", width: 70, top: 20, height: 50 }]} />);

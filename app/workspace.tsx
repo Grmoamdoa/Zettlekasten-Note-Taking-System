@@ -13,7 +13,7 @@ import {
 } from "react";
 import { PdfPreview } from "./pdf-preview";
 import { RichTextBlock, InlineLinkTarget, sanitizeRichText } from "./rich-text-block";
-import { rectangularTextWrapExclusions } from "./text-layout";
+import { contiguousHitTextSlices, rectangularTextWrapExclusions } from "./text-layout";
 import { pointInPolygon, polylineIntersectsPolygon } from "./geometry";
 import { starterWorkspace } from "./starter-workspace";
 import {
@@ -393,6 +393,7 @@ export function Workspace() {
   const [activeNoteId, setActiveNoteId] = useState("systems-note");
   const [activePageId, setActivePageId] = useState("systems-1");
   const [selected, setSelected] = useState<SelectedObject | undefined>();
+  const [activeEditorId, setActiveEditorId] = useState<string | null>(null);
   const [highlightedId, setHighlightedId] = useState<string | undefined>();
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>("files");
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -1037,24 +1038,33 @@ export function Workspace() {
       const block = activePage.blocks.find((candidate) => candidate.id === blockId);
       if (!block || block.type !== "text") return;
       const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
-      let touchesLasso = false;
+      const hitIndexes: number[] = [];
+      let textOffset = 0;
       for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
-        const matches = [...node.data.matchAll(/\S+/g)];
-        touchesLasso ||= matches.some((match) => {
-          const start = match.index ?? 0;
+        if (node.parentElement?.closest("a.inline-deep-link")) {
+          textOffset += node.data.length;
+          continue;
+        }
+        for (let index = 0; index < node.data.length; index += 1) {
           const range = document.createRange();
-          range.setStart(node, start);
-          range.setEnd(node, start + match[0].length);
-          return [...range.getClientRects()].some((rect) => polygonsIntersect([
+          range.setStart(node, index);
+          range.setEnd(node, index + 1);
+          const hit = [...range.getClientRects()].some((rect) => polygonsIntersect([
             toWorld(rect.left, rect.top),
             toWorld(rect.right, rect.top),
             toWorld(rect.right, rect.bottom),
             toWorld(rect.left, rect.bottom),
           ], polygon));
-        });
-        if (touchesLasso) break;
+          if (hit) hitIndexes.push(textOffset + index);
+        }
+        textOffset += node.data.length;
       }
-      if (touchesLasso) selections.push({ source: { kind: "text", id: block.id, ...baseRef }, sourceText: stripHtml(block.html) });
+      const authoredText = editor.textContent ?? "";
+      contiguousHitTextSlices(authoredText, hitIndexes).forEach((slice) => selections.push({
+        source: { kind: "text", id: createId("span"), ...baseRef },
+        text: { blockId, ...slice },
+        sourceText: authoredText.slice(slice.start, slice.end),
+      }));
     });
 
     selectedShapeIds.forEach((id) => selections.push({ source: { kind: "shape", id, ...baseRef } }));
@@ -2131,7 +2141,7 @@ export function Workspace() {
               label={`${block.kind} text block`}
               className="rich-editor"
               onChange={(html) => updatePage((page) => ({ ...page, blocks: page.blocks.map((item) => item.id === block.id ? { ...item, html } : item) }), false)}
-              onFocus={(element) => { activeEditorRef.current = element; formattingRangeRef.current = null; setSelected(ref); beginInteraction(); }}
+              onFocus={(element) => { activeEditorRef.current = element; setActiveEditorId(block.id); formattingRangeRef.current = null; setSelected(ref); beginInteraction(); }}
               onBlur={() => finishInteraction()}
               onLinkActivate={activateInlineLink}
               onLinkPressStart={(target, position) => { const ref = resolveInlineLink(target); if (ref) beginLinkPress(ref, position); }}
@@ -2397,11 +2407,11 @@ export function Workspace() {
     setFormatState(currentFormatState(editor));
   }, [selectedTextBlock?.fontFamily, selectedTextBlock?.fontSize, selectedTextBlock?.html, selectedTextBlock?.id]);
   const selectedFont = selectedTextBlock?.fontFamily ?? activeNote.font;
-  const selectedFontSize = activeEditorRef.current?.dataset.editorId === selectedTextBlock?.id && formatState.fontSize
+  const selectedFontSize = activeEditorId === selectedTextBlock?.id && formatState.fontSize
     ? formatState.fontSize
     : selectedTextBlock?.fontSize ?? (selectedTextBlock ? defaultBlockFontSize(selectedTextBlock.kind) : 16);
   const selectedLineHeight = selectedTextBlock?.lineHeight ?? activeNote.lineHeight;
-  const activeEditorMatchesSelection = !!selectedTextBlock && activeEditorRef.current?.dataset.editorId === selectedTextBlock.id;
+  const activeEditorMatchesSelection = !!selectedTextBlock && activeEditorId === selectedTextBlock.id;
   const openDashboard = (record = true) => {
     if (record && !dashboardOpen) {
       const base = navHistory.slice(0, historyIndex + 1);
@@ -2512,7 +2522,7 @@ export function Workspace() {
         <label className="color-control" aria-label="Text color"><input type="color" defaultValue="#354153" disabled={!activeEditorMatchesSelection} onChange={(event) => applyInlineStyle("color", event.target.value)} /></label>
         <div className="command-divider" />
         <select aria-label="Line spacing" value={selectedLineHeight} disabled={!selectedTextBlock} onChange={(event) => { const lineHeight = Number(event.target.value); updatePage((page) => ({ ...page, blocks: page.blocks.map((block) => block.id === selectedTextBlock?.id ? { ...block, lineHeight } : block) })); }}><option value="1.4">Compact</option><option value="1.55">Balanced</option><option value="1.6">Comfortable</option><option value="1.65">Relaxed</option><option value="1.7">Airy</option><option value="1.8">Spacious</option></select>
-        <button className="command-icon" aria-label="Create deep link" title="Link selected text or the selected object" onMouseDown={(event) => event.preventDefault()} onClick={openLinkDialog}><Link2 size={17} /></button>
+        <button className="command-icon" aria-label="Create deep link" title="Link selected text or the selected object" onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()} onClick={openLinkDialog}><Link2 size={17} /></button>
         </>}
         <div className="command-spacer" />
         {!dashboardOpen && !fileSystemOpen && <div className="mode-indicator" aria-label={`${activeNote.mode === "notebook" ? "Notebook" : "Canvas"} note; surface is fixed`} title="The surface is chosen when the note is created">

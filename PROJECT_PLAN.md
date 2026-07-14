@@ -1,5 +1,16 @@
 # Lattice V1 project plan
 
+## Current work: character-precise lasso links
+
+- [x] Resolve a lasso over text to the exact rendered character spans it intersects
+- [x] Keep spaces between selected words while leaving unselected lines and characters outside the link
+- [x] Preserve whole-object lasso behavior for shapes, drawings, images, and PDFs
+- [x] Verify native highlighted-text linking and drawn text linking, then publish the correction
+
+Completed on 2026-07-13. A lasso over text now measures each rendered character against the drawn polygon and creates inline text-span sources only for the intersecting characters. Whitespace between hit words is retained so a lasso around one visual line produces one readable inline link, while whitespace at the selection edges and all untouched lines remain ordinary text. Visually separate hits remain separate spans. Existing inline links are skipped rather than nested.
+
+The whole-object rule remains in place for shapes, drawing strokes, images, and PDFs. Native highlighted-text linking also prevents focus transfer on pointer-down and restores its saved range for keyboard activation. Verification passed the production build, both server-render checks, all 81 Vitest tests across 9 files, TypeScript, and ESLint.
+
 ## Current work: character-precise inline links
 
 - [x] Preserve an exact non-empty text selection when focus moves to the link control
@@ -55,7 +66,7 @@ The file system now follows familiar desktop conventions. Folder disclosure cont
 
 The file system also has its own Finder-style workspace rather than relying on the note sidebar as its main domain. Dashboard, workspace-menu, folder-gateway, and deep-link entry points open a dedicated surface with locations, breadcrumbs, current-folder search, recents/all-notes/all-files scopes, grid/list views, sorting, import, new-folder, rename, move, link, and Trash actions. Its large Back control restores the exact launching dashboard or note/page, with Forward preserving the return path. The dashboard Your Notes and Imported Material headings are both direct folder targets, and imported-source rows show their original filenames. The sidebar remains a compact quick-navigation aid for note work; it now uses stable label/count/action columns and one overflow menu per row so nested names and management controls do not collide. The dedicated surface remains the place for deliberate file organization.
 
-Links use stable object references and can target notes, pages, folders, text spans, drawing strokes, shapes, images, PDFs, and legacy page regions. The lasso is a temporary pixel-intersection gesture: touching any rendered part of a text box, drawing stroke, shape, or imported object promotes that complete object into the blue link language. Legacy clipped-stroke links remain readable, while new lasso links always use whole objects. Linked content follows its saved destination on a single pointer action, including from inside editable text. No lasso outline is persisted for new links; legacy rectangular and polygon regions remain readable for existing workspaces. Sidebar folder headers are direct buttons into the dedicated directory, and folder/file-system visits share the same Back/Forward journey as note visits. Note history restores the page, selected object, canvas viewport, notebook zoom, and scroll position. Broken destinations remain visible and can be repaired or restored from the recycle bin.
+Links use stable object references and can target notes, pages, folders, text spans, drawing strokes, shapes, images, PDFs, and legacy page regions. The lasso is a temporary pixel-intersection gesture: over text it resolves the exact rendered character spans inside the polygon, while touching a drawing stroke, shape, or imported object promotes that complete non-text object into the blue link language. Legacy clipped-stroke links remain readable. Linked content follows its saved destination on a single pointer action, including from inside editable text. No lasso outline is persisted for new links; legacy rectangular and polygon regions remain readable for existing workspaces. Sidebar folder headers are direct buttons into the dedicated directory, and folder/file-system visits share the same Back/Forward journey as note visits. Note history restores the page, selected object, canvas viewport, notebook zoom, and scroll position. Broken destinations remain visible and can be repaired or restored from the recycle bin.
 
 ## Next work
 
@@ -80,9 +91,9 @@ Notebook mode retains its existing native scroll container for two-finger pannin
 
 Verification completed on 2026-07-13. `npm test` completed the production build, both server-render checks, and all 78 Vitest tests across 9 files. TypeScript and ESLint completed cleanly. Focused interaction coverage exercises expanded and drag-resized Focus Preview sizing, button zoom/reset, trackpad-style zoom and native scrolling, pointer-centered Notebook zoom, full PDF zoom, and the standalone image viewer. Live in-app browser verification opened a pinned model-rendered preview and confirmed `overflow-y: auto` with real page-height scroll ranges: the compact preview scrolled end to end from 0 to 240px, and the expanded preview reached its 742px maximum. The page render and its invisible extent share the same top-left origin, avoiding blank or doubled scroll travel. The earlier pass also expanded the compact card to a 920px-wide surface, confirmed live model reframing, exercised the 120% zoom control and two-axis gesture panning, and drag-resized a fresh compact preview from 360×370.5 to 520×450.5 while its anchored right/bottom edges remained fixed. Exact pinch-modifier delivery remains covered by the automated wheel regressions because the browser automation scroll primitive does not expose the modifier as a DOM `ctrlKey` event.
 
-### Whole-object lasso links, visual previews, and file connections
+### Character-precise text and whole-object non-text lasso links, visual previews, and file connections
 
-- [x] Promote an entire text box, shape, imported object, or drawing stroke when any of its rendered pixels intersects a link lasso
+- [x] Resolve lassoed text to inline character spans and promote whole shapes, imported objects, or drawing strokes when their rendered pixels intersect a link lasso
 - [x] Keep legacy clipped-stroke links readable while making every newly lassoed drawing a whole-stroke blue link
 - [x] Reveal the hidden Workspace Sheet only after a deliberate pause in a narrow edge strip, while preserving its enabled state across navigation
 - [x] Remove the oversized Workspace Sheet tree spacer and let the sheet use the available vertical space
@@ -93,7 +104,7 @@ Verification completed on 2026-07-13. `npm test` completed the production build,
 - [x] Add proximity, visual-preview, explorer-selection, folder-action, and file-connection regressions
 - [x] Complete full tests, type checking, lint, production build, and live browser verification
 
-This increment supersedes the earlier pixel-clipped drawing-link direction. A lasso remains a pixel-intersection gesture, but a single intersecting rendered pixel now promotes the complete owning object into the link. Text boxes and shapes use the blue link language across the full object; drawings render a full blue stroke overlay; images and PDFs receive the complete linked-object treatment. Existing saved links that contain a stroke polygon remain backward compatible and continue to render as clipped legacy links.
+This increment superseded the earlier pixel-clipped drawing-link direction. A lasso remains a pixel-intersection gesture. Shapes, drawings, images, and PDFs use complete-object links, while the later character-precise correction makes text the deliberate exception: only the rendered character spans inside the polygon become inline links. Existing saved links that contain a stroke polygon remain backward compatible and continue to render as clipped legacy links.
 
 The notebook Workspace Sheet now behaves like the other proximity-sensitive chrome without reacting to ordinary movement through the left side of the notebook. Once enabled, it reveals only after the cursor remains for 280ms inside the outermost 24px edge strip, stays available while the cursor moves into or immediately beside it, and recedes again on departure. Its enabled preference survives a trip into the file system and back to a note, while transient proximity visibility is reset so the sheet does not appear unexpectedly. Keyboard focus and coarse-pointer access remain available. Its former 150px tree spacer and large bottom exclusion were removed. Selecting a standalone file in the sheet opens its containing explorer location with that file selected.
 

@@ -8,6 +8,37 @@ export type TextWrapExclusion = {
 };
 
 export type TextPixelRect = { left: number; top: number; right: number; bottom: number };
+export type TextSlice = { start: number; end: number };
+
+/** Convert character hits into authored-text ranges, keeping spaces between hit words. */
+export function contiguousHitTextSlices(text: string, hitIndexes: number[]): TextSlice[] {
+  const hits = new Set(hitIndexes.filter((index) => index >= 0 && index < text.length));
+  const sortedHits = [...hits].sort((a, b) => a - b);
+  for (let index = 1; index < sortedHits.length; index += 1) {
+    const previous = sortedHits[index - 1];
+    const next = sortedHits[index];
+    if (/^\s*$/.test(text.slice(previous + 1, next))) {
+      for (let gap = previous + 1; gap < next; gap += 1) hits.add(gap);
+    }
+  }
+
+  const ranges: TextSlice[] = [];
+  let start: number | null = null;
+  for (let index = 0; index <= text.length; index += 1) {
+    if (index < text.length && hits.has(index)) {
+      start ??= index;
+      continue;
+    }
+    if (start === null) continue;
+    let trimmedStart = start;
+    let trimmedEnd = index;
+    while (trimmedStart < trimmedEnd && /\s/.test(text[trimmedStart])) trimmedStart += 1;
+    while (trimmedEnd > trimmedStart && /\s/.test(text[trimmedEnd - 1])) trimmedEnd -= 1;
+    if (trimmedStart < trimmedEnd) ranges.push({ start: trimmedStart, end: trimmedEnd });
+    start = null;
+  }
+  return ranges;
+}
 
 /** Keep only exclusions that touch rendered ink rather than merely the text box. */
 export function filterWrapExclusionsByTextPixels(exclusions: TextWrapExclusion[], pixels: TextPixelRect[], editorWidth: number) {
