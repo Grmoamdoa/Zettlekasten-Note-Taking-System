@@ -7,9 +7,11 @@
 - [x] Preserve intentional whole-block linking when no text range was selected
 - [x] Label destination dialogs distinctly for text ranges, lasso selections, and objects
 - [ ] Remove the reproduced incorrect Characters object link and create the precise Xandala link
-- [ ] Complete verification and publish the correction
+- [x] Complete verification and publish the correction
 
 Computer Use reproduced the issue on 2026-07-13: choosing Xandala from a dialog that appeared to represent selected text created an object-level link cue on the entire Characters text block while leaving the visible word plain. The implementation now keeps a dedicated last non-empty text range independent of the formatting caret, while retaining the intentional whole-block shortcut when no text range was selected.
+
+The production build, server-render checks, the Safari-collapse regression, the surrounding link and formatting tests, TypeScript, and ESLint pass. The wider UI suite still contains the previously recorded Focus Preview scroll-reset timing failure plus occasional unrelated timing failures that pass when rerun in isolation.
 
 ## Current work: whole-word lasso selection
 
