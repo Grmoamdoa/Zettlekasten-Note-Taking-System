@@ -1,5 +1,16 @@
 # Lattice V1 project plan
 
+## Current work: immediate inline-link rendering
+
+- [x] Repaint externally created rich-text links even when the text editor retained focus
+- [x] Preserve authored text and layout-only wrap exclusions during the repaint
+- [x] Verify that a newly linked span immediately receives the blue inline-link treatment
+- [x] Complete full verification and publish the correction
+
+Completed on 2026-07-13. Rich text now compares incoming model HTML with a clone of the editor's authored HTML after removing temporary wrap exclusions. Normal typing remains a no-op because the authored DOM already matches the model, while an externally created lasso or inline link repaints immediately even if the contenteditable still owns focus. The new anchor therefore receives the existing blue inline-link style without requiring navigation, blur, or a reload.
+
+The focused-editor regression keeps the editor focused while applying an external inline anchor and verifies that the linked span appears without changing its surrounding sentence. Verification passed the production build, both server-render checks, all 82 Vitest tests across 9 files, TypeScript, and ESLint.
+
 ## Current work: character-precise lasso links
 
 - [x] Resolve a lasso over text to the exact rendered character spans it intersects

@@ -4,6 +4,18 @@ import { RichTextBlock } from "../app/rich-text-block";
 import { contiguousHitTextSlices } from "../app/text-layout";
 
 describe("rich text layout", () => {
+  it("renders an externally created inline link while the editor still has focus", () => {
+    const { rerender } = render(<RichTextBlock id="linked" html="<div>Chosen text stays visible</div>" label="Linked text" className="rich-editor" onChange={() => undefined} />);
+    const editor = screen.getByRole("textbox", { name: "Linked text" });
+    editor.focus();
+
+    rerender(<RichTextBlock id="linked" html={'<div><a href="#" class="inline-deep-link" data-note-id="target" data-source-id="span-1" data-target-kind="note">Chosen text</a> stays visible</div>'} label="Linked text" className="rich-editor" onChange={() => undefined} />);
+
+    expect(editor).toHaveFocus();
+    expect(editor.querySelector("a.inline-deep-link")).toHaveTextContent("Chosen text");
+    expect(editor).toHaveTextContent("Chosen text stays visible");
+  });
+
   it("turns lassoed character hits into exact text slices instead of a whole text box", () => {
     const text = "First line Second line Third line";
     const start = text.indexOf("Second");

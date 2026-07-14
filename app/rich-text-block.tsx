@@ -123,12 +123,15 @@ export function RichTextBlock({ id, html, label, className, onChange, onFocus, o
   useLayoutEffect(() => {
     const editor = editorRef.current;
     if (!editor) return;
-    if (document.activeElement !== editor) {
-      const safeHtml = sanitizeRichText(html);
-      if (editor.innerHTML !== safeHtml) {
-        editor.innerHTML = safeHtml;
-        delete editor.dataset.wrapSignature;
-      }
+    const safeHtml = sanitizeRichText(html);
+    const authored = editor.cloneNode(true) as HTMLDivElement;
+    authored.querySelectorAll("[data-wrap-exclusion]").forEach((node) => node.remove());
+    // Typing publishes the DOM's existing authored HTML, so this remains a no-op
+    // during normal editing. External rich-text changes (such as a lasso link)
+    // must still repaint even when the contenteditable retained focus.
+    if (authored.innerHTML !== safeHtml) {
+      editor.innerHTML = safeHtml;
+      delete editor.dataset.wrapSignature;
     }
     installWrapExclusions(editor);
     measureOverflow(editor);
