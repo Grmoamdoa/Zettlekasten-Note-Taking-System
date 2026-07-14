@@ -1,5 +1,16 @@
 # Lattice V1 project plan
 
+## Current work: Safari-safe precise text links
+
+- [x] Reproduce the Characters → Xandala failure through the live Safari UI
+- [x] Preserve the last non-empty text range when Safari collapses the live selection
+- [x] Preserve intentional whole-block linking when no text range was selected
+- [x] Label destination dialogs distinctly for text ranges, lasso selections, and objects
+- [ ] Remove the reproduced incorrect Characters object link and create the precise Xandala link
+- [ ] Complete verification and publish the correction
+
+Computer Use reproduced the issue on 2026-07-13: choosing Xandala from a dialog that appeared to represent selected text created an object-level link cue on the entire Characters text block while leaving the visible word plain. The implementation now keeps a dedicated last non-empty text range independent of the formatting caret, while retaining the intentional whole-block shortcut when no text range was selected.
+
 ## Current work: whole-word lasso selection
 
 - [x] Promote any lasso-touched character to its complete whitespace-delimited word

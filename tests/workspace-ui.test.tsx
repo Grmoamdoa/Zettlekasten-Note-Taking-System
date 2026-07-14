@@ -358,6 +358,7 @@ describe("workspace interactions", () => {
 
     // Moving focus to the toolbar must not discard the exact saved text range.
     selection.removeAllRanges();
+    document.dispatchEvent(new Event("selectionchange"));
     const linkButton = screen.getByRole("button", { name: "Create deep link" });
     linkButton.focus();
     await user.keyboard("{Enter}");

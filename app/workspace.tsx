@@ -459,6 +459,7 @@ export function Workspace() {
   const activeEditorRef = useRef<HTMLDivElement | null>(null);
   const inlineRangeRef = useRef<Range | null>(null);
   const formattingRangeRef = useRef<Range | null>(null);
+  const lastNonEmptyTextRangeRef = useRef<Range | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasAreaRef = useRef<HTMLDivElement>(null);
   const notebookScrollRef = useRef<HTMLDivElement>(null);
@@ -630,7 +631,11 @@ export function Workspace() {
       const selection = window.getSelection();
       const editor = activeEditorRef.current;
       if (selection?.rangeCount && editor && rangeIsInsideEditor(selection.getRangeAt(0), editor)) {
-        formattingRangeRef.current = selection.getRangeAt(0).cloneRange();
+        const range = selection.getRangeAt(0);
+        formattingRangeRef.current = range.cloneRange();
+        // Safari can collapse the live selection while focus moves toward the
+        // link controls. Preserve the last deliberate text range separately.
+        if (!range.collapsed) lastNonEmptyTextRangeRef.current = range.cloneRange();
         setFormatState(currentFormatState(editor));
       }
     };
@@ -1198,7 +1203,7 @@ export function Workspace() {
     const selection = window.getSelection();
     const editor = activeEditorRef.current;
     const liveRange = selection?.rangeCount ? selection.getRangeAt(0) : null;
-    const savedRange = formattingRangeRef.current;
+    const savedRange = lastNonEmptyTextRangeRef.current;
     const inlineRange = editor
       ? liveRange && !liveRange.collapsed
         ? nonEmptyRangeBelongsToEditor(liveRange, editor) ? liveRange : null
@@ -2151,7 +2156,7 @@ export function Workspace() {
               label={`${block.kind} text block`}
               className="rich-editor"
               onChange={(html) => updatePage((page) => ({ ...page, blocks: page.blocks.map((item) => item.id === block.id ? { ...item, html } : item) }), false)}
-              onFocus={(element) => { activeEditorRef.current = element; setActiveEditorId(block.id); formattingRangeRef.current = null; setSelected(ref); beginInteraction(); }}
+              onFocus={(element) => { activeEditorRef.current = element; setActiveEditorId(block.id); formattingRangeRef.current = null; lastNonEmptyTextRangeRef.current = null; setSelected(ref); beginInteraction(); }}
               onBlur={() => finishInteraction()}
               onLinkActivate={activateInlineLink}
               onLinkPressStart={(target, position) => { const ref = resolveInlineLink(target); if (ref) beginLinkPress(ref, position); }}
@@ -2843,7 +2848,7 @@ export function Workspace() {
 
       {linkDraft && <div className="modal-backdrop" role="presentation" onMouseDown={closeLinkDialog}>
         <div ref={linkDialogRef} className="link-modal" role="dialog" aria-modal="true" aria-labelledby="link-dialog-title" onKeyDown={trapDialogFocus} onMouseDown={(event) => event.stopPropagation()}>
-          <div className="modal-icon"><Link2 size={20} /></div><div className="modal-copy"><span className="eyebrow">{pdfLinkDestination ? "PDF destination" : linkDraft.selections ? `${linkDraft.selections.length} content selection${linkDraft.selections.length === 1 ? "" : "s"}` : `${linkDraft.source.kind} selection`}</span><h2 id="link-dialog-title">{pdfLinkDestination ? `Choose a page in ${pdfLinkDestination.label}` : "Choose a destination"}</h2><p>{pdfLinkDestination ? "Save an exact citation or keep a whole-document link." : "The selected content becomes the link. Backlinks are created automatically."}</p></div><button className="modal-close" aria-label="Close" onClick={closeLinkDialog}><X size={17} /></button>
+          <div className="modal-icon"><Link2 size={20} /></div><div className="modal-copy"><span className="eyebrow">{pdfLinkDestination ? "PDF destination" : linkDraft.selections ? `${linkDraft.selections.length} content selection${linkDraft.selections.length === 1 ? "" : "s"}` : linkDraft.inlineBlockId ? "Text selection" : `${linkDraft.source.kind} object`}</span><h2 id="link-dialog-title">{pdfLinkDestination ? `Choose a page in ${pdfLinkDestination.label}` : "Choose a destination"}</h2><p>{pdfLinkDestination ? "Save an exact citation or keep a whole-document link." : "The selected content becomes the link. Backlinks are created automatically."}</p></div><button className="modal-close" aria-label="Close" onClick={closeLinkDialog}><X size={17} /></button>
           {pdfLinkDestination ? <div className="pdf-link-destination">
             <button type="button" className="pdf-link-back" onClick={() => setPdfLinkDestination(null)}><ChevronLeft size={15} />Back to destinations</button>
             {assetUrls[pdfLinkDestination.assetId] ? <PdfPreview
