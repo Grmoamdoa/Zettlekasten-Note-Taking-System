@@ -1,7 +1,7 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, FileWarning } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, FileWarning, ZoomIn, ZoomOut } from "lucide-react";
+import { WheelEvent as ReactWheelEvent, useEffect, useRef, useState } from "react";
 
 type PdfPreviewProps = {
   sourceUrl: string;
@@ -9,15 +9,18 @@ type PdfPreviewProps = {
   onPageChange: (page: number) => void;
   onPageCount?: (count: number) => void;
   label: string;
+  presentation?: "object" | "template" | "viewer" | "peek";
 };
 
-export function PdfPreview({ sourceUrl, page, onPageChange, onPageCount, label }: PdfPreviewProps) {
+export function PdfPreview({ sourceUrl, page, onPageChange, onPageCount, label, presentation = "object" }: PdfPreviewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const canvasWrapRef = useRef<HTMLDivElement>(null);
   const pageChangeRef = useRef(onPageChange);
   const pageCountRef = useRef(onPageCount);
   const [pageCount, setPageCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [viewZoom, setViewZoom] = useState(1);
 
   useEffect(() => { pageChangeRef.current = onPageChange; }, [onPageChange]);
   useEffect(() => { pageCountRef.current = onPageCount; }, [onPageCount]);
@@ -74,21 +77,51 @@ export function PdfPreview({ sourceUrl, page, onPageChange, onPageCount, label }
     };
   }, [sourceUrl, page]);
 
+  const updateViewZoom = (nextZoom: number, center?: { x: number; y: number }) => {
+    const wrap = canvasWrapRef.current;
+    const zoom = Math.max(.5, Math.min(4, nextZoom));
+    if (!wrap || !center) {
+      setViewZoom(zoom);
+      return;
+    }
+    const rect = wrap.getBoundingClientRect();
+    const contentX = (wrap.scrollLeft + center.x - rect.left) / viewZoom;
+    const contentY = (wrap.scrollTop + center.y - rect.top) / viewZoom;
+    setViewZoom(zoom);
+    window.requestAnimationFrame(() => {
+      const current = canvasWrapRef.current;
+      if (!current) return;
+      current.scrollLeft = contentX * zoom - (center.x - rect.left);
+      current.scrollTop = contentY * zoom - (center.y - rect.top);
+    });
+  };
+
+  const handleViewerWheel = (event: ReactWheelEvent<HTMLDivElement>) => {
+    if (presentation !== "viewer" || (!event.ctrlKey && !event.metaKey)) return;
+    event.preventDefault();
+    updateViewZoom(viewZoom * Math.exp(-event.deltaY * .01), { x: event.clientX, y: event.clientY });
+  };
+
   return (
-    <div className="pdf-object" aria-label={`${label}, PDF preview`}>
+    <div className={`pdf-object ${presentation === "template" ? "pdf-page-template" : presentation === "viewer" ? "pdf-full-view" : presentation === "peek" ? "pdf-peek-preview" : ""}`} aria-label={`${label}, PDF ${presentation === "template" ? "page template" : presentation === "viewer" ? "viewer" : "preview"}`}>
       {error ? (
         <div className="pdf-error" role="status"><FileWarning size={24} /><span>{error}</span></div>
       ) : (
-        <div className="pdf-canvas-wrap">
-          <canvas ref={canvasRef} aria-label={`${label}, page ${page}`} />
+        <div ref={canvasWrapRef} className="pdf-canvas-wrap" onWheel={handleViewerWheel}>
+          <canvas ref={canvasRef} aria-label={`${label}, page ${page}`} style={presentation === "viewer" ? { width: `${viewZoom * 100}%`, marginInline: viewZoom <= 1 ? "auto" : 0 } : undefined} />
           {loading && <span className="pdf-loading">Rendering page…</span>}
         </div>
       )}
-      <div className="pdf-pager">
+      {presentation !== "template" && presentation !== "peek" && <div className="pdf-pager">
         <button type="button" aria-label="Previous PDF page" disabled={page <= 1} onClick={() => onPageChange(page - 1)}><ChevronLeft size={14} /></button>
         <span>Page {page}{pageCount ? ` / ${pageCount}` : ""}</span>
         <button type="button" aria-label="Next PDF page" disabled={!pageCount || page >= pageCount} onClick={() => onPageChange(page + 1)}><ChevronRight size={14} /></button>
-      </div>
+        {presentation === "viewer" && <div className="pdf-zoom-controls" aria-label="PDF zoom controls">
+          <button type="button" aria-label="Zoom out of PDF" onClick={() => updateViewZoom(viewZoom - .2)}><ZoomOut size={14} /></button>
+          <button type="button" aria-label="Reset PDF zoom" onClick={() => { setViewZoom(1); if (canvasWrapRef.current) { canvasWrapRef.current.scrollLeft = 0; canvasWrapRef.current.scrollTop = 0; } }}>{Math.round(viewZoom * 100)}%</button>
+          <button type="button" aria-label="Zoom into PDF" onClick={() => updateViewZoom(viewZoom + .2)}><ZoomIn size={14} /></button>
+        </div>}
+      </div>}
     </div>
   );
 }

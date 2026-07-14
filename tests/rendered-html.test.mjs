@@ -22,8 +22,8 @@ test("server-renders the Lattice workspace", async () => {
   const html = await response.text();
   assert.match(html, /<title>Lattice — Connected notes<\/title>/i);
   assert.match(html, /A system for connected thought/);
-  assert.match(html, /Notes &amp; files/);
-  assert.match(html, />Pages</);
+  assert.doesNotMatch(html, /<aside[^>]*aria-label="Workspace"/);
+  assert.match(html, /aria-label="Toggle sidebar"/);
   assert.match(html, /References/);
   assert.match(html, /Ruled notebook/);
   assert.match(html, /Canvas board/);
@@ -31,7 +31,7 @@ test("server-renders the Lattice workspace", async () => {
 });
 
 test("keeps the complete local-first V1 capabilities wired", async () => {
-  const [workspace, model, storage, page, layout, packageJson, hosting] = await Promise.all([
+  const [workspace, model, storage, page, layout, packageJson, hosting, styles] = await Promise.all([
     readFile(new URL("../app/workspace.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/workspace-model.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/workspace-storage.ts", import.meta.url), "utf8"),
@@ -39,6 +39,7 @@ test("keeps the complete local-first V1 capabilities wired", async () => {
     readFile(new URL("../app/layout.tsx", import.meta.url), "utf8"),
     readFile(new URL("../package.json", import.meta.url), "utf8"),
     readFile(new URL("../.openai/hosting.json", import.meta.url), "utf8"),
+    readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
   ]);
 
   assert.match(storage, /indexedDB/);
@@ -66,4 +67,28 @@ test("keeps the complete local-first V1 capabilities wired", async () => {
   assert.match(hostingConfig.project_id, /^appgprj_/);
   assert.equal(hostingConfig.d1, null);
   assert.equal(hostingConfig.r2, null);
+  assert.match(styles, /\.dashboard-workspace \{[^}]*background:\s*var\(--paper\)/s);
+  assert.match(styles, /\.dashboard-lead-grid \{[^}]*grid-template-columns:/s);
+  assert.match(styles, /@media \(max-width:\s*1100px\)[\s\S]*\.dashboard-library-grid/s);
+  assert.match(styles, /--link:\s*#2463d4/);
+  assert.match(styles, /\.pdf-peek-preview \.pdf-canvas-wrap canvas \{[^}]*width:\s*100%;[^}]*height:\s*100%;[^}]*object-fit:\s*cover/s);
+  assert.match(styles, /\.link-peek-media \{[^}]*overflow:\s*auto;[^}]*overscroll-behavior:\s*contain/s);
+  assert.match(styles, /\.focus-preview-scroll-extent \{[^}]*display:\s*block;[^}]*pointer-events:\s*none/s);
+  assert.match(styles, /\.focus-preview-page \{[^}]*position:\s*absolute;[^}]*top:\s*0;[^}]*left:\s*0/s);
+  assert.match(styles, /\.pdf-full-view \.pdf-canvas-wrap \{[^}]*padding:\s*12px;[^}]*place-items:\s*start;[^}]*overscroll-behavior:\s*contain/s);
+  assert.match(styles, /\.pdf-full-view \.pdf-canvas-wrap canvas \{[^}]*height:\s*auto;[^}]*max-width:\s*none;[^}]*max-height:\s*none/s);
+  assert.match(styles, /\.pdf-object \{[^}]*height:\s*calc\(100% - 28px\)/s);
+  assert.doesNotMatch(styles, /\.attachment-card > div:last-child/);
+  assert.match(styles, /\.workspace-menu \{[^}]*gap:\s*0;/s);
+  assert.match(styles, /\.workspace-menu button \{[^}]*height:\s*31px;/s);
+  assert.match(styles, /\.workspace-menu \.wrap-preference \{[^}]*height:\s*31px;/s);
+  assert.doesNotMatch(styles, /\.workspace-menu \.wrap-preference \{[^}]*border-block:/s);
+  assert.match(styles, /\.topbar:hover, \.topbar:focus-within \{[^}]*width:\s*max-content;[^}]*padding:\s*3px 5px;/s);
+  assert.doesNotMatch(styles, /\.topbar > \.menu-button \{[^}]*position:\s*absolute;/s);
+  assert.match(styles, /\.rich-editor \{[^}]*overflow:\s*clip;/s);
+  assert.match(styles, /\.drawing-layer\.has-links \{[^}]*pointer-events:\s*none;/s);
+  assert.match(styles, /\.tool-delete \.drawing-layer \{[^}]*pointer-events:\s*none;/s);
+  assert.match(styles, /\.drawing-layer \.delete-stroke-target \{[^}]*pointer-events:\s*stroke;/s);
+  assert.match(styles, /\.filmstrip-pages \{[^}]*overflow-x:\s*auto;/s);
+  assert.match(styles, /\.page-stage\.has-bitmap-template \{[^}]*background-size:\s*100% 100%;[^}]*background-position:\s*left top;[^}]*background-repeat:\s*no-repeat;/s);
 });

@@ -6,10 +6,10 @@ Lattice is a desktop-first, local connected-note workspace. Its V1 combines a fa
 
 - The app opens to a dashboard with recent notes, imported material, templates, quick access, and folder-system access.
 - Notebook or Canvas is chosen when a note is created and remains fixed for that note.
-- The active file path is shown in a bottom navigation rail with separate Back and Forward controls.
+- The active file path is shown in a centered top capsule with a dedicated Back/Forward pill immediately to its left.
 - Notes, pages, and binary attachments save automatically to IndexedDB on the current device.
 - Back and Forward restore the note, page, selection, zoom, pan, and scroll journey.
-- Breadcrumbs show the workspace, folder, note, and page location.
+- Breadcrumbs show the workspace, folder, note, and page location; after following note links, they retain the immediate origin plus a count-bearing trace control whose scrollable popover shows the complete linked journey from oldest to newest.
 - Links are blue and every link contributes an automatic incoming reference.
 - Lasso mode temporarily surrounds text, drawings, shapes, images, or PDFs, then makes the enclosed material itself the deep-link target; the lasso outline disappears.
 - Linked text is blue, linked drawing strokes are clickable along their painted path, and linked shapes, images, and PDFs use their own bounds with a compact link cue.

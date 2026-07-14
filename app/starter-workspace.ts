@@ -6,11 +6,13 @@ export const starterWorkspace: WorkspaceDocument = {
   title: "My workspace",
   updatedAt: "2026-07-10T00:00:00.000Z",
   folders: [
-    { id: "folder-inbox", name: "Inbox", parentId: null, order: 0 },
-    { id: "folder-ideas", name: "Ideas", parentId: null, order: 1 },
-    { id: "folder-knowledge", name: "Knowledge systems", parentId: "folder-ideas", order: 2 },
-    { id: "folder-research", name: "Research", parentId: null, order: 3 },
-    { id: "folder-sources", name: "Sources", parentId: "folder-research", order: 4 },
+    { id: "folder-new-notes", name: "New Notes", parentId: null, order: 0, systemRole: "new-notes" },
+    { id: "folder-imported-material", name: "Imported Material", parentId: null, order: 1, systemRole: "imported-material" },
+    { id: "folder-inbox", name: "Inbox", parentId: null, order: 2 },
+    { id: "folder-ideas", name: "Ideas", parentId: null, order: 3 },
+    { id: "folder-knowledge", name: "Knowledge systems", parentId: "folder-ideas", order: 4 },
+    { id: "folder-research", name: "Research", parentId: null, order: 5 },
+    { id: "folder-sources", name: "Sources", parentId: "folder-research", order: 6 },
   ],
   notes: [
     {
@@ -72,6 +74,7 @@ export const starterWorkspace: WorkspaceDocument = {
     },
   ],
   files: [],
+  notebookTemplates: [],
   links: [
     {
       id: "link-1", source: { kind: "text", id: "starter-span-1", noteId: "systems-note", pageId: "systems-1" },

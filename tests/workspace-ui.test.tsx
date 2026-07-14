@@ -1,14 +1,50 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Workspace } from "../app/workspace";
 
+const openSidebar = async (user: ReturnType<typeof userEvent.setup>) => {
+  if (!screen.queryByRole("complementary", { name: "Workspace" })) {
+    await user.click(screen.getByRole("button", { name: "Toggle sidebar" }));
+  }
+};
+
+const openSystemNote = async (user: ReturnType<typeof userEvent.setup>) => {
+  await openSidebar(user);
+  await user.dblClick(screen.getByTestId("note-systems-note"));
+};
+
 describe("workspace interactions", () => {
+  it("renders the Knowledge Overview hierarchy with every dashboard destination", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("heading", { name: "Welcome back.", level: 1 });
+
+    for (const name of ["Continue working", "Workspace at a glance", "Recent notes", "Linked notes awaiting content", "Sources & imports", "Start from a template", "Folders"]) {
+      expect(screen.getByRole("region", { name })).toBeInTheDocument();
+    }
+    expect(screen.getByText(/Existing link targets with no non-title material/)).toBeInTheDocument();
+    expect(screen.getByText("Every linked target has authored content.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New note" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Import material" })).toBeInTheDocument();
+    const destinations = screen.getByRole("region", { name: "Workspace at a glance" });
+    expect(within(destinations).getByRole("button", { name: /New Notes/ })).toBeInTheDocument();
+    expect(within(destinations).getByRole("button", { name: /Imported Material/ })).toBeInTheDocument();
+    expect(within(destinations).getByRole("button", { name: /References/ })).toBeInTheDocument();
+    const folders = screen.getByRole("region", { name: "Folders" });
+    expect(within(folders).getByRole("button", { name: "View all" })).toBeInTheDocument();
+    expect(within(folders).queryByRole("button", { name: /Open full file system/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("textbox", { name: "Search dashboard" }));
+    expect(screen.getByRole("complementary", { name: "Workspace" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Search" })).toHaveAttribute("aria-selected", "true");
+  });
+
   it("creates pages and exposes complete keyboard-accessible panels", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
     expect(await screen.findByRole("navigation", { name: "Current location" })).toBeInTheDocument();
+    await openSidebar(user);
     await user.click(screen.getByRole("tab", { name: "Pages" }));
     const before = screen.getAllByTestId(/^page-/).length;
     await user.click(screen.getByRole("button", { name: "Add page" }));
@@ -31,6 +67,7 @@ describe("workspace interactions", () => {
     const user = userEvent.setup();
     render(<Workspace />);
     await screen.findByRole("navigation", { name: "Current location" });
+    await openSidebar(user);
     await user.click(screen.getByTestId("new-note-button"));
     const dialog = await screen.findByRole("dialog", { name: "Create a note" });
     await user.type(screen.getByPlaceholderText("Untitled note"), "Spatial ideas");
@@ -48,16 +85,299 @@ describe("workspace interactions", () => {
     render(<Workspace />);
     const menu = await screen.findByRole("button", { name: "Workspace menu" });
     await user.click(menu);
-    await user.click(screen.getAllByRole("button", { name: "Dashboard" })[0]);
+    const menuPopup = screen.getByRole("menu", { name: "Workspace menu" });
+    expect(menuPopup.closest(".topbar")).toBeNull();
+    await user.click(screen.getByRole("menuitem", { name: "Dashboard" }));
     expect(menu).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("button", { name: "Export workspace" })).not.toBeInTheDocument();
+  });
+
+  it("starts with the sidebar closed and dismisses sheets and menus on outside clicks", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    const location = await screen.findByRole("navigation", { name: "Current location" });
+    expect(screen.queryByRole("complementary", { name: "Workspace" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Toggle sidebar" }));
+    expect(screen.getByRole("complementary", { name: "Workspace" })).toBeInTheDocument();
+    fireEvent.click(location);
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "Workspace" })).not.toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Workspace menu" }));
+    expect(screen.getByRole("menu", { name: "Workspace menu" })).toBeInTheDocument();
+    fireEvent.pointerDown(location);
+    await waitFor(() => expect(screen.queryByRole("menu", { name: "Workspace menu" })).not.toBeInTheDocument());
+  });
+
+  it("persists the rectangular overlap-wrapping preference locally", async () => {
+    window.localStorage.removeItem("lattice:rectangular-text-wrap");
+    const user = userEvent.setup();
+    const view = render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await user.click(screen.getByRole("button", { name: "Workspace menu" }));
+    const setting = screen.getByRole("menuitemcheckbox", { name: /Wrap text around overlapsVisible text pixels/ });
+    expect(setting).toHaveAttribute("aria-checked", "false");
+    await user.click(setting);
+    expect(setting).toHaveAttribute("aria-checked", "true");
+    expect(window.localStorage.getItem("lattice:rectangular-text-wrap")).toBe("true");
+    view.unmount();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await user.click(screen.getByRole("button", { name: "Workspace menu" }));
+    expect(screen.getByRole("menuitemcheckbox", { name: /Wrap text around overlaps/ })).toHaveAttribute("aria-checked", "true");
+    window.localStorage.removeItem("lattice:rectangular-text-wrap");
+  });
+
+  it("applies font family, font size, and line spacing to the active text box", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    expect(screen.getByRole("combobox", { name: "Font" })).toBeDisabled();
+    expect(screen.getByRole("spinbutton", { name: "Font size" })).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "Line spacing" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Bold" })).toBeDisabled();
+    const editor = screen.getAllByRole("textbox", { name: "body text block" })[0];
+    await user.click(editor);
+    expect(screen.getByRole("combobox", { name: "Font" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Bold" })).toBeEnabled();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Font" }), "Georgia");
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Font size" }), { target: { value: "32" } });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Line spacing" }), "1.8");
+    const range = document.createRange();
+    range.selectNodeContents(editor);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new Event("selectionchange"));
+    await user.click(screen.getByRole("button", { name: "Highlight" }));
+    fireEvent.change(document.querySelector<HTMLInputElement>(".color-control input")!, { target: { value: "#123456" } });
+    const hasCustomColor = (element: HTMLElement) => [...element.querySelectorAll<HTMLElement>("[style]")]
+      .some((item) => item.style.color === "rgb(18, 52, 86)" || item.style.color === "#123456");
+    const block = editor.closest<HTMLElement>(".note-block")!;
+    expect(block.style.fontFamily).toContain("Georgia");
+    expect(block.style.fontSize).toBe("32px");
+    expect(block.style.lineHeight).toBe("1.8");
+    expect(editor.querySelector('[style*="background-color"]')).not.toBeNull();
+    expect(hasCustomColor(editor)).toBe(true);
+
+    await user.click(screen.getByRole("button", { name: "Next notebook page" }));
+    const nextEditor = screen.getAllByRole("textbox", { name: "body text block" })[0];
+    await user.click(nextEditor);
+    const font = screen.getByRole("combobox", { name: "Font" });
+    const fontSize = screen.getByRole("spinbutton", { name: "Font size" });
+    const lineSpacing = screen.getByRole("combobox", { name: "Line spacing" });
+    expect(font).toHaveValue("Inter");
+    expect(fontSize).toHaveValue(24);
+    expect(lineSpacing).toHaveValue("1.65");
+    await user.selectOptions(font, "Source Serif 4");
+    fireEvent.change(fontSize, { target: { value: "20" } });
+    await user.selectOptions(lineSpacing, "1.4");
+    expect(nextEditor.closest<HTMLElement>(".note-block")!.style.fontFamily).toContain("Source Serif 4");
+    expect(nextEditor.closest<HTMLElement>(".note-block")!.style.fontSize).toBe("20px");
+    expect(nextEditor.closest<HTMLElement>(".note-block")!.style.lineHeight).toBe("1.4");
+    expect(nextEditor.querySelector('[style*="background-color"]')).toBeNull();
+    expect(hasCustomColor(nextEditor)).toBe(false);
+
+    await user.click(screen.getByRole("button", { name: "Previous notebook page" }));
+    const restoredEditor = screen.getAllByRole("textbox", { name: "body text block" })[0];
+    await user.click(restoredEditor);
+    expect(screen.getByRole("combobox", { name: "Font" })).toHaveValue("Georgia");
+    expect(screen.getByRole("spinbutton", { name: "Font size" })).toHaveValue(32);
+    expect(screen.getByRole("combobox", { name: "Line spacing" })).toHaveValue("1.8");
+    expect(restoredEditor.closest<HTMLElement>(".note-block")!.style.fontFamily).toContain("Georgia");
+    expect(restoredEditor.closest<HTMLElement>(".note-block")!.style.fontSize).toBe("32px");
+    expect(restoredEditor.closest<HTMLElement>(".note-block")!.style.lineHeight).toBe("1.8");
+    expect(restoredEditor.querySelector('[style*="background-color"]')).not.toBeNull();
+    expect(hasCustomColor(restoredEditor)).toBe(true);
+  });
+
+  it("reveals notebook controls only when the pointer approaches each control", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    const workspace = document.querySelector<HTMLElement>(".note-workspace")!;
+    const sheet = screen.getByRole("complementary", { name: "Workspace" });
+    const tools = screen.getByLabelText("Note tools");
+    const pages = screen.getByLabelText("Notebook pages");
+    vi.spyOn(tools, "getBoundingClientRect").mockReturnValue({ left: 400, right: 800, top: 700, bottom: 770, width: 400, height: 70, x: 400, y: 700, toJSON: () => ({}) });
+    vi.spyOn(pages, "getBoundingClientRect").mockReturnValue({ left: 20, right: 360, top: 560, bottom: 680, width: 340, height: 120, x: 20, y: 560, toJSON: () => ({}) });
+
+    fireEvent.pointerMove(workspace, { clientX: 200, clientY: 200 });
+    expect(sheet).not.toHaveClass("is-proximity-visible");
+    expect(tools).not.toHaveClass("is-proximity-visible");
+    expect(pages).not.toHaveClass("is-proximity-visible");
+    fireEvent.pointerMove(workspace, { clientX: 300, clientY: 620 });
+    expect(pages).toHaveClass("is-proximity-visible");
+    expect(tools).not.toHaveClass("is-proximity-visible");
+    fireEvent.pointerMove(workspace, { clientX: 600, clientY: 650 });
+    expect(tools).toHaveClass("is-proximity-visible");
+    expect(pages).not.toHaveClass("is-proximity-visible");
+    vi.useFakeTimers();
+    fireEvent.pointerMove(document, { clientX: 40, clientY: 240 });
+    act(() => vi.advanceTimersByTime(400));
+    expect(sheet).not.toHaveClass("is-proximity-visible");
+    fireEvent.pointerMove(document, { clientX: 16, clientY: 240 });
+    act(() => vi.advanceTimersByTime(279));
+    expect(sheet).not.toHaveClass("is-proximity-visible");
+    act(() => vi.advanceTimersByTime(1));
+    expect(sheet).toHaveClass("is-proximity-visible");
+    fireEvent.pointerMove(document, { clientX: 700, clientY: 240 });
+    expect(sheet).not.toHaveClass("is-proximity-visible");
+    vi.useRealTimers();
+    fireEvent.pointerLeave(workspace);
+    expect(tools).not.toHaveClass("is-proximity-visible");
+    expect(pages).not.toHaveClass("is-proximity-visible");
+  });
+
+  it("applies a whole-selection font size without restructuring the editor and updates the indicator", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    const editor = screen.getAllByRole("textbox", { name: "body text block" })[0];
+    fireEvent.focus(editor);
+    const originalHtml = editor.innerHTML;
+    const range = document.createRange();
+    range.selectNodeContents(editor);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new Event("selectionchange"));
+    const size = screen.getByRole("spinbutton", { name: "Font size" });
+    fireEvent.change(size, { target: { value: "32" } });
+    await waitFor(() => expect(editor.closest<HTMLElement>(".note-block")?.style.fontSize).toBe("32px"));
+    expect(editor.innerHTML).toBe(originalHtml);
+    expect(editor.querySelector(":scope > span")).toBeNull();
+    expect(size).toHaveValue(32);
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(size).toHaveValue(24));
+    expect(editor.closest<HTMLElement>(".note-block")?.style.fontSize).toBe("");
+  });
+
+  it("copies a notebook page's text-box layout while clearing non-title text", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    const before = screen.getAllByTestId(/^filmstrip-page-/).length;
+    await user.click(screen.getByRole("button", { name: "Duplicate Working premise" }));
+    await waitFor(() => expect(screen.getAllByTestId(/^filmstrip-page-/)).toHaveLength(before + 1));
+    expect(screen.getByRole("textbox", { name: "title text block" })).toHaveTextContent("A system for connected thought");
+    screen.getAllByRole("textbox", { name: /^(body|callout) text block$/ }).forEach((editor) => expect(editor).toHaveTextContent(""));
+    const pageLabels = screen.getAllByTestId(/^filmstrip-page-/).map((button) => button.getAttribute("aria-label"));
+    expect(pageLabels).toEqual(["Open Working premise", "Open Page 2", "Open Interaction model", "Open Open questions"]);
+  });
+
+  it("keeps quick delete toggled on for mass object deletion", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    const deleteButton = screen.getByRole("button", { name: "Quick delete objects" });
+    expect(deleteButton).toHaveAttribute("aria-pressed", "false");
+    await user.click(deleteButton);
+    expect(deleteButton).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Quick delete on · click an object · Esc to stop")).toBeInTheDocument();
+    fireEvent.pointerDown(screen.getByTestId("object-block-2"));
+    await waitFor(() => expect(screen.queryByTestId("object-block-2")).not.toBeInTheDocument());
+    fireEvent.pointerDown(screen.getByTestId("object-block-3"));
+    await waitFor(() => expect(screen.queryByTestId("object-block-3")).not.toBeInTheDocument());
+    expect(deleteButton).toHaveAttribute("aria-pressed", "true");
+    await user.click(deleteButton);
+    expect(deleteButton).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("button", { name: "Move object to Trash" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the notebook filmstrip position synchronized with page navigation", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    expect(screen.getByLabelText("Notebook page position")).toHaveTextContent("Page 1 of 3");
+    expect(screen.getByTestId("filmstrip-page-systems-1")).toHaveAttribute("aria-current", "page");
+    await user.click(screen.getByRole("button", { name: "Next notebook page" }));
+    expect(screen.getByLabelText("Notebook page position")).toHaveTextContent("Page 2 of 3");
+    expect(screen.getByTestId("filmstrip-page-systems-2")).toHaveAttribute("aria-current", "page");
+    await user.click(screen.getByRole("button", { name: "Next notebook page" }));
+    expect(screen.getByLabelText("Notebook page position")).toHaveTextContent("Page 3 of 3");
+    expect(screen.getByTestId("filmstrip-page-systems-3")).toHaveAttribute("aria-current", "page");
+    await user.click(screen.getByRole("button", { name: "Previous notebook page" }));
+    expect(screen.getByLabelText("Notebook page position")).toHaveTextContent("Page 2 of 3");
+    expect(screen.getByTestId("filmstrip-page-systems-2")).toHaveAttribute("aria-current", "page");
+  });
+
+  it("creates a new text box on top of a larger existing text box", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    const stage = screen.getByTestId("note-stage");
+    vi.spyOn(stage, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, left: 0, top: 0, right: 820, bottom: 1060, width: 820, height: 1060, toJSON: () => ({}) });
+    const before = document.querySelectorAll('[data-testid^="object-"]').length;
+    await user.click(screen.getByRole("button", { name: "Text" }));
+    fireEvent.pointerDown(screen.getAllByRole("textbox", { name: "body text block" })[0], { clientX: 220, clientY: 240, pointerId: 1 });
+    await waitFor(() => expect(document.querySelectorAll('[data-testid^="object-"]').length).toBe(before + 1));
+    expect(screen.getAllByRole("textbox", { name: "body text block" }).at(-1)).toHaveTextContent("Type here…");
+  });
+
+  it("names a link-created notebook from the selected source block", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    const editor = screen.getAllByRole("textbox", { name: "body text block" })[0];
+    fireEvent.focus(editor);
+    fireEvent.keyDown(editor, { key: "k", metaKey: true });
+    expect(await screen.findByRole("dialog", { name: "Choose a destination" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Create and link a notebook note" }));
+    const matches = await screen.findAllByText(/^The useful unit is not the file—it is the idea/);
+    expect(matches.some((element) => element.textContent === "The useful unit is not the file—it is the idea. A paragraph,…")).toBe(true);
+    await openSidebar(user);
+    await waitFor(() => expect(screen.getByRole("treeitem", { name: /New Notes 1 items/ })).toHaveTextContent("The useful unit is not the file—it is the idea. A paragraph,…"));
+    expect(screen.queryByRole("treeitem", { name: /Untitled note/ })).not.toBeInTheDocument();
+  });
+
+  it("turns one selected character into a link without linking the surrounding text", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    const editor = screen.getAllByRole("textbox", { name: "body text block" })[0];
+    fireEvent.focus(editor);
+    const originalText = editor.textContent;
+    const textNode = editor.querySelector("div")?.firstChild;
+    expect(textNode?.nodeType).toBe(Node.TEXT_NODE);
+
+    const range = document.createRange();
+    range.setStart(textNode!, 0);
+    range.setEnd(textNode!, 1);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new Event("selectionchange"));
+
+    // Moving focus to the toolbar must not discard the exact saved text range.
+    selection.removeAllRanges();
+    const linkButton = screen.getByRole("button", { name: "Create deep link" });
+    linkButton.focus();
+    await user.keyboard("{Enter}");
+    const dialog = await screen.findByRole("dialog", { name: "Choose a destination" });
+    await user.click(within(dialog).getAllByRole("button", { name: /Source material & excerpts/ })[0]);
+
+    const currentEditor = screen.getAllByRole("textbox", { name: "body text block" })[0];
+    await waitFor(() => expect(currentEditor.innerHTML).toContain("inline-deep-link"));
+    const linkedCharacter = currentEditor.querySelector<HTMLAnchorElement>("a.inline-deep-link")!;
+    expect(linkedCharacter).toHaveTextContent("T");
+    expect(linkedCharacter.textContent).toHaveLength(1);
+    expect(currentEditor.textContent).toBe(originalText);
+    expect(linkedCharacter.nextSibling?.textContent).toMatch(/^he useful unit/);
   });
 
   it("keeps typed rich text in normal left-to-right order", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
     await screen.findByRole("navigation", { name: "Current location" });
-    await user.dblClick(screen.getByTestId("note-systems-note"));
+    await openSystemNote(user);
     const editor = screen.getAllByRole("textbox", { name: "body text block" })[0];
     await user.click(editor);
     await user.keyboard("{Meta>}a{/Meta}abc");
@@ -69,10 +389,251 @@ describe("workspace interactions", () => {
     const user = userEvent.setup();
     render(<Workspace />);
     await screen.findByRole("navigation", { name: "Current location" });
-    await user.dblClick(screen.getByTestId("note-systems-note"));
+    await openSystemNote(user);
     const link = await screen.findByRole("link", { name: "References preserve the surrounding network." });
     await user.click(link);
-    await waitFor(() => expect(screen.getByLabelText("Note title")).toHaveValue("Source material & excerpts"));
+    const location = screen.getByRole("navigation", { name: "Current location" });
+    await waitFor(() => expect(location).toHaveTextContent("Source material & excerpts"));
+    expect(screen.getByTestId("link-origin-crumb")).toHaveTextContent("A system for connected thought");
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await waitFor(() => expect(location).toHaveTextContent("A system for connected thought"));
+    expect(screen.queryByTestId("link-origin-crumb")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Forward" }));
+    await waitFor(() => expect(screen.getByTestId("link-origin-crumb")).toHaveTextContent("A system for connected thought"));
+    expect(location).toHaveTextContent("Source material & excerpts");
+  });
+
+  it("keeps page links visible while objects are selected and unlinks without deleting embedded text", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    const linksSection = screen.getByText("Links on this page").closest("section")!;
+    expect(within(linksSection).getByRole("button", { name: /^Source materialLinked text on Working premise$/ })).toBeInTheDocument();
+
+    await user.click(screen.getAllByRole("textbox", { name: "body text block" })[0]);
+    expect(within(linksSection).getByRole("button", { name: /^Source materialLinked text on Working premise$/ })).toBeInTheDocument();
+
+    await user.click(within(linksSection).getByRole("button", { name: "Remove link to Source material" }));
+    expect(document.querySelector("#editor-block-4")).toHaveTextContent("References preserve the surrounding network.");
+    expect(screen.queryByRole("link", { name: "References preserve the surrounding network." })).not.toBeInTheDocument();
+    expect(within(linksSection).queryByRole("button", { name: /^Source materialLinked text on Working premise$/ })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(await screen.findByRole("link", { name: "References preserve the surrounding network." })).toBeInTheDocument();
+  });
+
+  it("opens a long linked journey at the newest step and scrolls upward through the complete trace", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("heading", { name: "Welcome back.", level: 1 });
+    await user.click(screen.getByRole("button", { name: /Quick captureInbox/ }));
+    await user.click(await screen.findByRole("button", { name: /Connected thoughtLinked from Quick capture/ }));
+
+    const followSystemLink = async () => {
+      await user.click(await screen.findByRole("link", { name: "References preserve the surrounding network." }));
+    };
+    const followSourceBacklink = async () => {
+      const linkedFrom = screen.getByText("Linked from").closest("section");
+      expect(linkedFrom).not.toBeNull();
+      await user.click(linkedFrom!.querySelector<HTMLButtonElement>(".reference-card")!);
+    };
+
+    await followSystemLink();
+    for (let index = 0; index < 3; index += 1) {
+      await followSourceBacklink();
+      await followSystemLink();
+    }
+
+    const trigger = screen.getByRole("button", { name: "Open navigation trace, 9 steps" });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    const scrollHeight = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
+    await user.click(trigger);
+    const trace = screen.getByRole("dialog", { name: "Navigation trace" });
+    const list = within(trace).getByRole("list", { name: "Complete navigation trace" });
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(within(list).getAllByRole("listitem")).toHaveLength(9);
+    expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent("Quick capture");
+    expect(within(list).getAllByRole("listitem").at(-1)).toHaveTextContent("Source material & excerpts");
+    expect(within(list).getAllByRole("listitem").at(-1)?.querySelector("[aria-current=location]")).not.toBeNull();
+    await waitFor(() => expect(list.scrollTop).toBe(900));
+    expect(list).toHaveClass("navigation-trace-list");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Navigation trace" })).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    scrollHeight.mockRestore();
+  });
+
+  it("previews a held inline link without navigating and supports a pinned keyboard peek", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    const link = await screen.findByRole("link", { name: "References preserve the surrounding network." });
+
+    vi.useFakeTimers();
+    fireEvent.pointerDown(link, { clientX: 320, clientY: 220 });
+    act(() => vi.advanceTimersByTime(421));
+    expect(screen.getByRole("status", { name: /Link preview/ })).toBeInTheDocument();
+    expect(screen.getByText("Focus preview")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /Preview of/ })).toBeInTheDocument();
+    expect(document.querySelector(".link-peek-copy p")).not.toBeInTheDocument();
+    const previewTransform = (document.querySelector<HTMLElement>(".focus-preview-page")?.style.transform.match(/scale\(([^)]+)\)/)?.[1]);
+    expect(Number(previewTransform)).toBeGreaterThan(.3);
+    expect(screen.getByRole("navigation", { name: "Current location" })).toHaveTextContent("A system for connected thought");
+    fireEvent.pointerUp(link);
+    expect(screen.queryByRole("status", { name: /Link preview/ })).not.toBeInTheDocument();
+    vi.useRealTimers();
+
+    fireEvent.keyDown(link, { key: "Enter", shiftKey: true });
+    expect(screen.getByRole("dialog", { name: /Link preview/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(screen.getByRole("navigation", { name: "Current location" })).toHaveTextContent("Source material & excerpts"));
+  });
+
+  it("expands, zooms, scrolls, resets, and resizes the Focus Preview", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    const link = await screen.findByRole("link", { name: "References preserve the surrounding network." });
+
+    fireEvent.keyDown(link, { key: "Enter", shiftKey: true });
+    const preview = screen.getByRole("dialog", { name: /Link preview/ });
+    const media = preview.querySelector<HTMLElement>(".link-peek-media")!;
+    const viewport = preview.querySelector<HTMLElement>(".link-peek-viewport")!;
+    const scrollExtent = preview.querySelector<HTMLElement>(".focus-preview-scroll-extent")!;
+    expect(Number.parseFloat(scrollExtent.style.height)).toBeGreaterThan(210);
+    vi.spyOn(media, "getBoundingClientRect").mockReturnValue({
+      x: 100, y: 50, left: 100, top: 50, right: 700, bottom: 450,
+      width: 600, height: 400, toJSON: () => ({}),
+    });
+
+    await user.click(within(preview).getByRole("button", { name: "Expand link preview" }));
+    expect(preview).toHaveClass("is-expanded");
+    expect(within(preview).getByRole("button", { name: "Restore link preview size" })).toBeInTheDocument();
+
+    const pinch = new WheelEvent("wheel", { bubbles: true, cancelable: true, ctrlKey: true, deltaY: -20, clientX: 400, clientY: 250 });
+    media.dispatchEvent(pinch);
+    await waitFor(() => expect(Number.parseFloat(viewport.style.width)).toBeGreaterThan(120));
+    expect(within(preview).getByRole("button", { name: "Reset focus preview view" })).toHaveTextContent("122%");
+
+    const nativeScroll = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaX: 24, deltaY: 18, clientX: 400, clientY: 250 });
+    expect(media.dispatchEvent(nativeScroll)).toBe(true);
+    expect(nativeScroll.defaultPrevented).toBe(false);
+
+    media.scrollTop = 160;
+    media.scrollLeft = 40;
+    await user.click(within(preview).getByRole("button", { name: "Reset focus preview view" }));
+    expect(viewport).toHaveStyle({ width: "100%", height: "100%" });
+    expect(media.scrollTop).toBe(0);
+    expect(media.scrollLeft).toBe(0);
+
+    vi.spyOn(preview, "getBoundingClientRect").mockReturnValue({
+      x: 500, y: 80, left: 500, top: 80, right: 860, bottom: 400,
+      width: 360, height: 320, toJSON: () => ({}),
+    });
+    const resizeHandle = within(preview).getByRole("button", { name: "Resize link preview" });
+    Object.defineProperties(resizeHandle, {
+      setPointerCapture: { configurable: true, value: vi.fn() },
+      hasPointerCapture: { configurable: true, value: vi.fn(() => true) },
+      releasePointerCapture: { configurable: true, value: vi.fn() },
+    });
+    fireEvent.pointerDown(resizeHandle, { pointerId: 1, clientX: 500, clientY: 80 });
+    fireEvent.pointerMove(resizeHandle, { pointerId: 1, clientX: 300, clientY: 20 });
+    expect(preview).toHaveClass("is-custom-sized");
+    expect(preview).toHaveStyle({ width: "560px", height: "380px", right: "164px", bottom: "368px" });
+    fireEvent.pointerUp(resizeHandle, { pointerId: 1, clientX: 300, clientY: 20 });
+    expect(resizeHandle.releasePointerCapture).toHaveBeenCalled();
+  });
+
+  it("pinch-zooms an open notebook around the trackpad pointer", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+
+    const scroll = document.querySelector<HTMLElement>(".notebook-scroll")!;
+    const wrap = scroll.querySelector<HTMLElement>(".canvas-wrap")!;
+    const scrollBy = vi.fn();
+    Object.defineProperty(scroll, "scrollBy", { configurable: true, value: scrollBy });
+    vi.spyOn(wrap, "getBoundingClientRect").mockReturnValue({
+      x: 120, y: 80, left: 120, top: 80, right: 920, bottom: 1080,
+      width: 800, height: 1000, toJSON: () => ({}),
+    });
+    const animationFrame = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      callback(0);
+      return 1;
+    });
+
+    const zoomValue = document.querySelector<HTMLButtonElement>(".zoom-value")!;
+    expect(zoomValue).toHaveTextContent("78%");
+    fireEvent.wheel(scroll, { ctrlKey: true, deltaY: -10, clientX: 520, clientY: 380 });
+
+    await waitFor(() => expect(zoomValue).not.toHaveTextContent("78%"));
+    expect(Number.parseFloat(zoomValue.textContent ?? "0")).toBeGreaterThan(78);
+    expect(scrollBy).toHaveBeenCalledWith(expect.objectContaining({ left: expect.any(Number), top: expect.any(Number) }));
+    animationFrame.mockRestore();
+  });
+
+  it("keeps navigation grouped and lets the formatting toolbar collapse and move", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+
+    const cluster = document.querySelector(".navigation-cluster");
+    expect(cluster).toContainElement(screen.getByTestId("back-button"));
+    expect(cluster).toContainElement(screen.getByTestId("forward-button"));
+    expect(cluster).toContainElement(screen.getByRole("navigation", { name: "Current location" }));
+    expect(document.querySelector(".surface-actions")).not.toBeInTheDocument();
+
+    const toolbar = screen.getByRole("region", { name: "Formatting toolbar" });
+    await user.click(screen.getByRole("button", { name: "Collapse formatting toolbar" }));
+    expect(toolbar).toHaveClass("is-collapsed");
+    expect(toolbar.querySelector(".commandbar-content")).toContainElement(screen.getByRole("button", { name: "Undo" }));
+    await user.click(screen.getByRole("button", { name: "Expand formatting toolbar" }));
+    expect(toolbar).not.toHaveClass("is-collapsed");
+
+    const handle = screen.getByRole("button", { name: "Move formatting toolbar" });
+    fireEvent.pointerDown(handle, { clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(window, { clientX: 180, clientY: 160 });
+    fireEvent.pointerUp(window);
+    expect(toolbar).toHaveStyle({ left: "170px", top: "150px", transform: "none" });
+  });
+
+  it("keeps the note navigation visible without a separate focus-mode feature", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    expect(screen.queryByRole("button", { name: "Enter focus mode" })).not.toBeInTheDocument();
+    expect(document.querySelector(".surface-heading")).not.toBeInTheDocument();
+    expect(screen.getByTestId("back-button")).toBeInTheDocument();
+    expect(screen.getByTestId("forward-button")).toBeInTheDocument();
+    expect(screen.getByLabelText("Notebook pages")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Zoom out" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Zoom in" })).toBeInTheDocument();
+    const results = await axe.run(document.body, { resultTypes: ["violations"] });
+    expect(results.violations.filter((violation) => violation.impact === "serious" || violation.impact === "critical")).toEqual([]);
+  });
+
+  it("keeps the note stage mounted while detached sheets open and close", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    const stage = screen.getByTestId("note-stage");
+
+    expect(screen.getByRole("region", { name: "Locations" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Lasso link" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Import PDF or image" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Close workspace" }));
+    await user.click(screen.getByRole("button", { name: "Close inspector" }));
+
+    expect(screen.getByTestId("note-stage")).toBe(stage);
+    expect(screen.queryByRole("complementary", { name: "Workspace" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("back-button")).toBeInTheDocument();
   });
 
   it("has no serious or critical automated accessibility violations", async () => {
@@ -86,11 +647,14 @@ describe("workspace interactions", () => {
   it("behaves like an expandable explorer with inline rename", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
+    await openSidebar(user);
     await screen.findByRole("tree", { name: "Files and folders" });
     await user.click(screen.getByRole("button", { name: "Collapse Ideas" }));
     expect(screen.queryByTestId("note-systems-note")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Expand Ideas" }));
-    await user.click(screen.getByRole("button", { name: "Rename Ideas" }));
+    await user.click(screen.getByRole("button", { name: "Actions for Ideas" }));
+    await user.click(screen.getByRole("menuitem", { name: "Rename Ideas" }));
+    expect(screen.queryByRole("menu", { name: "Ideas actions" })).not.toBeInTheDocument();
     const input = screen.getByRole("textbox", { name: "Rename Ideas" });
     await user.clear(input);
     await user.type(input, "Projects{Enter}");
@@ -98,7 +662,9 @@ describe("workspace interactions", () => {
   });
 
   it("moves explorer items by drag and drop", async () => {
+    const user = userEvent.setup();
     render(<Workspace />);
+    await openSidebar(user);
     await screen.findByRole("tree", { name: "Files and folders" });
     const dragData = new Map<string, string>();
     const dataTransfer = { setData: (type: string, value: string) => dragData.set(type, value), getData: (type: string) => dragData.get(type) ?? "" };
@@ -112,11 +678,12 @@ describe("workspace interactions", () => {
   it("imports standalone explorer files and exposes them as direct link targets", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
+    await openSidebar(user);
     await screen.findByRole("tree", { name: "Files and folders" });
     await user.upload(screen.getByLabelText("Explorer file input"), new File(["hello"], "research.txt", { type: "text/plain" }));
-    expect(await screen.findByText("research.txt")).toBeInTheDocument();
-    await user.dblClick(screen.getByTestId("note-systems-note"));
+    expect((await screen.findAllByText("research.txt")).length).toBeGreaterThan(0);
+    await openSystemNote(user);
     await user.click(screen.getAllByRole("button", { name: "Create deep link" })[0]);
-    expect(await screen.findByRole("button", { name: /research.txtFile · Inbox/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /research.txtFile · Imported Material/ })).toBeInTheDocument();
   });
 });
