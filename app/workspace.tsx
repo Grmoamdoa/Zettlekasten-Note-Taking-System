@@ -19,7 +19,7 @@ import { starterWorkspace } from "./starter-workspace";
 import {
   addNotebookTemplate, applyNotebookTemplate, expandNotebookTemplatePages, Attachment, backlinksFor, commitHistory, createEmptyNote, createFolder, createHistory, createId,
   createPage as createModelPage, directOutgoingFor, duplicatePage as duplicateModelPage, folderPath, getFolderName,
-  getDefaultFolderId, HistoryState, isWorkspaceDocument, ensureWorkspaceDefaults, LinkRecord, migrateLegacyWorkspace, migrateWorkspaceV2, moveWorkspaceItems, normalizeNoteTitle,
+  getDefaultFolderId, HistoryState, isWorkspaceDocument, ensureWorkspaceDefaults, linkedNotePathsFor, LinkRecord, migrateLegacyWorkspace, migrateWorkspaceV2, moveWorkspaceItems, normalizeNoteTitle,
   moveNote, Note, ObjectRef, outgoingFor, Page, PageTemplate, redoHistory, validateWorkspaceMove,
   deriveLinkedNoteTitle, linkedNotesAwaitingContent, newestNotebookTemplates, normalizeWebLink, NotebookTemplate, removeTrashItem, renameFile, renameFolder, renameNote, reorderPage, restoreTrashItem, stripHtml, TextBlock, webLinkLabel,
   Transform, trashFile, trashFolder, trashNote, trashPage, undoHistory, unlinkWorkspaceLink,
@@ -466,15 +466,16 @@ function ModelFocusPreview({ workspace, target, assetUrls, label }: {
   </div>;
 }
 
-function TransformHandles({ onResize, onRotate, onGestureEnd }: {
+function TransformHandles({ onResize, onRotate, onGestureMove, onGestureEnd }: {
   onResize: (event: ReactPointerEvent<HTMLButtonElement>) => void;
   onRotate: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onGestureMove: (event: ReactPointerEvent<HTMLButtonElement>) => void;
   onGestureEnd: (event: ReactPointerEvent<HTMLButtonElement>) => void;
 }) {
   return (
     <>
-      <button className="rotate-handle" aria-label="Rotate selected object" onPointerDown={onRotate} onPointerUp={onGestureEnd} onPointerCancel={onGestureEnd} onLostPointerCapture={onGestureEnd}><RotateCw size={12} /></button>
-      <button className="resize-handle" aria-label="Resize selected object" onPointerDown={onResize} onPointerUp={onGestureEnd} onPointerCancel={onGestureEnd} onLostPointerCapture={onGestureEnd} />
+      <button type="button" className="rotate-handle" aria-label="Rotate selected object" onPointerDown={onRotate} onPointerMoveCapture={(event) => { event.stopPropagation(); onGestureMove(event); }} onPointerUp={onGestureEnd} onPointerCancel={onGestureEnd} onLostPointerCapture={onGestureEnd}><RotateCw size={12} /></button>
+      <button type="button" className="resize-handle" aria-label="Resize selected object" title="Drag to resize" onPointerDown={onResize} onPointerMoveCapture={(event) => { event.stopPropagation(); onGestureMove(event); }} onPointerUp={onGestureEnd} onPointerCancel={onGestureEnd} onLostPointerCapture={onGestureEnd} />
     </>
   );
 }
@@ -525,8 +526,10 @@ export function Workspace() {
   const [navHistory, setNavHistory] = useState<NavEntry[]>([{ kind: "dashboard" }]);
   const [historyIndex, setHistoryIndex] = useState(0);
   const [linkTrace, setLinkTrace] = useState<LinkTraceStep[]>([]);
+  const [linkPathSelection, setLinkPathSelection] = useState({ key: "", index: 0 });
   const [navigationTraceOpen, setNavigationTraceOpen] = useState(false);
   const [transformGesture, setTransformGesture] = useState<TransformGesture | null>(null);
+  const transformGestureRef = useRef<TransformGesture | null>(null);
   const [textCreationGesture, setTextCreationGesture] = useState<TextCreationGesture | null>(null);
   const [selectionMarquee, setSelectionMarquee] = useState<SelectionMarquee | null>(null);
   const [activeSnapGuides, setActiveSnapGuides] = useState<SnapGuide[]>([]);
@@ -956,7 +959,7 @@ export function Workspace() {
       return;
     }
     setPdfViewer({ assetId, name, page: Math.max(1, page), fileId });
-  }, []);
+  }, [setPdfViewer]);
 
   const followRef = useCallback((target: ObjectRef) => {
     if (target.kind === "web") {
@@ -1166,7 +1169,7 @@ export function Workspace() {
     return result.rect;
   }, [activeNote, activePage.blocks, notebookZoom, precisionGuides, selected]);
 
-  const updateSelectedTransform = useCallback((ref: SelectedObject, transform: Partial<Transform>, record = false) => {
+  const updateSelectedTransform = useCallback((ref: SelectedObject, transform: Partial<Transform>, record = false, textOverflow?: TextBlock["overflow"]) => {
     updatePage((page) => {
       const resolve = <T extends Transform>(item: T) => {
         const next = { ...item, ...transform };
@@ -1174,7 +1177,11 @@ export function Workspace() {
         // transform recovers the item to a fully reachable notebook footprint.
         return activeNote.mode === "notebook" ? { ...item, ...clampTransformToBounds(next) } : next;
       };
-      if (ref.kind === "text" || ref.kind === "shape") return { ...page, blocks: page.blocks.map((item) => item.id === ref.id ? resolve(item) : item) };
+      if (ref.kind === "text" || ref.kind === "shape") return { ...page, blocks: page.blocks.map((item) => {
+        if (item.id !== ref.id) return item;
+        const resolved = resolve(item);
+        return textOverflow ? { ...resolved, overflow: textOverflow } : resolved;
+      }) };
       if (ref.kind === "image" || ref.kind === "pdf") return { ...page, attachments: page.attachments.map((item) => item.id === ref.id ? resolve(item) : item) };
       return { ...page, regions: page.regions.map((item) => item.id === ref.id ? resolve(item) : item) };
     }, record);
@@ -1194,7 +1201,12 @@ export function Workspace() {
     const textIds = (ref.kind === "text" || ref.kind === "shape") && selectedTextIds.includes(ref.id) ? selectedTextIds : [ref.id];
     const originals = new Map(activePage.blocks.filter((block) => textIds.includes(block.id)).map((block) => [block.id, { x: block.x, y: block.y, width: block.width, height: block.height, rotation: block.rotation }]));
     const baselineOffset = renderedFirstLineBaselineOffset({ fontFamily: (ref.kind === "text" || ref.kind === "shape" ? activePage.blocks.find((block) => block.id === ref.id)?.fontFamily : undefined) ?? activeNote.font, fontSize: (ref.kind === "text" || ref.kind === "shape" ? activePage.blocks.find((block) => block.id === ref.id)?.fontSize : undefined) ?? 17, lineHeight: (ref.kind === "text" || ref.kind === "shape" ? activePage.blocks.find((block) => block.id === ref.id)?.lineHeight : undefined) ?? activeNote.lineHeight, paddingTop: (ref.kind === "text" || ref.kind === "shape" ? activePage.blocks.find((block) => block.id === ref.id)?.padding?.top : undefined) ?? 8 });
-    setTransformGesture({ ref, action, start: toWorld(event.clientX, event.clientY), original: { ...original }, originals, textIds, guides: precisionGuides(textIds), baselineOffset });
+    const gesture = { ref, action, start: toWorld(event.clientX, event.clientY), original: { ...original }, originals, textIds, guides: precisionGuides(textIds), baselineOffset };
+    // Keep the gesture available synchronously. Safari can deliver the first
+    // captured move before React has committed the state update that mounted
+    // this handle after an existing text box was reselected.
+    transformGestureRef.current = gesture;
+    setTransformGesture(gesture);
     (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
   };
 
@@ -1324,50 +1336,56 @@ export function Workspace() {
       }), false);
       return;
     }
-    if (transformGesture) {
-      let deltaX = point.x - transformGesture.start.x;
-      let deltaY = point.y - transformGesture.start.y;
-      if (transformGesture.action === "move") {
+    const activeTransformGesture = transformGestureRef.current ?? transformGesture;
+    if (activeTransformGesture) {
+      let deltaX = point.x - activeTransformGesture.start.x;
+      let deltaY = point.y - activeTransformGesture.start.y;
+      if (activeTransformGesture.action === "move") {
         let axes: readonly ("x" | "y")[] | undefined;
         if (event.shiftKey) {
           if (Math.abs(deltaX) >= Math.abs(deltaY)) { deltaY = 0; axes = ["x"]; }
           else { deltaX = 0; axes = ["y"]; }
         }
-        const snapped = snapTransform({ ...transformGesture.original, x: transformGesture.original.x + deltaX, y: transformGesture.original.y + deltaY }, { guides: transformGesture.guides, bypass: event.altKey, axes, baselineOffset: transformGesture.baselineOffset });
-        const correctionX = snapped.x - (transformGesture.original.x + deltaX);
-        const correctionY = snapped.y - (transformGesture.original.y + deltaY);
+        const snapped = snapTransform({ ...activeTransformGesture.original, x: activeTransformGesture.original.x + deltaX, y: activeTransformGesture.original.y + deltaY }, { guides: activeTransformGesture.guides, bypass: event.altKey, axes, baselineOffset: activeTransformGesture.baselineOffset });
+        const correctionX = snapped.x - (activeTransformGesture.original.x + deltaX);
+        const correctionY = snapped.y - (activeTransformGesture.original.y + deltaY);
         let movement = { x: deltaX + correctionX, y: deltaY + correctionY };
         if (activeNote.mode === "notebook") {
-          movement = transformGesture.textIds.length > 1
-            ? clampGroupTranslation([...transformGesture.originals.values()], movement)
+          movement = activeTransformGesture.textIds.length > 1
+            ? clampGroupTranslation([...activeTransformGesture.originals.values()], movement)
             : (() => {
-                const recovered = clampTransformToBounds({ ...transformGesture.original, x: transformGesture.original.x + movement.x, y: transformGesture.original.y + movement.y });
-                return { x: recovered.x - transformGesture.original.x, y: recovered.y - transformGesture.original.y };
+                const recovered = clampTransformToBounds({ ...activeTransformGesture.original, x: activeTransformGesture.original.x + movement.x, y: activeTransformGesture.original.y + movement.y });
+                return { x: recovered.x - activeTransformGesture.original.x, y: recovered.y - activeTransformGesture.original.y };
               })();
         }
-        if (transformGesture.textIds.length > 1) {
+        if (activeTransformGesture.textIds.length > 1) {
           updatePage((page) => ({ ...page, blocks: page.blocks.map((block) => {
-            const originalBlock = transformGesture.originals.get(block.id);
+            const originalBlock = activeTransformGesture.originals.get(block.id);
             return originalBlock ? { ...block, x: originalBlock.x + movement.x, y: originalBlock.y + movement.y } : block;
           }) }), false);
-        } else updateSelectedTransform(transformGesture.ref, { x: transformGesture.original.x + movement.x, y: transformGesture.original.y + movement.y });
-        setPrecisionMeasurement({ x: transformGesture.original.x + movement.x, y: transformGesture.original.y + movement.y, width: transformGesture.original.width, height: transformGesture.original.height });
-      } else if (transformGesture.action === "resize") {
-        const width = Math.max(80, transformGesture.original.width + deltaX);
-        let height = Math.max(60, transformGesture.original.height + deltaY);
-        if (event.shiftKey) height = Math.max(60, width * (transformGesture.original.height / transformGesture.original.width));
-        const proposed = { ...transformGesture.original, width, height };
-        const result = resolveResizeSnap(proposed, transformGesture.guides, { zoom: activeNote.mode === "canvas" ? activeNote.canvas.zoom : notebookZoom / 100, enabled: !event.altKey });
+        } else updateSelectedTransform(activeTransformGesture.ref, { x: activeTransformGesture.original.x + movement.x, y: activeTransformGesture.original.y + movement.y });
+        setPrecisionMeasurement({ x: activeTransformGesture.original.x + movement.x, y: activeTransformGesture.original.y + movement.y, width: activeTransformGesture.original.width, height: activeTransformGesture.original.height });
+      } else if (activeTransformGesture.action === "resize") {
+        const width = Math.max(80, activeTransformGesture.original.width + deltaX);
+        let height = Math.max(60, activeTransformGesture.original.height + deltaY);
+        if (event.shiftKey) height = Math.max(60, width * (activeTransformGesture.original.height / activeTransformGesture.original.width));
+        const proposed = { ...activeTransformGesture.original, width, height };
+        const result = resolveResizeSnap(proposed, activeTransformGesture.guides, { zoom: activeNote.mode === "canvas" ? activeNote.canvas.zoom : notebookZoom / 100, enabled: !event.altKey });
         setActiveSnapGuides(result.guides);
         const recovered = activeNote.mode === "notebook" ? clampTransformToBounds(result.rect) : result.rect;
-        updateSelectedTransform(transformGesture.ref, recovered);
+        const textHeightChanged = activeTransformGesture.ref.kind === "text" || activeTransformGesture.ref.kind === "shape";
+        const manualOverflow = !textHeightChanged ? undefined
+          : recovered.height < activeTransformGesture.original.height - 1 ? "clip"
+            : recovered.height > activeTransformGesture.original.height + 1 ? "grow"
+              : undefined;
+        updateSelectedTransform(activeTransformGesture.ref, recovered, false, manualOverflow);
         setPrecisionMeasurement({ x: recovered.x, y: recovered.y, width: recovered.width, height: recovered.height });
       } else {
-        const center = { x: transformGesture.original.x + transformGesture.original.width / 2, y: transformGesture.original.y + transformGesture.original.height / 2 };
-        const startAngle = Math.atan2(transformGesture.start.y - center.y, transformGesture.start.x - center.x);
+        const center = { x: activeTransformGesture.original.x + activeTransformGesture.original.width / 2, y: activeTransformGesture.original.y + activeTransformGesture.original.height / 2 };
+        const startAngle = Math.atan2(activeTransformGesture.start.y - center.y, activeTransformGesture.start.x - center.x);
         const angle = Math.atan2(point.y - center.y, point.x - center.x);
-        const degrees = transformGesture.original.rotation + ((angle - startAngle) * 180) / Math.PI;
-        updateSelectedTransform(transformGesture.ref, { rotation: event.shiftKey ? Math.round(degrees / 15) * 15 : degrees });
+        const degrees = activeTransformGesture.original.rotation + ((angle - startAngle) * 180) / Math.PI;
+        updateSelectedTransform(activeTransformGesture.ref, { rotation: event.shiftKey ? Math.round(degrees / 15) * 15 : degrees });
       }
     }
     if (lassoStart.current) {
@@ -1412,7 +1430,7 @@ export function Workspace() {
         setSelected(primary ? { kind: primary.type, id: primary.id, noteId: activeNote.id, pageId: activePage.id } : undefined);
       } else { setSelected(undefined); setSelectedTextIds([]); }
     }
-    if (transformGesture || panning || drawingStrokeId || textCreationGesture) finishInteraction();
+    if (transformGestureRef.current || transformGesture || panning || drawingStrokeId || textCreationGesture) finishInteraction();
     const points = lassoPoints;
     if (lassoStart.current && points.length > 2) {
       const bounds = lassoBounds(points);
@@ -1422,6 +1440,7 @@ export function Workspace() {
         else setToast("No text, drawing, shape, or imported material was inside the lasso.");
       }
     }
+    transformGestureRef.current = null;
     setTransformGesture(null);
     setTextCreationGesture(null);
     setSelectionMarquee(null);
@@ -1514,7 +1533,7 @@ export function Workspace() {
     setPdfLinkDestination(null);
     setLinkSearch("");
     inlineRangeRef.current = null;
-  }, []);
+  }, [setPdfLinkDestination]);
 
   const openLinkDialog = useCallback(() => {
     setPdfLinkDestination(null);
@@ -1540,7 +1559,7 @@ export function Workspace() {
       setLinkDraft({ source: selected, sourceText: block ? stripHtml(block.html) : attachment?.name ?? region?.label });
     }
     else setLinkDraft({ source: { kind: "page", id: activePage.id, noteId: activeNote.id, pageId: activePage.id } });
-  }, [activeNote.id, activePage.attachments, activePage.blocks, activePage.id, activePage.regions, selected]);
+  }, [activeNote.id, activePage.attachments, activePage.blocks, activePage.id, activePage.regions, selected, setPdfLinkDestination]);
 
   const linkedNoteTitle = () => {
     if (!linkDraft) return deriveLinkedNoteTitle();
@@ -2302,16 +2321,22 @@ export function Workspace() {
   const otherNotebookConnections = notebookConnections.filter((link) => !focusedConnectionIds.has(link.id));
   const selectedTransform = selected ? objectTransform(activePage, selected) : undefined;
   const path = folderPath(workspace, activeNote.folderId);
-  const linkOriginStep = [...linkTrace].reverse().find((step) => workspace.notes.some((note) => note.id === step.noteId));
-  const linkOriginNote = linkOriginStep ? workspace.notes.find((note) => note.id === linkOriginStep.noteId) : undefined;
-  const navigationTraceSteps = [
-    ...linkTrace.map((step, index) => {
-      const note = workspace.notes.find((candidate) => candidate.id === step.noteId);
-      const page = note?.pages.find((candidate) => candidate.id === step.pageId);
-      return { ...step, index, note, page, current: false };
-    }),
-    { noteId: activeNote.id, pageId: activePage.id, index: linkTrace.length, note: activeNote, page: activePage, current: true },
-  ];
+  const linkedNotePaths = useMemo(() => linkedNotePathsFor(workspace, activeNote.id, activePage.id), [activeNote.id, activePage.id, workspace]);
+  const availableLinkPaths = [linkedNotePaths.primary, ...linkedNotePaths.alternatives];
+  const linkPathSelectionKey = `${activeNote.id}:${activePage.id}:${availableLinkPaths.map((candidate) => candidate.id).join("|")}`;
+  const activeLinkPathIndex = linkPathSelection.key === linkPathSelectionKey ? Math.min(linkPathSelection.index, Math.max(0, availableLinkPaths.length - 1)) : 0;
+  const activeLinkPath = availableLinkPaths[activeLinkPathIndex] ?? linkedNotePaths.primary;
+  const hydrateLinkPath = (steps: typeof activeLinkPath.steps) => steps.map((step, index) => {
+    const note = workspace.notes.find((candidate) => candidate.id === step.noteId);
+    const page = note?.pages.find((candidate) => candidate.id === step.pageId);
+    return { ...step, index, note, page, current: index === steps.length - 1 };
+  });
+  const compactLinkPathSteps = hydrateLinkPath(linkedNotePaths.primary.steps);
+  const navigationTraceSteps = hydrateLinkPath(activeLinkPath.steps);
+  const hasLinkedNotePath = compactLinkPathSteps.length > 1;
+  const linkPathTriggerLabel = linkedNotePaths.candidateCount > 1
+    ? `Open link paths, ${linkedNotePaths.candidateCount}${linkedNotePaths.alternativesTruncated ? " or more" : ""} routes, ${compactLinkPathSteps.length} steps in the primary path`
+    : `Open link path, ${compactLinkPathSteps.length} steps`;
 
   const searchResults = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -2659,6 +2684,7 @@ export function Workspace() {
     <TransformHandles
       onResize={(event) => startTransform(event, ref, "resize")}
       onRotate={(event) => startTransform(event, ref, "rotate")}
+      onGestureMove={handlePointerMove}
       onGestureEnd={endPointerGesture}
     />
   ) : null;
@@ -3332,8 +3358,6 @@ export function Workspace() {
           </div>
           {sidebarTab === "files" && <div className="panel-content file-panel" role="tabpanel">
             <section className="workspace-locations" aria-label="Locations"><span className="sheet-section-label">Locations</span><button onClick={() => openDashboard()}><LayoutDashboard size={14} />Dashboard</button><button onClick={() => openFileSystem(null, null, true, "recent")}><Clock3 size={14} />Recent Notes</button><button onClick={() => openFileSystem(newNotesFolderId)}><FilePlus2 size={14} />New Notes</button><button onClick={() => openFileSystem(importedMaterialFolderId)}><FileStack size={14} />Imported Material</button><button onClick={() => openDashboard()}><StickyNote size={14} />External Templates</button><button onClick={() => openFileSystem(null, null, true, "folders")}><Folder size={14} />All Folders</button><button onClick={() => openFileSystem(null, null, true, "files")}><FileText size={14} />All Files</button><button onClick={() => { setRightOpen(true); setInspectorTab("trash"); }}><Trash2 size={14} />Trash<small>{workspace.trash.length}</small></button></section>
-            <section className="surface-discovery" aria-label="Note surfaces"><button onClick={() => addNote({ mode: "notebook" })}><BookOpen size={14} />Notebooks<small>{workspace.notes.filter((note) => note.mode === "notebook").length}</small></button><button onClick={() => addNote({ mode: "canvas", template: "dots" })}><LayoutGrid size={14} />Canvases<small>{workspace.notes.filter((note) => note.mode === "canvas").length}</small></button></section>
-            <div className="panel-heading file-panel-heading"><div><span className="sheet-section-label">Folders</span></div><div className="heading-actions" aria-label="File shortcuts"><button className="square-add" aria-label="Import files" title="Import files" onClick={() => explorerFileInput.current?.click()}><Upload size={14} /></button><button className="square-add" aria-label="New folder" title="New folder" onClick={() => addFolder()}><Plus size={15} /></button><button data-testid="new-note-button" className="square-add" aria-label="New note" title="New note" onClick={() => addNote()}><FilePlus2 size={15} /></button></div></div>
             <div className="file-tree" role="tree" aria-label="Files and folders">{workspace.folders.filter((folder) => folder.parentId === null).sort((a, b) => a.order - b.order).map((folder) => renderFolder(folder.id))}</div>
           </div>}
           {sidebarTab === "pages" && <div className="panel-content page-panel" role="tabpanel">
@@ -3406,7 +3430,7 @@ export function Workspace() {
                 <h1>Welcome back.</h1>
                 <p>Continue a thought, review the notes that need substance, or bring new material into your local workspace.</p>
               </div>
-              <div className="dashboard-hero-actions"><label className="dashboard-search" onClick={(event) => event.stopPropagation()}><Search size={15} /><input aria-label="Search dashboard" value={searchQuery} onFocus={() => showSidebar("search")} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search notes, pages, files…" /></label><button className="primary-action" onClick={() => addNote()}><Plus size={17} />New note</button><button className="secondary-action dashboard-action" onClick={() => stickerInput.current?.click()}><Upload size={15} />Import material</button></div>
+              <div className="dashboard-hero-actions"><label className="dashboard-search" onClick={(event) => event.stopPropagation()}><Search size={15} /><input aria-label="Search dashboard" value={searchQuery} onFocus={() => showSidebar("search")} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search notes, pages, files…" /></label><button data-testid="new-note-button" className="primary-action" onClick={() => addNote()}><Plus size={17} />New note</button><button className="secondary-action dashboard-action" onClick={() => stickerInput.current?.click()}><Upload size={15} />Import material</button></div>
             </header>
 
             <div className="dashboard-lead-grid">
@@ -3470,7 +3494,7 @@ export function Workspace() {
             </div>
           </div> : <>
           {activeNote.mode === "notebook" ? <div ref={notebookScrollRef} className="editor-surface notebook-scroll" onWheel={handleNotebookWheel} onPointerDown={handleNotebookOutsidePointerDown}>
-            <div ref={notebookWrapRef} className="canvas-wrap" style={{ ["--zoom" as string]: notebookZoom / 100 }}>
+            <div ref={notebookWrapRef} className="canvas-wrap" style={{ ["--zoom" as string]: notebookZoom / 100, ["--inverse-zoom" as string]: 100 / notebookZoom }}>
               <div
                 ref={stageRef}
                 data-testid="note-stage"
@@ -3554,25 +3578,30 @@ export function Workspace() {
           <button data-testid="back-button" className="history-bauble" aria-label="Back" title="Back" disabled={historyIndex === 0} onClick={() => moveNavigationHistory(-1)}><ArrowLeft size={16} /><span>Back</span></button>
           <button data-testid="forward-button" className="history-bauble" aria-label="Forward" title="Forward" disabled={historyIndex >= navHistory.length - 1} onClick={() => moveNavigationHistory(1)}><span>Forward</span><ArrowRight size={16} /></button>
         </div>
-        <nav className={`breadcrumbs ${linkTrace.length ? "has-navigation-trace" : ""}`} aria-label="Current location">
+        <nav className={`breadcrumbs ${hasLinkedNotePath ? "has-navigation-trace" : ""}`} aria-label="Current location">
           <button onClick={() => openDashboard()}>{workspace.title}</button><ChevronRight size={14} />
           {dashboardOpen ? <button className="current-crumb" onClick={() => openDashboard()}>Dashboard</button> : <>
             {path.map((folder) => <span className="crumb-part" key={folder.id}><button onClick={() => { showSidebar("files"); setFocusedFolderId(folder.id); }}>{folder.name}</button><ChevronRight size={14} /></span>)}
-            {linkOriginNote && linkOriginStep && <span className="crumb-part linked-source-crumb" data-testid="link-origin-crumb"><button className="linked-source-button" title={`Linked from ${linkOriginNote.title}`} onClick={() => navigateTo(linkOriginNote.id, linkOriginStep.pageId, undefined, { linkTrace: linkTrace.slice(0, Math.max(0, linkTrace.lastIndexOf(linkOriginStep))) })}><Link2 size={11} /><span>{linkOriginNote.title}</span></button><ChevronRight size={14} /></span>}
+            {compactLinkPathSteps.slice(0, -1).map((step) => step.note && <span className="crumb-part linked-path-crumb" data-testid={`linked-path-crumb-${step.noteId}`} key={`${step.noteId}-${step.viaLinkId ?? "root"}`}><button className="linked-path-button" title={`Open ${step.note.title} in the saved link path`} onClick={() => navigateTo(step.noteId, step.pageId)}><Link2 size={11} /><span>{step.note.title}</span></button><ChevronRight size={14} /></span>)}
             <span className="current-crumb">{activeNote.title}</span><ChevronRight size={14} /><span className="page-crumb">{activePage.title}</span>
-            {linkTrace.length > 0 && <button ref={navigationTraceButtonRef} className="navigation-trace-trigger" aria-label={`Open navigation trace, ${navigationTraceSteps.length} steps`} aria-haspopup="dialog" aria-expanded={navigationTraceOpen} aria-controls="navigation-trace-popover" title="Show complete navigation trace" onClick={() => setNavigationTraceOpen((open) => !open)}><ListTree size={13} /><small>{navigationTraceSteps.length}</small></button>}
+            {hasLinkedNotePath && <button ref={navigationTraceButtonRef} className="navigation-trace-trigger" aria-label={linkPathTriggerLabel} aria-haspopup="dialog" aria-expanded={navigationTraceOpen} aria-controls="navigation-trace-popover" title="Show saved link paths and alternatives" onClick={() => setNavigationTraceOpen((open) => !open)}><ListTree size={13} /><small>{compactLinkPathSteps.length}</small>{linkedNotePaths.candidateCount > 1 && <i>{linkedNotePaths.alternativesTruncated ? `${linkedNotePaths.candidateCount}+` : linkedNotePaths.candidateCount}</i>}</button>}
           </>}
         </nav>
-        {navigationTraceOpen && linkTrace.length > 0 && <div ref={navigationTracePopoverRef} id="navigation-trace-popover" className="navigation-trace-popover" role="dialog" aria-modal="false" aria-labelledby="navigation-trace-title">
-          <header><div><span>Linked journey</span><strong id="navigation-trace-title">Navigation trace</strong></div><button aria-label="Close navigation trace" onClick={() => { setNavigationTraceOpen(false); navigationTraceButtonRef.current?.focus(); }}><X size={14} /></button></header>
-          <ol ref={navigationTraceListRef} className="navigation-trace-list" aria-label="Complete navigation trace">
-            {navigationTraceSteps.map((step) => <li className={`${step.current ? "current" : ""} ${step.current ? "" : "link-path-step"}`} key={`${step.noteId}-${step.pageId}-${step.index}`}>
+        {navigationTraceOpen && hasLinkedNotePath && <div ref={navigationTracePopoverRef} id="navigation-trace-popover" className="navigation-trace-popover" role="dialog" aria-modal="false" aria-labelledby="navigation-trace-title">
+          <header><div><span>{linkedNotePaths.candidateCount > 1 ? "Saved link paths" : "Saved connections"}</span><strong id="navigation-trace-title">Full link path</strong></div><button aria-label="Close link path" onClick={() => { setNavigationTraceOpen(false); navigationTraceButtonRef.current?.focus(); }}><X size={14} /></button></header>
+          {linkedNotePaths.candidateCount > 1 && <div className="link-path-route-picker" role="group" aria-label="Available link paths">
+            <button aria-label="Previous link path" onClick={() => setLinkPathSelection({ key: linkPathSelectionKey, index: (activeLinkPathIndex - 1 + availableLinkPaths.length) % availableLinkPaths.length })}><ChevronLeft size={14} /></button>
+            <span><strong>Path {activeLinkPathIndex + 1} of {linkedNotePaths.candidateCount}{linkedNotePaths.alternativesTruncated ? "+" : ""}</strong><small>{activeLinkPath.targetMatch === "exact-page" ? "Exact page route" : activeLinkPath.targetMatch === "note-generic" ? "Note-wide route" : "Connected note route"}{activeLinkPath.repeatedNoteIds.length ? " · includes cycle revisit" : ""}</small></span>
+            <button aria-label="Next link path" onClick={() => setLinkPathSelection({ key: linkPathSelectionKey, index: (activeLinkPathIndex + 1) % availableLinkPaths.length })}><ChevronRight size={14} /></button>
+          </div>}
+          <ol ref={navigationTraceListRef} className="navigation-trace-list" aria-label="Complete link path">
+            {navigationTraceSteps.map((step) => <li className={`${step.current ? "current" : ""} ${step.current ? "" : "link-path-step"} ${step.repeated ? "cycle-revisit" : ""}`} key={`${step.noteId}-${step.pageId}-${step.index}-${step.occurrence}`}>
               <span className="trace-node" aria-hidden="true" />
-              {step.current ? <span className="trace-current" aria-current="location"><strong>{activeNote.title}</strong><small>{getFolderName(workspace, activeNote.folderId)} · {activePage.title}</small></span> : step.note ? <button onClick={() => navigateTo(step.noteId, step.pageId, undefined, { linkTrace: linkTrace.slice(0, step.index) })}><strong>{step.note.title}</strong><small>{getFolderName(workspace, step.note.folderId)} · {step.page?.title ?? "Page unavailable"}</small></button> : <span className="trace-unavailable" aria-disabled="true"><strong>Unavailable note</strong><small>This earlier destination no longer exists</small></span>}
+              {step.current ? <span className="trace-current" aria-current="location"><strong>{activeNote.title}</strong><small>{getFolderName(workspace, activeNote.folderId)} · {activePage.title}{step.repeated ? " · Cycle revisit" : ""}{(step.viaLinkIds?.length ?? 0) > 1 ? ` · ${step.viaLinkIds!.length} parallel links` : ""}</small></span> : step.note ? <button onClick={() => navigateTo(step.noteId, step.pageId)}><strong>{step.note.title}{step.repeated ? " · Cycle revisit" : ""}</strong><small>{getFolderName(workspace, step.note.folderId)} · {step.page?.title ?? "Page unavailable"}{(step.viaLinkIds?.length ?? 0) > 1 ? ` · ${step.viaLinkIds!.length} parallel links` : ""}</small></button> : null}
             </li>)}
           </ol>
           <section className="navigation-trace-filesystem" aria-label="Filesystem path"><span>Filesystem path</span><div><button onClick={() => openFileSystem(null, null)}>{workspace.title}</button>{path.map((folder) => <span key={folder.id}><ChevronRight size={11} /><button onClick={() => openFileSystem(folder.id)}>{folder.name}</button></span>)}</div></section>
-          <footer><span>{navigationTraceSteps.length} link-path steps</span><span>Blue markers · newest shown</span></footer>
+          <footer><span>{navigationTraceSteps.length} saved-link steps{activeLinkPath.cycleCut ? " · cycle-safe" : ""}</span><span>{linkedNotePaths.alternativesTruncated ? "More routes omitted at safety limit" : activeLinkPath.repeatedNoteIds.length ? "Repeated notes are explicitly marked" : "Derived from connections"}</span></footer>
         </div>}
         </div>
       </footer>}

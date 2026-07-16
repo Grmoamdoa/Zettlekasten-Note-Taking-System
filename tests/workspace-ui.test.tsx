@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Workspace, workspaceStorage } from "../app/workspace";
+import { starterWorkspace } from "../app/starter-workspace";
 
 const openSidebar = async (user: ReturnType<typeof userEvent.setup>) => {
   if (!screen.queryByRole("complementary", { name: "Workspace" })) {
@@ -67,6 +68,20 @@ describe("workspace interactions", () => {
     await user.click(screen.getByRole("button", { name: "Add page" }));
     await waitFor(() => expect(screen.getAllByTestId(/^page-/)).toHaveLength(before + 1));
     expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
+  });
+
+  it("keeps the workspace file tree without redundant surface and shortcut controls", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await openSidebar(user);
+    const sidebar = screen.getByRole("complementary", { name: "Workspace" });
+
+    expect(within(sidebar).getByRole("tree", { name: "Files and folders" })).toBeInTheDocument();
+    expect(within(sidebar).queryByRole("region", { name: "Note surfaces" })).not.toBeInTheDocument();
+    expect(within(sidebar).queryByLabelText("File shortcuts")).not.toBeInTheDocument();
+    expect(within(sidebar).queryByText("Notebooks")).not.toBeInTheDocument();
+    expect(within(sidebar).queryByText("Canvases")).not.toBeInTheDocument();
+    expect(within(sidebar).queryByText("Folders")).not.toBeInTheDocument();
   });
 
   it("applies a saved layout safely to current, selected, and all matching pages without duplicating or replacing authored fields", async () => {
@@ -191,8 +206,8 @@ describe("workspace interactions", () => {
     const user = userEvent.setup();
     render(<Workspace />);
     await screen.findByRole("navigation", { name: "Current location" });
-    await openSidebar(user);
-    await user.click(screen.getByTestId("new-note-button"));
+    await user.click(screen.getByRole("button", { name: "Workspace menu" }));
+    await user.click(screen.getByRole("menuitem", { name: "New note" }));
     const dialog = await screen.findByRole("dialog", { name: "Create a note" });
     await user.type(screen.getByPlaceholderText("Untitled note"), "Spatial ideas");
     await user.click(screen.getByRole("button", { name: /CanvasOpen spatial workspace/ }));
@@ -638,12 +653,14 @@ describe("workspace interactions", () => {
     await user.click(link);
     const location = screen.getByRole("navigation", { name: "Current location" });
     await waitFor(() => expect(location).toHaveTextContent("Source material & excerpts"));
-    expect(screen.getByTestId("link-origin-crumb")).toHaveTextContent("A system for connected thought");
+    expect(screen.getByTestId("linked-path-crumb-capture-note")).toHaveTextContent("Quick capture");
+    expect(screen.getByTestId("linked-path-crumb-systems-note")).toHaveTextContent("A system for connected thought");
     await user.click(screen.getByRole("button", { name: "Back" }));
     await waitFor(() => expect(location).toHaveTextContent("A system for connected thought"));
-    expect(screen.queryByTestId("link-origin-crumb")).not.toBeInTheDocument();
+    expect(screen.getByTestId("linked-path-crumb-capture-note")).toHaveTextContent("Quick capture");
+    expect(screen.queryByTestId("linked-path-crumb-source-note")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Forward" }));
-    await waitFor(() => expect(screen.getByTestId("link-origin-crumb")).toHaveTextContent("A system for connected thought"));
+    await waitFor(() => expect(screen.getByTestId("linked-path-crumb-systems-note")).toHaveTextContent("A system for connected thought"));
     expect(location).toHaveTextContent("Source material & excerpts");
   });
 
@@ -668,7 +685,7 @@ describe("workspace interactions", () => {
     expect(await screen.findByRole("link", { name: "References preserve the surrounding network." })).toBeInTheDocument();
   });
 
-  it("opens a long linked journey at the newest step and scrolls upward through the complete trace", async () => {
+  it("shows the complete saved link chain without repeating the click journey", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
     await screen.findByRole("heading", { name: "Welcome back.", level: 1 });
@@ -690,14 +707,14 @@ describe("workspace interactions", () => {
       await followSystemLink();
     }
 
-    const trigger = screen.getByRole("button", { name: "Open navigation trace, 9 steps" });
+    const trigger = screen.getByRole("button", { name: "Open link path, 3 steps" });
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     const scrollHeight = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
     await user.click(trigger);
-    const trace = screen.getByRole("dialog", { name: "Navigation trace" });
-    const list = within(trace).getByRole("list", { name: "Complete navigation trace" });
+    const trace = screen.getByRole("dialog", { name: "Full link path" });
+    const list = within(trace).getByRole("list", { name: "Complete link path" });
     expect(trigger).toHaveAttribute("aria-expanded", "true");
-    expect(within(list).getAllByRole("listitem")).toHaveLength(9);
+    expect(within(list).getAllByRole("listitem")).toHaveLength(3);
     expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent("Quick capture");
     expect(within(list).getAllByRole("listitem").at(-1)).toHaveTextContent("Source material & excerpts");
     expect(within(list).getAllByRole("listitem").at(-1)?.querySelector("[aria-current=location]")).not.toBeNull();
@@ -706,9 +723,82 @@ describe("workspace interactions", () => {
     await waitFor(() => expect(list.scrollTop).toBe(900));
     expect(list).toHaveClass("navigation-trace-list");
     await user.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog", { name: "Navigation trace" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Full link path" })).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
     scrollHeight.mockRestore();
+  });
+
+  it("exposes alternate saved paths and grouped parallel links without changing the primary breadcrumb", async () => {
+    const workspace = structuredClone(starterWorkspace);
+    workspace.links.push(
+      {
+        id: "capture-to-source-direct-a",
+        source: { kind: "page", id: "capture-1", noteId: "capture-note", pageId: "capture-1" },
+        target: { kind: "page", id: "source-1", noteId: "source-note", pageId: "source-1" },
+        label: "Source",
+        context: "Direct route A",
+        createdAt: "2026-07-11T00:00:00.000Z",
+      },
+      {
+        id: "capture-to-source-direct-b",
+        source: { kind: "page", id: "capture-1", noteId: "capture-note", pageId: "capture-1" },
+        target: { kind: "page", id: "source-1", noteId: "source-note", pageId: "source-1" },
+        label: "Source again",
+        context: "Direct route B",
+        createdAt: "2026-07-12T00:00:00.000Z",
+      },
+    );
+    await workspaceStorage.saveWorkspace(workspace);
+
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await openSidebar(user);
+    await user.dblClick(await screen.findByTestId("note-source-note"));
+    const location = await screen.findByRole("navigation", { name: "Current location" });
+    await waitFor(() => expect(location).toHaveTextContent("Source material & excerpts"));
+    expect(location).toHaveTextContent("A system for connected thought");
+
+    const trigger = await screen.findByRole("button", { name: "Open link paths, 2 routes, 3 steps in the primary path" });
+    await user.click(trigger);
+    const dialog = screen.getByRole("dialog", { name: "Full link path" });
+    const routePicker = within(dialog).getByRole("group", { name: "Available link paths" });
+    expect(routePicker).toHaveTextContent("Path 1 of 2");
+    expect(within(dialog).getByRole("list", { name: "Complete link path" })).toHaveTextContent("A system for connected thought");
+
+    await user.click(within(routePicker).getByRole("button", { name: "Next link path" }));
+    expect(routePicker).toHaveTextContent("Path 2 of 2");
+    const alternate = within(dialog).getByRole("list", { name: "Complete link path" });
+    expect(within(alternate).getAllByRole("listitem")).toHaveLength(2);
+    expect(alternate).not.toHaveTextContent("A system for connected thought");
+    expect(alternate).toHaveTextContent("2 parallel links");
+    expect(location).toHaveTextContent("A system for connected thought");
+  });
+
+  it("marks a bounded cycle revisit instead of presenting it as ordinary ancestry", async () => {
+    const workspace = structuredClone(starterWorkspace);
+    workspace.links.push({
+      id: "source-back-to-capture",
+      source: { kind: "page", id: "source-1", noteId: "source-note", pageId: "source-1" },
+      target: { kind: "page", id: "capture-1", noteId: "capture-note", pageId: "capture-1" },
+      label: "Quick capture",
+      context: "Cycle route",
+      createdAt: "2026-07-12T00:00:00.000Z",
+    });
+    await workspaceStorage.saveWorkspace(workspace);
+
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await openSidebar(user);
+    await user.dblClick(await screen.findByTestId("note-capture-note"));
+    const trigger = await screen.findByRole("button", { name: /Open link paths, \d+ routes, \d+ steps in the primary path/ });
+    await user.click(trigger);
+    const dialog = screen.getByRole("dialog", { name: "Full link path" });
+    const routePicker = within(dialog).getByRole("group", { name: "Available link paths" });
+
+    await user.click(within(routePicker).getByRole("button", { name: "Next link path" }));
+    expect(routePicker).toHaveTextContent("includes cycle revisit");
+    expect(within(dialog).getByRole("list", { name: "Complete link path" })).toHaveTextContent("Cycle revisit");
+    expect(within(dialog).getAllByText("Quick capture").length).toBeLessThanOrEqual(2);
   });
 
   it("previews a held inline link without navigating and supports a pinned keyboard peek", async () => {

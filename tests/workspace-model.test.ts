@@ -3,7 +3,7 @@ import { starterWorkspace } from "../app/starter-workspace";
 import {
   addNotebookTemplate, applyNotebookTemplate, expandNotebookTemplatePages, backlinksFor, commitHistory, createEmptyNote, createFolder,
   createHistory, createNoteInWorkspace, deriveLinkedNoteTitle, directOutgoingFor, duplicatePage, ensureWorkspaceDefaults, getDefaultFolderId,
-  getFolderName, isWorkspaceDocument, linkedNotesAwaitingContent, migrateLegacyWorkspace, moveFile, moveFolder, moveNote, moveWorkspaceItems, newestNotebookTemplates, normalizeNoteTitle, normalizeWebLink, redoHistory, renameFile,
+  getFolderName, isWorkspaceDocument, linkedNotePathFor, linkedNotePathsFor, linkedNotesAwaitingContent, migrateLegacyWorkspace, moveFile, moveFolder, moveNote, moveWorkspaceItems, newestNotebookTemplates, normalizeNoteTitle, normalizeWebLink, redoHistory, renameFile,
   reorderPage, restoreTrashItem, trashFile, trashFolder, trashPage, undoHistory,
   unlinkWorkspaceLink, unwrapInlineLink, outgoingFor, validateWorkspaceMove, webLinkLabel, WORKSPACE_SCHEMA_VERSION,
 } from "../app/workspace-model";
@@ -144,6 +144,136 @@ describe("workspace model", () => {
   it("derives exact backlinks from the authoritative link table", () => {
     const links = backlinksFor(starterWorkspace, { kind: "page", id: "source-1", noteId: "source-note", pageId: "source-1" });
     expect(links.map((link) => link.id)).toContain("link-1");
+  });
+
+  it("derives a complete link path independently of visit history", () => {
+    const workspace = structuredClone(starterWorkspace);
+    workspace.links.push({
+      id: "source-to-leaf",
+      source: { kind: "page", id: "source-1", noteId: "source-note", pageId: "source-1" },
+      target: { kind: "page", id: "capture-1", noteId: "capture-note", pageId: "capture-1" },
+      label: "Quick capture",
+      context: "Path test",
+      createdAt: "2026-07-11T00:00:00.000Z",
+    });
+
+    expect(linkedNotePathFor(workspace, "capture-note", "capture-1").map(({ noteId, pageId, viaLinkId }) => ({ noteId, pageId, viaLinkId }))).toEqual([
+      { noteId: "systems-note", pageId: "systems-1", viaLinkId: undefined },
+      { noteId: "source-note", pageId: "source-1", viaLinkId: "link-1" },
+      { noteId: "capture-note", pageId: "capture-1", viaLinkId: "source-to-leaf" },
+    ]);
+  });
+
+  it("chooses a stable context-rich route and cuts broken links and cycles", () => {
+    const workspace = structuredClone(starterWorkspace);
+    workspace.links.push(
+      {
+        id: "source-to-capture",
+        source: { kind: "page", id: "source-1", noteId: "source-note", pageId: "source-1" },
+        target: { kind: "page", id: "capture-1", noteId: "capture-note", pageId: "capture-1" },
+        label: "Quick capture",
+        context: "Long route",
+        createdAt: "2026-07-11T00:00:00.000Z",
+      },
+      {
+        id: "cycle-back",
+        source: { kind: "page", id: "capture-1", noteId: "capture-note", pageId: "capture-1" },
+        target: { kind: "page", id: "systems-1", noteId: "systems-note", pageId: "systems-1" },
+        label: "System",
+        context: "Cycle",
+        createdAt: "2026-07-12T00:00:00.000Z",
+      },
+      {
+        id: "broken-shortcut",
+        source: { kind: "page", id: "systems-1", noteId: "systems-note", pageId: "systems-1" },
+        target: { kind: "page", id: "capture-1", noteId: "capture-note", pageId: "capture-1" },
+        label: "Broken shortcut",
+        context: "Ignored",
+        createdAt: "2026-07-08T00:00:00.000Z",
+        broken: true,
+      },
+    );
+
+    const path = linkedNotePathFor(workspace, "capture-note", "capture-1");
+    expect(path.map((step) => step.noteId)).toEqual(["systems-note", "source-note", "capture-note"]);
+    expect(new Set(path.map((step) => step.noteId)).size).toBe(path.length);
+    expect(path.map((step) => step.viaLinkId)).not.toContain("broken-shortcut");
+    const paths = linkedNotePathsFor(workspace, "capture-note", "capture-1");
+    expect(paths.primary.cycleCut).toBe(true);
+    expect(paths.alternatives.some((candidate) => candidate.repeatedNoteIds.length > 0 && candidate.steps.some((step) => step.repeated))).toBe(true);
+  });
+
+  it("returns alternate routes and groups parallel links without inventing ancestry", () => {
+    const workspace = structuredClone(starterWorkspace);
+    workspace.links.push(
+      {
+        id: "capture-to-source-direct-a",
+        source: { kind: "page", id: "capture-1", noteId: "capture-note", pageId: "capture-1" },
+        target: { kind: "page", id: "source-1", noteId: "source-note", pageId: "source-1" },
+        label: "Source",
+        context: "Direct route A",
+        createdAt: "2026-07-11T00:00:00.000Z",
+      },
+      {
+        id: "capture-to-source-direct-b",
+        source: { kind: "page", id: "capture-1", noteId: "capture-note", pageId: "capture-1" },
+        target: { kind: "page", id: "source-1", noteId: "source-note", pageId: "source-1" },
+        label: "Source again",
+        context: "Direct route B",
+        createdAt: "2026-07-12T00:00:00.000Z",
+      },
+    );
+
+    const result = linkedNotePathsFor(workspace, "source-note", "source-1");
+    expect(result.candidateCount).toBe(2);
+    expect(result.primary.steps.map((step) => step.noteId)).toEqual(["capture-note", "systems-note", "source-note"]);
+    expect(result.alternatives[0].steps.map((step) => step.noteId)).toEqual(["capture-note", "source-note"]);
+    expect(result.alternatives[0].steps.at(-1)?.viaLinkIds).toEqual(["capture-to-source-direct-a", "capture-to-source-direct-b"]);
+    expect(result.alternatives[0].steps).not.toContainEqual(expect.objectContaining({ noteId: "systems-note" }));
+  });
+
+  it("resolves an owned file endpoint into its notebook path and ignores standalone files", () => {
+    const workspace = structuredClone(starterWorkspace);
+    workspace.files = [
+      { id: "owned-file", folderId: "folder-sources", assetId: "asset-owned", name: "owned.png", mime: "image/png", size: 42, updatedAt: "2026-07-10T00:00:00.000Z", noteId: "source-note", pageId: "source-1" },
+      { id: "standalone-file", folderId: "folder-sources", assetId: "asset-alone", name: "alone.png", mime: "image/png", size: 42, updatedAt: "2026-07-10T00:00:00.000Z" },
+    ];
+    workspace.links = [
+      { id: "to-owned-file", source: { kind: "page", id: "capture-1", noteId: "capture-note", pageId: "capture-1" }, target: { kind: "file", id: "owned-file" }, label: "Owned", context: "Owned file route", createdAt: "2026-07-10T00:00:00.000Z" },
+      { id: "to-standalone-file", source: { kind: "page", id: "systems-1", noteId: "systems-note", pageId: "systems-1" }, target: { kind: "file", id: "standalone-file" }, label: "Standalone", context: "No note owner", createdAt: "2026-07-10T00:00:00.000Z" },
+    ];
+
+    const result = linkedNotePathsFor(workspace, "source-note", "source-1");
+    expect(result.primary.steps.map((step) => step.noteId)).toEqual(["capture-note", "source-note"]);
+    expect(result.primary.targetMatch).toBe("exact-page");
+    expect(result.primary.steps.at(-1)).toMatchObject({ viaLinkId: "to-owned-file", viaTargetKind: "file" });
+    expect(result.primary.steps.map((step) => step.viaLinkId)).not.toContain("to-standalone-file");
+  });
+
+  it("prefers a connection to the active page over a longer chain to another page", () => {
+    const workspace = structuredClone(starterWorkspace);
+    workspace.links.push({
+      id: "capture-to-source-page-two",
+      source: { kind: "page", id: "capture-1", noteId: "capture-note", pageId: "capture-1" },
+      target: { kind: "page", id: "source-2", noteId: "source-note", pageId: "source-2" },
+      label: "PDF excerpts",
+      context: "Exact page route",
+      createdAt: "2026-07-14T00:00:00.000Z",
+    });
+    workspace.links.push({
+      id: "generic-source-note-route",
+      source: { kind: "page", id: "systems-1", noteId: "systems-note", pageId: "systems-1" },
+      target: { kind: "note", id: "source-note", noteId: "source-note" },
+      label: "Source note",
+      context: "Generic note route",
+      createdAt: "2026-07-15T00:00:00.000Z",
+    });
+
+    expect(linkedNotePathFor(workspace, "source-note", "source-2").map((step) => step.noteId)).toEqual(["capture-note", "source-note"]);
+    expect(linkedNotePathFor(workspace, "source-note", "source-2").at(-1)).toMatchObject({ pageId: "source-2", viaLinkId: "capture-to-source-page-two" });
+    const result = linkedNotePathsFor(workspace, "source-note", "source-2");
+    expect(result.primary.targetMatch).toBe("exact-page");
+    expect(result.alternatives.some((path) => path.targetMatch === "note-generic")).toBe(true);
   });
 
   it("keeps page connections complete across descendant sources and broken targets", () => {

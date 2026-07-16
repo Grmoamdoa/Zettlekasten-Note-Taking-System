@@ -8,6 +8,8 @@
  */
 
 export const LATTICE_PORTABLE_FORMAT = "lattice-workspace" as const;
+export const LATTICE_JSON_MIME = "application/x-lattice+json";
+export const LATTICE_GZIP_MIME = "application/x-lattice+gzip";
 export const DEFAULT_DATABASE_NAME = "lattice-workspace";
 export const DEFAULT_WORKSPACE_KEY = "active";
 export const LEGACY_WORKSPACE_KEY = "lattice-v1-workspace";
@@ -15,6 +17,7 @@ export const LEGACY_WORKSPACE_KEY = "lattice-v1-workspace";
 const DATABASE_VERSION = 1;
 const WORKSPACES_STORE = "workspaces";
 const ATTACHMENTS_STORE = "attachments";
+const GZIP_MAGIC = [0x1f, 0x8b] as const;
 
 export type WorkspaceMigration<TWorkspace> = {
   from: number;
@@ -241,6 +244,35 @@ export function isPortableWorkspace(value: unknown): value is PortableWorkspace<
     )
   );
 }
+
+const isGzip = (bytes: Uint8Array): boolean =>
+  bytes.length >= GZIP_MAGIC.length && GZIP_MAGIC.every((byte, index) => bytes[index] === byte);
+
+const gzipText = async (text: string): Promise<Blob> => {
+  if (typeof CompressionStream === "undefined") {
+    return new Blob([text], { type: LATTICE_JSON_MIME });
+  }
+  const compressed = new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"));
+  return new Blob([await new Response(compressed).arrayBuffer()], { type: LATTICE_GZIP_MIME });
+};
+
+const decodePortableBytes = async (bytes: Uint8Array): Promise<string> => {
+  if (!isGzip(bytes)) return new TextDecoder().decode(bytes);
+  if (typeof DecompressionStream === "undefined") {
+    throw new WorkspaceStorageError(
+      "This browser cannot open compressed Lattice workspaces",
+      "invalid-portable-file",
+    );
+  }
+  try {
+    const decompressed = new Blob([new Uint8Array(bytes).buffer]).stream().pipeThrough(new DecompressionStream("gzip"));
+    return await new Response(decompressed).text();
+  } catch (error) {
+    throw new WorkspaceStorageError("The compressed workspace could not be opened", "invalid-portable-file", {
+      cause: error,
+    });
+  }
+};
 
 export function createWorkspaceStorage<TWorkspace>(options: WorkspaceStorageOptions<TWorkspace>) {
   if (!Number.isInteger(options.schemaVersion) || options.schemaVersion < 1) {
@@ -504,13 +536,15 @@ export function createWorkspaceStorage<TWorkspace>(options: WorkspaceStorageOpti
   };
 
   const exportPortable = async (exportOptions: ExportPortableOptions<TWorkspace> = {}): Promise<Blob> =>
-    new Blob([await serializePortable(exportOptions)], { type: "application/x-lattice+json" });
+    gzipText(await serializePortable({ ...exportOptions, pretty: exportOptions.pretty ?? false }));
 
   const parsePortableSource = async (source: string | Blob | ArrayBuffer): Promise<unknown> => {
     let text: string;
     if (typeof source === "string") text = source;
-    else if (source instanceof Blob) text = await source.text();
-    else text = new TextDecoder().decode(source);
+    else {
+      const bytes = new Uint8Array(source instanceof Blob ? await source.arrayBuffer() : source);
+      text = await decodePortableBytes(bytes);
+    }
     try {
       return JSON.parse(text);
     } catch (error) {

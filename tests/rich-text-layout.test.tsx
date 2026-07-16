@@ -226,7 +226,7 @@ describe("rich text layout", () => {
     expect(editor.scrollLeft).toBe(0);
   });
 
-  it("keeps clip fields fixed and computes a deterministic minimum-size shrink scale", () => {
+  it("keeps clip fields fixed and computes a deterministic shrink scale", () => {
     const request = vi.fn();
     const { rerender } = render(<RichTextBlock id="overflow" html="<div>Long text</div>" label="Overflow field" className="rich-editor" onChange={() => undefined} availableHeight={40} overflow="clip" onHeightRequest={request} />);
     const editor = screen.getByRole("textbox", { name: "Overflow field" });
@@ -239,6 +239,17 @@ describe("rich text layout", () => {
     expect(request).not.toHaveBeenCalled();
     expect(Number(editor.style.getPropertyValue("--field-fit-scale"))).toBeGreaterThanOrEqual(.5);
     expect(Number(editor.style.getPropertyValue("--field-fit-scale"))).toBeLessThan(1);
+  });
+
+  it("remeasures repeated shrink passes from the unscaled authored layout", () => {
+    const { rerender } = render(<RichTextBlock id="repeat-shrink" html="<div>Before</div>" label="Repeated shrink" className="rich-editor" onChange={() => undefined} availableHeight={100} overflow="shrink" />);
+    const editor = screen.getByRole("textbox", { name: "Repeated shrink" });
+    Object.defineProperty(editor, "clientHeight", { configurable: true, value: 100 });
+    Object.defineProperty(editor, "scrollHeight", { configurable: true, get: () => editor.style.getPropertyValue("--field-fit-scale") ? 100 : 200 });
+    rerender(<RichTextBlock id="repeat-shrink" html="<div>First pass</div>" label="Repeated shrink" className="rich-editor" onChange={() => undefined} availableHeight={100} overflow="shrink" />);
+    expect(editor.style.getPropertyValue("--field-fit-scale")).toBe("0.5");
+    rerender(<RichTextBlock id="repeat-shrink" html="<div>Second pass</div>" label="Repeated shrink" className="rich-editor" onChange={() => undefined} availableHeight={100} overflow="shrink" />);
+    expect(editor.style.getPropertyValue("--field-fit-scale")).toBe("0.5");
   });
 
   it("allows unbroken URLs and long tokens to wrap inside their text box", () => {

@@ -96,5 +96,7 @@ test("keeps the complete local-first V1 capabilities wired", async () => {
   assert.match(styles, /\.tool-delete \.drawing-layer \{[^}]*pointer-events:\s*none;/s);
   assert.match(styles, /\.drawing-layer \.delete-stroke-target \{[^}]*pointer-events:\s*stroke;/s);
   assert.match(styles, /\.filmstrip-pages \{[^}]*overflow-x:\s*auto;/s);
+  assert.match(styles, /\.mode-notebook \.page-filmstrip\.is-proximity-visible, \.mode-notebook \.page-filmstrip:focus-within \{[^}]*pointer-events:\s*none;/s);
+  assert.match(styles, /\.page-filmstrip \.filmstrip-page, \.page-filmstrip \.filmstrip-navigation button \{[^}]*pointer-events:\s*auto;/s);
   assert.match(styles, /\.page-stage\.has-bitmap-template \{[^}]*background-size:\s*100% 100%;[^}]*background-position:\s*left top;[^}]*background-repeat:\s*no-repeat;/s);
 });

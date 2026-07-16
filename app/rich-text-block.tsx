@@ -266,19 +266,20 @@ export function RichTextBlock({ id, html, label, className, onChange, onFocus, o
 
   const measureOverflow = (editor: HTMLDivElement) => {
     if (!availableHeight || editor.clientHeight <= 0) return;
-    const measuredBottom = authoredRenderedBottom(editor);
+    if (overflow !== "grow") clearScheduledHeightRequest();
     if (overflow === "shrink") {
       // Measure at the authored size, then scale only as far as the fixed field
-      // needs, never below 8px. This is deterministic and leaves the block's
-      // geometry untouched.
+      // needs, never below 8px. Removing any previous scale first makes repeated
+      // observer passes deterministic.
       editor.style.removeProperty("--field-fit-scale");
       const baseSize = Number.parseFloat(window.getComputedStyle(editor).fontSize) || 16;
-      const required = Math.max(1, measuredBottom);
+      const required = Math.max(1, authoredRenderedBottom(editor));
       const scale = Math.max(8 / baseSize, Math.min(1, availableHeight / required));
       editor.style.setProperty("--field-fit-scale", String(Math.round(scale * 1000) / 1000));
       editor.scrollTop = 0;
       return;
     }
+    const measuredBottom = authoredRenderedBottom(editor);
     editor.style.removeProperty("--field-fit-scale");
     if (measuredBottom <= editor.clientHeight + 1) {
       clearScheduledHeightRequest();

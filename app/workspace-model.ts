@@ -190,6 +190,35 @@ export type LinkRecord = {
     | { kind: "text-range"; blockId: string; start: number; end: number };
 };
 
+export type LinkedNotePathStep = {
+  noteId: string;
+  pageId: string;
+  /** The saved connection from the preceding step to this one. */
+  viaLinkId?: string;
+  /** Equivalent saved connections between the same owned pages. */
+  viaLinkIds?: string[];
+  occurrence: number;
+  repeated: boolean;
+  viaSourceKind?: ObjectKind;
+  viaTargetKind?: ObjectKind;
+};
+
+export type LinkedNotePath = {
+  id: string;
+  steps: LinkedNotePathStep[];
+  targetMatch: "exact-page" | "note-generic" | "none";
+  repeatedNoteIds: string[];
+  cycleCut: boolean;
+  rootNoteId: string;
+};
+
+export type LinkedNotePathsResult = {
+  primary: LinkedNotePath;
+  alternatives: LinkedNotePath[];
+  candidateCount: number;
+  alternativesTruncated: boolean;
+};
+
 export type TrashItem = {
   id: string;
   kind: "folder" | "file" | "note" | "page" | "object";
@@ -970,6 +999,174 @@ export const removeTrashItem = (workspace: WorkspaceDocument, trashId: string): 
 export const backlinksFor = (workspace: WorkspaceDocument, target: ObjectRef) => workspace.links.filter((link) => !link.broken && (
   link.target.id === target.id || (target.kind === "note" && link.target.noteId === target.id) || (target.kind === "page" && link.target.pageId === target.id)
 ));
+
+type ResolvedLinkEndpoint = { noteId: string; pageId?: string };
+type ResolvedLinkEdge = {
+  link: LinkRecord;
+  source: ResolvedLinkEndpoint;
+  target: ResolvedLinkEndpoint;
+  parallelLinks: LinkRecord[];
+};
+type LinkedPathCandidate = { noteIds: string[]; edges: ResolvedLinkEdge[]; targetSpecificity: number; cycleCut: boolean };
+
+const MAX_LINK_PATHS = 8;
+const MAX_LINK_PATH_STEPS = 64;
+const MAX_LINK_PATH_EXPANSIONS = 2048;
+
+const endpointOwnershipIndex = (workspace: WorkspaceDocument) => {
+  const owners = new Map<string, ResolvedLinkEndpoint>();
+  const notesById = new Map(workspace.notes.map((note) => [note.id, note]));
+  const register = (kind: ObjectKind, id: string, noteId: string, pageId?: string) => owners.set(`${kind}:${id}`, { noteId, pageId });
+  workspace.notes.forEach((note) => {
+    register("note", note.id, note.id, note.pages[0]?.id);
+    note.pages.forEach((page) => {
+      register("page", page.id, note.id, page.id);
+      page.blocks.forEach((block) => register(block.type, block.id, note.id, page.id));
+      page.strokes.forEach((stroke) => register("stroke", stroke.id, note.id, page.id));
+      page.regions.forEach((region) => register("region", region.id, note.id, page.id));
+      page.attachments.forEach((attachment) => register(attachment.mime === "application/pdf" ? "pdf" : "image", attachment.id, note.id, page.id));
+    });
+  });
+  workspace.files.forEach((file) => {
+    if (file.noteId && notesById.has(file.noteId)) register("file", file.id, file.noteId, file.pageId);
+  });
+  return { owners, notesById };
+};
+
+const resolveLinkEndpoint = (ref: ObjectRef, owners: Map<string, ResolvedLinkEndpoint>, notesById: Map<string, Note>): ResolvedLinkEndpoint | undefined => {
+  if (ref.noteId && notesById.has(ref.noteId)) {
+    const note = notesById.get(ref.noteId)!;
+    return { noteId: ref.noteId, pageId: note.pages.some((page) => page.id === ref.pageId) ? ref.pageId : undefined };
+  }
+  return owners.get(`${ref.kind}:${ref.id}`);
+};
+
+const targetMatchSpecificity = (edge: ResolvedLinkEdge | undefined, targetPageId?: string) => {
+  if (!edge || !targetPageId) return 0;
+  if (edge.target.pageId === targetPageId) return 2;
+  return edge.link.target.kind === "note" ? 1 : 0;
+};
+
+const candidateRank = (candidate: LinkedPathCandidate) => candidate.edges.map((edge) => `${edge.link.createdAt}\u0000${edge.link.id}`).join("\u0001");
+
+const compareLinkedPathCandidates = (left: LinkedPathCandidate, right: LinkedPathCandidate) => {
+  if (left.targetSpecificity !== right.targetSpecificity) return right.targetSpecificity - left.targetSpecificity;
+  const leftRepeats = left.noteIds.length - new Set(left.noteIds).size;
+  const rightRepeats = right.noteIds.length - new Set(right.noteIds).size;
+  if (leftRepeats !== rightRepeats) return leftRepeats - rightRepeats;
+  if (left.noteIds.length !== right.noteIds.length) return right.noteIds.length - left.noteIds.length;
+  const noteRank = left.noteIds.join("\u0000").localeCompare(right.noteIds.join("\u0000"));
+  return noteRank || candidateRank(left).localeCompare(candidateRank(right));
+};
+
+/**
+ * Derive bounded, ranked directed note chains that lead to a destination.
+ *
+ * The saved link table is authoritative; visit history is deliberately ignored.
+ * The primary path is exact-page-aware, context-rich, deterministic, and never
+ * repeats a note. Alternate paths expose real branches, grouped parallel links,
+ * and at most one explicitly marked cycle revisit per note. Hard path, step,
+ * and expansion limits keep dense or cyclic workspaces responsive.
+ */
+export function linkedNotePathsFor(workspace: WorkspaceDocument, targetNoteId: string, targetPageId?: string): LinkedNotePathsResult {
+  const { owners, notesById } = endpointOwnershipIndex(workspace);
+  const target = notesById.get(targetNoteId);
+  const emptyPath: LinkedNotePath = { id: targetNoteId, steps: [], targetMatch: "none", repeatedNoteIds: [], cycleCut: false, rootNoteId: targetNoteId };
+  if (!target) return { primary: emptyPath, alternatives: [], candidateCount: 0, alternativesTruncated: false };
+
+  const parallelGroups = new Map<string, ResolvedLinkEdge[]>();
+  workspace.links.forEach((link) => {
+    if (link.broken) return;
+    const source = resolveLinkEndpoint(link.source, owners, notesById);
+    const destination = resolveLinkEndpoint(link.target, owners, notesById);
+    if (!source || !destination || source.noteId === destination.noteId) return;
+    const targetKey = link.target.kind === "note" && !link.target.pageId ? "note" : destination.pageId ?? "page-unknown";
+    const groupKey = `${source.noteId}:${source.pageId ?? "note"}->${destination.noteId}:${targetKey}`;
+    parallelGroups.set(groupKey, [...(parallelGroups.get(groupKey) ?? []), { link, source, target: destination, parallelLinks: [link] }]);
+  });
+  const incoming = new Map<string, ResolvedLinkEdge[]>();
+  parallelGroups.forEach((group) => {
+    const sorted = [...group].sort((left, right) => {
+      const specificity = targetMatchSpecificity(right, targetPageId) - targetMatchSpecificity(left, targetPageId);
+      return specificity || left.link.createdAt.localeCompare(right.link.createdAt) || left.link.id.localeCompare(right.link.id);
+    });
+    const representative = { ...sorted[0], parallelLinks: sorted.map((edge) => edge.link) };
+    incoming.set(representative.target.noteId, [...(incoming.get(representative.target.noteId) ?? []), representative]);
+  });
+  incoming.forEach((edges) => edges.sort((left, right) => left.source.noteId.localeCompare(right.source.noteId) || left.link.createdAt.localeCompare(right.link.createdAt) || left.link.id.localeCompare(right.link.id)));
+
+  const candidates: LinkedPathCandidate[] = [];
+  const candidateKeys = new Set<string>();
+  let expansions = 0;
+  let searchTruncated = false;
+  const record = (reverseEdges: ResolvedLinkEdge[], cycleCut: boolean) => {
+    const edges = [...reverseEdges].reverse();
+    const noteIds = edges.length ? [edges[0].source.noteId, ...edges.map((edge) => edge.target.noteId)] : [targetNoteId];
+    const key = `${noteIds.join(">")}::${edges.map((edge) => edge.link.id).join(">")}`;
+    if (candidateKeys.has(key)) return;
+    candidateKeys.add(key);
+    candidates.push({ noteIds, edges, targetSpecificity: targetMatchSpecificity(edges.at(-1), targetPageId), cycleCut });
+  };
+  const walk = (noteId: string, reverseEdges: ResolvedLinkEdge[], occurrences: Map<string, number>, cycleCut: boolean) => {
+    if (expansions >= MAX_LINK_PATH_EXPANSIONS || candidates.length >= MAX_LINK_PATHS * 8) { searchTruncated = true; return; }
+    expansions += 1;
+    const edges = incoming.get(noteId) ?? [];
+    const fresh = edges.filter((edge) => !occurrences.has(edge.source.noteId));
+    const revisits = edges.filter((edge) => occurrences.get(edge.source.noteId) === 1);
+    const blocked = edges.some((edge) => (occurrences.get(edge.source.noteId) ?? 0) >= 2);
+    if (!fresh.length || reverseEdges.length >= MAX_LINK_PATH_STEPS - 1) record(reverseEdges, cycleCut || revisits.length > 0 || blocked);
+    if (reverseEdges.length >= MAX_LINK_PATH_STEPS - 1) { searchTruncated = true; return; }
+    [...fresh, ...revisits].forEach((edge) => {
+      if (expansions >= MAX_LINK_PATH_EXPANSIONS || candidates.length >= MAX_LINK_PATHS * 8) { searchTruncated = true; return; }
+      const nextOccurrences = new Map(occurrences);
+      const prior = nextOccurrences.get(edge.source.noteId) ?? 0;
+      nextOccurrences.set(edge.source.noteId, prior + 1);
+      walk(edge.source.noteId, [...reverseEdges, edge], nextOccurrences, cycleCut || prior > 0);
+    });
+  };
+  walk(targetNoteId, [], new Map([[targetNoteId, 1]]), false);
+  if (!candidates.length) record([], false);
+  candidates.sort(compareLinkedPathCandidates);
+
+  const toPath = (candidate: LinkedPathCandidate): LinkedNotePath => {
+    const occurrenceCounts = new Map<string, number>();
+    const totalOccurrences = candidate.noteIds.reduce((counts, noteId) => counts.set(noteId, (counts.get(noteId) ?? 0) + 1), new Map<string, number>());
+    const repeatedNoteIds = [...totalOccurrences].filter(([, count]) => count > 1).map(([noteId]) => noteId);
+    const steps = candidate.noteIds.map((noteId, index): LinkedNotePathStep => {
+      const note = notesById.get(noteId)!;
+      const sourcePageId = candidate.edges[index]?.source.pageId;
+      const pageId = index === candidate.noteIds.length - 1
+        ? (note.pages.some((page) => page.id === targetPageId) ? targetPageId! : note.pages[0]?.id ?? "")
+        : (note.pages.some((page) => page.id === sourcePageId) ? sourcePageId! : note.pages[0]?.id ?? "");
+      const occurrence = (occurrenceCounts.get(noteId) ?? 0) + 1;
+      occurrenceCounts.set(noteId, occurrence);
+      const incomingEdge = index ? candidate.edges[index - 1] : undefined;
+      return {
+        noteId,
+        pageId,
+        viaLinkId: incomingEdge?.link.id,
+        viaLinkIds: incomingEdge?.parallelLinks.map((link) => link.id),
+        occurrence,
+        repeated: occurrence > 1,
+        viaSourceKind: incomingEdge?.link.source.kind,
+        viaTargetKind: incomingEdge?.link.target.kind,
+      };
+    });
+    const targetMatch = candidate.targetSpecificity === 2 ? "exact-page" : candidate.targetSpecificity === 1 ? "note-generic" : "none";
+    return { id: candidate.edges.map((edge) => edge.link.id).join(">") || targetNoteId, steps, targetMatch, repeatedNoteIds, cycleCut: candidate.cycleCut, rootNoteId: candidate.noteIds[0] };
+  };
+  const paths = candidates.slice(0, MAX_LINK_PATHS).map(toPath);
+  return {
+    primary: paths[0] ?? { ...emptyPath, steps: [{ noteId: targetNoteId, pageId: targetPageId ?? target.pages[0]?.id ?? "", occurrence: 1, repeated: false }] },
+    alternatives: paths.slice(1),
+    candidateCount: paths.length,
+    alternativesTruncated: searchTruncated || candidates.length > MAX_LINK_PATHS,
+  };
+}
+
+export function linkedNotePathFor(workspace: WorkspaceDocument, targetNoteId: string, targetPageId?: string): LinkedNotePathStep[] {
+  return linkedNotePathsFor(workspace, targetNoteId, targetPageId).primary.steps;
+}
 
 export const outgoingFor = (workspace: WorkspaceDocument, source: ObjectRef) => workspace.links.filter((link) => (
   link.source.id === source.id || (source.kind === "note" && link.source.noteId === source.id) || (source.kind === "page" && link.source.pageId === source.id)

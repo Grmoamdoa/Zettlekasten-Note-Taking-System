@@ -152,6 +152,12 @@ describe("canvas geometry recovery and reflow", () => {
     fireEvent.pointerMove(stage, { pointerId: 14, clientX: 804, clientY: 335 });
     fireEvent.lostPointerCapture(resize, { pointerId: 14 });
     expect(field).toHaveStyle({ width: "680px", height: "170px" });
+
+    fireEvent.pointerDown(resize, { pointerId: 15, clientX: 804, clientY: 335 });
+    fireEvent.pointerMove(stage, { pointerId: 15, clientX: 804, clientY: 295 });
+    fireEvent.pointerUp(resize, { pointerId: 15, clientX: 804, clientY: 295 });
+    await waitFor(() => expect(field).toHaveStyle({ width: "680px", height: "130px" }));
+    expect(field.style.getPropertyValue("--field-overflow")).toBe("clip");
   });
 
   it("clears selection, editor focus, and passive chrome when clicking notebook whitespace", async () => {
@@ -171,5 +177,35 @@ describe("canvas geometry recovery and reflow", () => {
     expect(field).not.toHaveClass("multi-selected");
     expect(field.querySelector(".text-block-frame")).toBeNull();
     expect(editor).not.toHaveFocus();
+  });
+
+  it("resizes again after clicking off and reselecting an existing text box", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    const stage = screen.getByTestId("note-stage");
+    vi.spyOn(stage, "getBoundingClientRect").mockReturnValue(stageRect);
+    const field = screen.getByTestId("object-block-2");
+    const editor = screen.getAllByRole("textbox", { name: "body text block" })[0];
+
+    fireEvent.focus(editor);
+    fireEvent.blur(editor, { relatedTarget: stage });
+    fireEvent.pointerDown(stage, { pointerId: 31, clientX: 20, clientY: 20 });
+    fireEvent.pointerUp(stage, { pointerId: 31, clientX: 20, clientY: 20 });
+    await waitFor(() => expect(field).toHaveAttribute("data-text-box-state", "passive"));
+
+    fireEvent.pointerDown(editor, { pointerId: 32, clientX: 300, clientY: 220 });
+    fireEvent.focus(editor);
+    const resize = field.querySelector<HTMLButtonElement>(".resize-handle")!;
+    const stopBeforeStage = (event: Event) => event.stopPropagation();
+    field.addEventListener("pointermove", stopBeforeStage);
+    fireEvent.pointerDown(resize, { pointerId: 33, clientX: 732, clientY: 315 });
+    fireEvent.pointerMove(resize, { pointerId: 33, clientX: 692, clientY: 275 });
+    fireEvent.pointerUp(resize, { pointerId: 33, clientX: 692, clientY: 275 });
+    field.removeEventListener("pointermove", stopBeforeStage);
+
+    await waitFor(() => expect(field).toHaveStyle({ width: "620px", height: "110px" }));
+    expect(field.style.getPropertyValue("--field-overflow")).toBe("clip");
   });
 });

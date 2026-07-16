@@ -1,9 +1,9 @@
 // @vitest-environment node
 import "fake-indexeddb/auto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { starterWorkspace } from "../app/starter-workspace";
 import { isWorkspaceDocument, migrateLegacyWorkspace, migrateWorkspaceV2, WORKSPACE_SCHEMA_VERSION } from "../app/workspace-model";
-import { createWorkspaceStorage } from "../app/workspace-storage";
+import { createWorkspaceStorage, LATTICE_GZIP_MIME } from "../app/workspace-storage";
 import { applyTemplateLayout, createTemplateField, saveTemplateLayout } from "../app/template-layout-model";
 
 const makeStorage = (name: string) => createWorkspaceStorage({
@@ -51,12 +51,80 @@ describe("workspace storage", () => {
     await source.saveWorkspace(workspace);
     await source.putAttachment({ id: "asset-roundtrip", blob: new Blob(["image"], { type: "image/png" }), name: "image.png" });
     const portable = await source.exportPortable({ workspace });
+    expect(portable.type).toBe(LATTICE_GZIP_MIME);
+    expect([...new Uint8Array(await portable.slice(0, 2).arrayBuffer())]).toEqual([0x1f, 0x8b]);
 
     const destination = makeStorage(`lattice-destination-${crypto.randomUUID()}`);
     const imported = await destination.importPortable(portable);
     expect(imported.workspace.notes[0].pages[0].blocks[0].id).toBe("block-1");
     expect(imported.workspace.links.find((link) => link.id === "portable-external-link")?.target.id).toBe("https://example.com/guide");
     expect(await (await destination.getAttachment("asset-roundtrip"))?.blob.text()).toBe("image");
+    source.close(); destination.close();
+  });
+
+  it("continues to import legacy uncompressed JSON workspaces", async () => {
+    const source = makeStorage(`lattice-json-source-${crypto.randomUUID()}`);
+    const portableJson = await source.serializePortable({ workspace: starterWorkspace, pretty: false });
+    const destination = makeStorage(`lattice-json-destination-${crypto.randomUUID()}`);
+
+    const imported = await destination.importPortable(new Blob([portableJson], { type: "application/x-lattice+json" }));
+
+    expect(imported.workspace.id).toBe(starterWorkspace.id);
+    expect(imported.attachmentCount).toBe(0);
+    source.close(); destination.close();
+  });
+
+  it("falls back to JSON export when compression is unavailable", async () => {
+    const source = makeStorage(`lattice-fallback-source-${crypto.randomUUID()}`);
+    vi.stubGlobal("CompressionStream", undefined);
+    try {
+      const portable = await source.exportPortable({ workspace: starterWorkspace });
+      expect(portable.type).toBe("application/x-lattice+json");
+      expect(await portable.text()).toContain('"format":"lattice-workspace"');
+      expect((await source.importPortable(portable, { persist: false })).workspace.id).toBe(starterWorkspace.id);
+    } finally {
+      vi.unstubAllGlobals();
+      source.close();
+    }
+  });
+
+  it("reports when a browser cannot decompress a gzip workspace", async () => {
+    const source = makeStorage(`lattice-decompression-source-${crypto.randomUUID()}`);
+    const portable = await source.exportPortable({ workspace: starterWorkspace });
+    vi.stubGlobal("DecompressionStream", undefined);
+    try {
+      await expect(source.importPortable(portable, { persist: false })).rejects.toThrow(
+        "cannot open compressed Lattice workspaces",
+      );
+    } finally {
+      vi.unstubAllGlobals();
+      source.close();
+    }
+  });
+
+  it("recovers base64 transfer overhead for binary-heavy exports", async () => {
+    const source = makeStorage(`lattice-size-source-${crypto.randomUUID()}`);
+    const bytes = new Uint8Array(128 * 1024);
+    let state = 0x12345678;
+    for (let index = 0; index < bytes.length; index += 1) {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      bytes[index] = state >>> 24;
+    }
+    await source.putAttachment({
+      id: "asset-binary-heavy",
+      blob: new Blob([bytes], { type: "application/octet-stream" }),
+      name: "binary.dat",
+    });
+
+    const uncompressed = await source.serializePortable({ workspace: starterWorkspace, pretty: false });
+    const compressed = await source.exportPortable({ workspace: starterWorkspace });
+
+    expect(compressed.size).toBeLessThan(new Blob([uncompressed]).size * 0.82);
+    const destination = makeStorage(`lattice-size-destination-${crypto.randomUUID()}`);
+    const imported = await destination.importPortable(compressed);
+    expect(imported.attachmentCount).toBe(1);
+    const restored = await destination.getAttachment("asset-binary-heavy");
+    expect(new Uint8Array(await restored!.blob.arrayBuffer())).toEqual(bytes);
     source.close(); destination.close();
   });
 
@@ -120,6 +188,9 @@ describe("workspace storage", () => {
     const store = makeStorage(`lattice-invalid-${crypto.randomUUID()}`);
     await store.saveWorkspace(starterWorkspace);
     await expect(store.importPortable(new Blob(["not-json"]))).rejects.toThrow();
+    await expect(store.importPortable(new Blob([new Uint8Array([0x1f, 0x8b, 0x00, 0x01])]))).rejects.toThrow(
+      "compressed workspace could not be opened",
+    );
     expect((await store.loadWorkspace(starterWorkspace)).workspace.id).toBe(starterWorkspace.id);
     store.close();
   });

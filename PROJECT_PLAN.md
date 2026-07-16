@@ -1,11 +1,55 @@
 # Lattice V1 project plan
 
+## Current work: graph-derived link paths and leaner workspace sheet
+
+- [x] Remove the redundant Notebooks, Canvases, Folders label, and file shortcut buttons from the workspace sheet
+- [x] Derive the directory bar's linked-note chain from durable workspace connections instead of click history
+- [x] Keep the filesystem path neutral while making every linked ancestor directly navigable
+- [x] Handle branches, exact-page links, broken endpoints, missing notes, and cycles deterministically
+- [x] Expose multiple valid paths without presenting separate branches as one false linear chain
+- [x] Group parallel links, resolve owned file/object endpoints, and label bounded cycle revisits
+- [x] Preserve the compact path capsule and complete scrollable link-path popover for overflow
+- [x] Add focused model and interaction regressions
+- [x] Re-run the full build, type, lint, and regression gate after the multi-path follow-up
+
+The saved link table is now the authoritative source for linked breadcrumbs. Opening a destination directly can reconstruct its full upstream chain without replaying the clicks used to reach it. The derivation resolves object links and owned files to notebook locations, prefers a connection to the active page, chooses the most context-rich finite primary route, and uses stable creation-time/ID tie-breaking. Broken, missing, standalone-file, and non-note-routable endpoints are ignored. Back/Forward still restores the user's actual route state, but that transient journey no longer changes the durable directory bar.
+
+When several valid routes exist, the compact capsule keeps the primary path stable and shows a route-count badge. The popover switches among bounded alternatives without mutating history. Equivalent links between the same owned pages appear as one edge with a parallel-link count; distinct exact-page and note-wide routes remain separate. The primary path is cycle-free, while alternate cycle participation may repeat a note once only and must display the explicit **Cycle revisit** qualifier. Enumeration returns at most eight paths of 64 steps and stops after 2,048 expansions, reporting truncation rather than risking unbounded graph work.
+
+The workspace sheet now moves directly from Locations to its file tree. Note creation, folder creation, and importing remain available through the dashboard, workspace menu, folder actions, and full file-system surface.
+
+Final verification on 2026-07-16: the expanded model and workspace interaction suites passed 80/80, including alternate-route selection, parallel-link grouping, owned-file resolution, and visible cycle-revisit qualification. `npx tsc --noEmit` and `npm run lint` passed. `npm test` completed the production build, both rendered-server checks, and all 170 Vitest tests across 14 files. No further local implementation work remains for this request.
+
+## Current work: contain notebook material import choices
+
+- [x] Trace the dialog overflow to the long imported URL widening its grid column
+- [x] Constrain the dialog grid and ellipsize long source names inside the modal
+- [x] Run focused import-dialog, type, lint, and rendered-browser verification
+
+The notebook material import dialog now uses a zero-minimum middle grid track and zero-minimum spanning content, so a long PDF/PNG source name cannot push the close control or choice cards outside the modal. Long source names remain readable through single-line truncation within the available header width.
+
+Verification completed on 2026-07-16: `npx vitest run tests/notebook-templates.test.tsx` passed 6/6; `npx tsc --noEmit`, `npm run lint`, `npm run build`, and `git diff --check` passed. After reloading localhost, the rendered app exposed the corrected `minmax(0, 1fr)`, min-width, and truncation rules.
+
+## Current work: contain file-system card action menus
+
+- [x] Trace the menu’s leftward overflow into the file-location navigation
+- [x] Anchor grid-card menus to the card content area and open them below the card
+- [x] Run focused navigation, type, lint, build, and rendered-browser geometry verification
+
+Grid-card action menus now use the full card-width action layer for positioning instead of the narrow action-button wrapper. The menu therefore stays in the explorer content column and opens below the card, leaving the folder navigation and card contents unobstructed. List-view and sidebar action menus retain their existing placement.
+
+Verification completed on 2026-07-16: `npx vitest run tests/folder-navigation.test.tsx tests/notebook-templates.test.tsx` passed 17/17; `npx tsc --noEmit`, `npm run lint`, `npm run build`, and `git diff --check` passed. In localhost, the menu measured 9px below the card and fully to the right of the navigation edge; its **Go to File** action remained functional.
+
 ## Current work: canvas text-box interaction reliability
 
 - [x] Add an invisible 8px selected/editing frame so every text-box edge can drag without intercepting the central rich-text editor, links, or controls
 - [x] Make resize/move pointer cleanup resilient to direct up, cancel, lost capture, and unrelated second-pointer movement
 - [x] Clear selection, focused-editor state, DOM focus, and passive selection chrome when the notebook margin is clicked
 - [x] Keep temporary wrap floats out of canonical authored markup, stabilize selection offsets during float rebuilds, and use flow layout so floats actually shape text
+- [x] Keep the selected resize control and its hit target usable at reduced notebook zoom
+- [x] Let a deliberate downward resize override auto-grow while preserving readable authored text
+- [x] Keep resize pointer capture interactive after an existing text box is clicked off and reselected
+- [x] Prevent the bottom page-filmstrip proximity overlay from blocking low resize handles
 - [x] Add focused regressions and run focused, type, and lint checks
 
 Selected or editing text boxes now expose a transparent, inward 8px perimeter hit band; the band is not rendered in passive reading state, and it leaves the central editor, inline links, resize/rotate controls, and drag affordance untouched. Pointer gestures retain a single active pointer, release capture on every terminal path, and cannot be mutated by an unrelated pointer. Clicking the notebook margin clears object selection, multi-selection, editor state, and DOM focus so passive text boxes cannot retain dashed or linked-object chrome.
@@ -13,6 +57,24 @@ Selected or editing text boxes now expose a transparent, inward 8px perimeter hi
 Wrap exclusions now live in a block flow context rather than a flex formatting context, allowing their `shape-outside` geometry to affect text. Before a temporary float is rebuilt, the editor records a selection as authored-text offsets and restores it after insertion; authored/model comparison also uses canonical browser-parsed HTML to avoid harmless markup normalization resetting the editor.
 
 Focused verification completed 2026-07-16: `npx vitest run tests/canvas-geometry.test.tsx tests/rich-text-layout.test.tsx` passed 24/24; `npx tsc --noEmit` and `npm run lint` passed. Main-workspace integration then passed `npm test`: the production build, 2/2 rendered-server checks, and 14 Vitest files with 152/152 tests. The full gate exposed and corrected a zero-size JSDOM frame-hit edge case without changing real browser hit geometry. The isolated worktree required `npm ci --ignore-scripts`; npm reported 16 pre-existing dependency-audit advisories, with no audit or dependency changes made.
+
+Live Safari follow-up on 2026-07-16 reproduced a report that the active Phandalin body field would not move or resize while a rich-text selection/editor state still owned the pointer. Returning focus to the page and selecting the object frame restored the intended controls: keyboard nudging moved the field, the bottom-right handle resized it, and dragging the selected perimeter moved it. The field was left cleanly selected with its resize handle exposed; no additional source correction was required.
+
+A second live report at 65% zoom exposed the remaining usability problem: the 18px resize control was transformed with the notebook page and rendered at only about 12 screen pixels. Notebook resize controls now counter-scale against page zoom, keep their bottom-right anchor fixed, and expose a larger invisible grab area plus a direct “Drag to resize” tooltip. Focused tests now verify the inverse-zoom contract across the supported 50–200% range.
+
+Final verification on 2026-07-16: the focused precision and canvas interaction suites passed 14/14; TypeScript, ESLint, and the production build completed cleanly. After the user navigated to the current Shim Sham page at 78%, live Safari verification selected the body field, exposed the described resize control, and enlarged the field in both width and height with one drag. The resize control remained selected and available after the gesture.
+
+The Phandalin-specific follow-up reproduced a different constraint: dragging the long body field upward changed its width but automatic grow-to-content immediately restored its height. A deliberate manual height reduction now fixes that height and clips visual overflow while retaining the authored text at its readable size; enlarging the field restores grow-to-content behavior. Switching away from grow also cancels any pending stale grow request. Existing shrink-to-fit template fields still remeasure from their unscaled authored layout and retain the established 8px readability floor. Focused coverage exercises the grow-to-manual-fixed-height transition before live Phandalin verification.
+
+Final Phandalin verification on 2026-07-16: the focused canvas and rich-text suites passed 25/25, TypeScript and ESLint passed, and the production build completed cleanly. In Safari at 78%, an upward drag on the selected Phandalin body field reduced its visible bottom edge and kept the original readable font size instead of snapping back or collapsing the typography. The fixed-height field remained selected with the enlarged resize target available, and the workspace reported Saved locally.
+
+The remaining reselect-only failure was in the gesture lifecycle rather than the peg styling: a captured pointer move still depended on bubbling back to the notebook stage, and the gesture existed only in React state. The resize/rotate handles now process their own captured move stream, while a synchronous gesture ref preserves the first move even when Safari delivers it before the reselect render commits. Regression coverage performs the exact click-off, reselect, and second-resize sequence while deliberately preventing the move from reaching the stage.
+
+Reselect-lifecycle verification on 2026-07-16: the focused canvas and precision suites passed 15/15, TypeScript and ESLint passed, and the production build completed cleanly. Live Safari verification reopened Phandalin Page 1 after the development reload, selected the previously saved body field, dragged its resize peg to enlarge it, confirmed the handle remained active, and confirmed the workspace returned to Saved locally.
+
+The low-handle report isolated a separate stacking problem: approaching the bottom of the notebook revealed the higher-z-index page filmstrip, whose wide transparent flex container intercepted pointer input above the still-visible resize peg. The filmstrip's transparent container now stays pointer-transparent in proximity, focus, coarse-pointer, and touch layouts; only real page thumbnails and navigation buttons accept pointer input. This keeps the controls usable without allowing their empty overlay area to block notebook objects beneath it.
+
+Bottom-edge verification on 2026-07-16: the production build, both server-render checks, all 162 Vitest tests across 14 files, TypeScript, and ESLint passed. In live Safari at 68%, the selected Phandalin Page 2 field placed its peg directly inside the filmstrip overlay's former dead zone near the page bottom; dragging that low peg resized the field, retained selection, and returned the workspace to Saved locally.
 
 ## Current work: live font-size toolbar updates
 
@@ -718,6 +780,17 @@ The next iteration can concentrate on deliberately deferred concepts: collaborat
 
 AI assistance remains explicitly out of scope.
 
+### Compressed portable workspace exports
+
+- [x] Trace the `.lattice` export/import path and identify base64 attachment overhead as the primary format-level size cost
+- [x] Add transparent whole-file compression while retaining import support for existing JSON `.lattice` files
+- [x] Cover compressed round trips, legacy imports, invalid compressed input, MIME behavior, and measurable size reduction
+- [x] Run focused storage tests and repository-wide type, lint, build, and test gates
+
+Completed on 2026-07-16. New `.lattice` exports use a gzip transport wrapper around the existing portable JSON document when the browser provides the native Compression Streams API; unsupported exporters safely retain the prior compact JSON transport. The inner `lattice-workspace` format and schema version remain unchanged. Import detects the gzip signature before parsing and continues to accept all existing uncompressed backups, while corrupt gzip is rejected before any persisted workspace is replaced.
+
+The binary-heavy benchmark uses 128 KiB of deterministic incompressible attachment data: the compact JSON/data-URL export measured 180,603 bytes and the gzip `.lattice` export measured 133,923 bytes, a 25.8% reduction that primarily recovers base64 transfer overhead. Text-heavy workspaces will generally compress further; already-compressed images and PDFs remain byte-for-byte intact after import rather than being lossily recompressed. Focused storage verification passed 9/9, including exporter and importer behavior when the relevant Compression Streams API is unavailable. Final verification passed the production build, both server-render checks, all 156 Vitest tests across 14 files, TypeScript, and ESLint.
+
 ### Persisted notebook page-title alignment audit
 
 - [x] Inspect the live Safari notebook filmstrip and breadcrumb
@@ -736,3 +809,19 @@ The live `Artificer - Artillerist` note currently exposes ten stored page labels
 - [x] Verify the correction with type, lint, build, and a narrow live-dashboard resize
 
 The Recent notes panel now uses zero-minimum grid tracks, so a narrow sibling layout cannot force its title, folder, date, or link-count cells beyond the panel border. Its responsive breakpoint is container-based rather than viewport-based: when the panel itself is too narrow for all four columns, Folder hides and Title, Updated, and Links remain contained and readable. At the supplied 1054px-wide desktop resize, the live dashboard retained each note's title, date, and link count while correctly hiding Folder; the production build, TypeScript, and ESLint also passed on 2026-07-14.
+
+### File movement, workspace-sheet, zoom, keyboard, and wrapping correction
+
+- [x] Keep the current file-system location visible after moving selected items and preserve an appropriate post-move selection without navigating to the destination
+- [x] Prevent the folder currently being viewed—especially a protected system folder—from leaking into a multi-selection of its visible contents
+- [x] Remove the redundant bottom Files section, move Trash into Locations, and reuse the Files-section All Files icon for the surviving All Files location
+- [x] Remove the pinned Open File System button from the bottom of the workspace sheet while retaining the dedicated explorer routes
+- [x] Remove the labeled Exact Zoom control and turn the percentage between the zoom buttons into the exact editable zoom field
+- [x] Make Escape clear the same transient selection and UI state as clicking the empty page surface
+- [x] Raise undersized application-chrome typography without changing authored note typography or established page geometry
+- [x] Stabilize rectangular text wrapping so stale or non-intersecting obstacles cannot shift text or manufacture wrapping
+- [x] Add focused regression coverage and complete type, lint, production-build, and automated interaction verification
+
+Completed on 2026-07-16 with three supervised Luna/High background tasks covering file movement, workspace UI/keyboard behavior, and wrapping geometry. Moving items now keeps the explorer at its current location, filters post-move selection to items still visible there, and no longer carries the opened system folder into a multi-file move. The workspace sheet now has one consolidated Locations section with FileText for All Files and Trash in place, while the redundant Files section and pinned Open File System control are gone. Notebook and canvas zoom share the editable percentage field, Escape performs the full off-page selection reset, and undersized application chrome is one step larger without altering authored content.
+
+Text-wrap exclusions now use the editor content-box origin and ignore authored-empty text blocks, preventing invisible boxes from manufacturing wraps or shifting visible text. Verification passed 114 focused interaction/model tests, TypeScript, ESLint, the production build, both server-render checks, and all 160 Vitest tests across 14 files. The screenshot referenced for any additional unnamed UI removals was not present in the task context, so no screenshot-only controls were guessed at; those would still require the image to be attached again.

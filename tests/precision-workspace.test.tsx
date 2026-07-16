@@ -112,6 +112,7 @@ describe("notebook precision DOM interactions", () => {
       expect(marker.style.top).toBe(`${expectedOffset}px`);
       expect(Number(marker.dataset.firstLineBaseline)).toBeCloseTo(165 + expectedOffset, 8);
       expect(document.querySelector<HTMLElement>(".canvas-wrap")?.style.getPropertyValue("--zoom")).toBe(String(zoom / 100));
+      expect(document.querySelector<HTMLElement>(".canvas-wrap")?.style.getPropertyValue("--inverse-zoom")).toBe(String(100 / zoom));
     }
   });
 });
