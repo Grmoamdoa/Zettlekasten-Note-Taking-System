@@ -1,7 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { RichTextBlock } from "../app/rich-text-block";
-import { contiguousHitTextSlices, expandHitIndexesToWholeWords } from "../app/text-layout";
+import { contiguousHitTextSlices, expandHitIndexesToWholeWords, lassoContainsTextCharacter } from "../app/text-layout";
 import { renderDurableTextLinks } from "../app/workspace";
 
 describe("rich text layout", () => {
@@ -12,6 +12,21 @@ describe("rich text layout", () => {
 
     expect(contiguousHitTextSlices(text, expanded)).toEqual([{ start: 6, end: 13 }]);
     expect(text.slice(6, 13)).toBe("chosen,");
+  });
+
+  it("does not merge separate rendered lines into one word when textContent has no separators", () => {
+    const text = "XaliaRoskilTiberius Lament";
+    const expanded = expandHitIndexesToWholeWords(text, [text.indexOf("X")], ["Xalia".length, "XaliaRoskil".length]);
+
+    expect(expanded).toEqual([0, 1, 2, 3, 4]);
+    expect(text.slice(expanded[0], expanded.at(-1)! + 1)).toBe("Xalia");
+  });
+
+  it("does not select a neighboring line whose line box is only grazed by the lasso", () => {
+    const xaliaLasso = [{ x: 0, y: 0 }, { x: 70, y: 0 }, { x: 70, y: 20 }, { x: 0, y: 20 }];
+
+    expect(lassoContainsTextCharacter({ left: 8, top: 4, right: 48, bottom: 16 }, xaliaLasso)).toBe(true);
+    expect(lassoContainsTextCharacter({ left: 8, top: 19, right: 48, bottom: 39 }, xaliaLasso)).toBe(false);
   });
 
   it("reconstructs a blue tap target from a durable text-range connection", () => {
@@ -28,6 +43,27 @@ describe("rich text layout", () => {
     expect(html).toContain('class="inline-deep-link"');
     expect(html).toContain('data-source-id="span-a"');
     expect(html).toContain(">chosen text</a>");
+  });
+
+  it("reconstructs a multi-line text range as valid per-line blue anchors", () => {
+    const html = renderDurableTextLinks("<div>Xalia</div><div>Roskil</div><div>Tiberius Lament</div>", "block-a", [{
+      id: "link-a",
+      source: { kind: "text", id: "span-a", noteId: "note-a", pageId: "page-a" },
+      target: { kind: "page", id: "page-b", noteId: "note-b", pageId: "page-b" },
+      label: "Destination",
+      context: "Lassoed text",
+      createdAt: "2026-07-13T00:00:00.000Z",
+      selection: { kind: "text-range", blockId: "block-a", start: 0, end: 19 },
+    }]);
+    const container = document.createElement("div");
+    container.innerHTML = html;
+    const anchors = [...container.querySelectorAll("a.inline-deep-link")];
+
+    expect(anchors).toHaveLength(3);
+    expect(anchors.map((anchor) => anchor.textContent)).toEqual(["Xalia", "Roskil", "Tiberius"]);
+    expect(anchors.every((anchor) => anchor.getAttribute("data-source-id") === "span-a")).toBe(true);
+    expect(container.querySelector("a div")).toBeNull();
+    expect(container.textContent).toBe("XaliaRoskilTiberius Lament");
   });
 
   it("renders an externally created inline link while the editor still has focus", () => {
@@ -69,15 +105,113 @@ describe("rich text layout", () => {
     expect(onChange.mock.lastCall?.[0]).not.toContain("wrap-exclusion");
   });
 
-  it("requests height expansion instead of silently clipping or adding a scrollbar", () => {
+  it("keeps authored blocks and the text selection stable when wrap geometry is rebuilt", () => {
+    const { rerender } = render(<RichTextBlock id="stable-wrap" html="<div>Alpha</div><div>Beta</div>" label="Stable wrapped text" className="rich-editor" onChange={() => undefined} availableHeight={140} wrapExclusions={[{ side: "left", width: 40, top: 8, height: 60 }]} />);
+    const editor = screen.getByRole("textbox", { name: "Stable wrapped text" });
+    const alpha = editor.querySelector("div")!.firstChild!;
+    const range = document.createRange();
+    range.setStart(alpha, 1);
+    range.setEnd(alpha, 5);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+
+    rerender(<RichTextBlock id="stable-wrap" html="<DIV>Alpha</DIV><DIV>Beta</DIV>" label="Stable wrapped text" className="rich-editor" onChange={() => undefined} availableHeight={140} wrapExclusions={[{ side: "left", width: 52, top: 8, height: 72 }]} />);
+
+    expect(editor.querySelectorAll("div")).toHaveLength(2);
+    expect(editor).toHaveTextContent("AlphaBeta");
+    expect(window.getSelection()?.toString()).toBe("lpha");
+    expect(editor).toHaveClass("has-wrap-exclusions");
+  });
+
+  it("requests height expansion instead of silently clipping or adding a scrollbar", async () => {
     const onHeightRequest = vi.fn();
     const { rerender } = render(<RichTextBlock id="fit" html="<div>Short</div>" label="Fit text" className="rich-editor" onChange={() => undefined} availableHeight={100} onHeightRequest={onHeightRequest} />);
     const editor = screen.getByRole("textbox", { name: "Fit text" });
     Object.defineProperty(editor, "clientHeight", { configurable: true, value: 100 });
     Object.defineProperty(editor, "scrollHeight", { configurable: true, value: 168 });
     rerender(<RichTextBlock id="fit" html="<div>Longer text that needs room</div>" label="Fit text" className="rich-editor" onChange={() => undefined} availableHeight={100} onHeightRequest={onHeightRequest} />);
-    expect(onHeightRequest).toHaveBeenCalledWith(170);
+    await waitFor(() => expect(onHeightRequest).toHaveBeenCalledWith(170));
     expect(editor).toHaveStyle({ overflow: "" });
+  });
+
+  it("keeps a generated wrap float from manufacturing overflow during linked-note navigation", () => {
+    const onHeightRequest = vi.fn();
+    const exclusions = [{ side: "left" as const, width: 70, top: 20, height: 50 }];
+    const { rerender } = render(<RichTextBlock id="wrapped-fit" html="<div>Wrapped text</div>" label="Wrapped fit" className="rich-editor" onChange={() => undefined} availableHeight={100} wrapExclusions={exclusions} onHeightRequest={onHeightRequest} />);
+    const editor = screen.getByRole("textbox", { name: "Wrapped fit" });
+    editor.style.paddingTop = "8px";
+    editor.style.paddingBottom = "8px";
+    Object.defineProperty(editor, "clientHeight", { configurable: true, value: 100 });
+    Object.defineProperty(editor, "scrollHeight", {
+      configurable: true,
+      get: () => Number.parseFloat(editor.querySelector<HTMLElement>("[data-wrap-exclusion]")?.style.height ?? "0") + 16,
+    });
+
+    rerender(<RichTextBlock id="wrapped-fit" html="<div>Wrapped text changed</div>" label="Wrapped fit" className="rich-editor" onChange={() => undefined} availableHeight={100} wrapExclusions={exclusions} onHeightRequest={onHeightRequest} />);
+
+    expect(editor.querySelector<HTMLElement>("[data-wrap-exclusion]")).toHaveStyle({ height: "70px" });
+    expect(onHeightRequest).not.toHaveBeenCalled();
+  });
+
+  it("does not grow a Phandalin-style linked block from a huge layout-only float", () => {
+    const onHeightRequest = vi.fn();
+    const exclusions = [{ side: "left" as const, width: 138, top: 52, height: 7304 }];
+    const { rerender } = render(<RichTextBlock id="phandalin-body" html={'<div><a href="#" class="inline-deep-link" data-note-id="phandalin" data-page-id="phandalin-page">Phandalin.</a> The road continues beyond the town.</div>'} label="Phandalin body" className="rich-editor" onChange={() => undefined} availableHeight={200} wrapExclusions={exclusions} onHeightRequest={onHeightRequest} />);
+    const editor = screen.getByRole("textbox", { name: "Phandalin body" });
+    Object.defineProperty(editor, "clientHeight", { configurable: true, value: 200 });
+    Object.defineProperty(editor, "scrollHeight", {
+      configurable: true,
+      get: () => Number.parseFloat(editor.querySelector<HTMLElement>("[data-wrap-exclusion]")?.style.height ?? "0") + 4,
+    });
+
+    for (const html of [
+      '<div><a href="#" class="inline-deep-link" data-note-id="phandalin" data-page-id="phandalin-page">Phandalin.</a> The road continues beyond the town.</div>',
+      '<div><a href="#" class="inline-deep-link" data-note-id="phandalin" data-page-id="phandalin-page">Phandalin.</a> The road continues beyond the town and toward the mines.</div>',
+      '<div><a href="#" class="inline-deep-link" data-note-id="phandalin" data-page-id="phandalin-page">Phandalin.</a> The road continues beyond the town and toward the mines at dusk.</div>',
+    ]) {
+      rerender(<RichTextBlock id="phandalin-body" html={html} label="Phandalin body" className="rich-editor" onChange={() => undefined} availableHeight={200} wrapExclusions={exclusions} onHeightRequest={onHeightRequest} />);
+    }
+
+    expect(editor.querySelector<HTMLElement>("[data-wrap-exclusion]")).toHaveStyle({ height: "7356px" });
+    expect(onHeightRequest).not.toHaveBeenCalled();
+  });
+
+  it("grows from authored rendered content beyond a float and coalesces repeated measurements", () => {
+    const onHeightRequest = vi.fn();
+    const frameCallbacks: FrameRequestCallback[] = [];
+    const requestFrame = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      frameCallbacks.push(callback);
+      return frameCallbacks.length;
+    });
+    const cancelFrame = vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => undefined);
+    const originalRangeRects = Range.prototype.getClientRects;
+    Object.defineProperty(Range.prototype, "getClientRects", {
+      configurable: true,
+      value: function () {
+        return this.toString().includes("visible overflow") ? [{ top: 0, bottom: 240, left: 0, right: 100, width: 100, height: 20 }] : [];
+      },
+    });
+
+    try {
+      const { rerender } = render(<RichTextBlock id="authored-overflow" html="<div>Before</div>" label="Authored overflow" className="rich-editor" onChange={() => undefined} availableHeight={200} wrapExclusions={[{ side: "left", width: 80, top: 30, height: 7300 }]} onHeightRequest={onHeightRequest} />);
+      const editor = screen.getByRole("textbox", { name: "Authored overflow" });
+      Object.defineProperty(editor, "clientHeight", { configurable: true, value: 200 });
+      Object.defineProperty(editor, "getBoundingClientRect", { configurable: true, value: () => ({ top: 0, bottom: 200, height: 200, width: 400, left: 0, right: 400 }) });
+
+      for (const html of ["<div>visible overflow one</div>", "<div>visible overflow two</div>", "<div>visible overflow three</div>"]) {
+        rerender(<RichTextBlock id="authored-overflow" html={html} label="Authored overflow" className="rich-editor" onChange={() => undefined} availableHeight={200} wrapExclusions={[{ side: "left", width: 80, top: 30, height: 7300 }]} onHeightRequest={onHeightRequest} />);
+      }
+
+      expect(requestFrame).toHaveBeenCalledTimes(1);
+      expect(onHeightRequest).not.toHaveBeenCalled();
+      act(() => frameCallbacks[0](0));
+      expect(onHeightRequest).toHaveBeenCalledTimes(1);
+      expect(onHeightRequest).toHaveBeenCalledWith(242);
+    } finally {
+      requestFrame.mockRestore();
+      cancelFrame.mockRestore();
+      Object.defineProperty(Range.prototype, "getClientRects", { configurable: true, value: originalRangeRects });
+    }
   });
 
   it("returns a fitted editor to its natural top edge after paste growth", () => {
@@ -90,5 +224,29 @@ describe("rich text layout", () => {
     rerender(<RichTextBlock id="paste-fit" html="<div>After pasted content fits</div>" label="Paste fit" className="rich-editor" onChange={() => undefined} availableHeight={180} onHeightRequest={() => undefined} />);
     expect(editor.scrollTop).toBe(0);
     expect(editor.scrollLeft).toBe(0);
+  });
+
+  it("keeps clip fields fixed and computes a deterministic minimum-size shrink scale", () => {
+    const request = vi.fn();
+    const { rerender } = render(<RichTextBlock id="overflow" html="<div>Long text</div>" label="Overflow field" className="rich-editor" onChange={() => undefined} availableHeight={40} overflow="clip" onHeightRequest={request} />);
+    const editor = screen.getByRole("textbox", { name: "Overflow field" });
+    Object.defineProperty(editor, "clientHeight", { configurable: true, value: 40 });
+    Object.defineProperty(editor, "scrollHeight", { configurable: true, value: 160 });
+    rerender(<RichTextBlock id="overflow" html="<div>Long changed text</div>" label="Overflow field" className="rich-editor" onChange={() => undefined} availableHeight={40} overflow="clip" onHeightRequest={request} />);
+    expect(request).not.toHaveBeenCalled();
+    expect(editor).toHaveAttribute("data-overflow", "clip");
+    rerender(<RichTextBlock id="overflow" html="<div>Long changed text again</div>" label="Overflow field" className="rich-editor" onChange={() => undefined} availableHeight={40} overflow="shrink" onHeightRequest={request} />);
+    expect(request).not.toHaveBeenCalled();
+    expect(Number(editor.style.getPropertyValue("--field-fit-scale"))).toBeGreaterThanOrEqual(.5);
+    expect(Number(editor.style.getPropertyValue("--field-fit-scale"))).toBeLessThan(1);
+  });
+
+  it("allows unbroken URLs and long tokens to wrap inside their text box", () => {
+    const unbrokenUrl = "https://example.test/a-very-long-path-without-any-natural-breaks-or-whitespace-1234567890";
+    render(<RichTextBlock id="long-token" html={`<div>${unbrokenUrl}</div>`} label="Long token" className="rich-editor" onChange={() => undefined} availableHeight={100} />);
+    const editor = screen.getByRole("textbox", { name: "Long token" });
+
+    expect(editor).toHaveTextContent(unbrokenUrl);
+    expect(editor).toHaveStyle({ overflowWrap: "anywhere", wordBreak: "break-word" });
   });
 });

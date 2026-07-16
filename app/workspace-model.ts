@@ -1,4 +1,7 @@
-export const WORKSPACE_SCHEMA_VERSION = 2;
+import { normalizeTemplateLayout } from "./template-layout-model";
+import type { TemplateFieldProvenance, TemplateLayout } from "./template-layout-model";
+
+export const WORKSPACE_SCHEMA_VERSION = 3;
 
 export const DEFAULT_FOLDER_IDS = {
   newNotes: "folder-new-notes",
@@ -9,7 +12,7 @@ export type DefaultFolderRole = "new-notes" | "imported-material";
 
 export type ViewMode = "notebook" | "canvas";
 export type PageTemplate = "plain" | "ruled" | "grid" | "dots";
-export type ObjectKind = "workspace" | "folder" | "file" | "note" | "page" | "text" | "shape" | "stroke" | "image" | "pdf" | "region";
+export type ObjectKind = "workspace" | "folder" | "file" | "note" | "page" | "text" | "shape" | "stroke" | "image" | "pdf" | "region" | "web";
 
 export type ObjectRef = {
   kind: ObjectKind;
@@ -19,6 +22,38 @@ export type ObjectRef = {
   /** Stable 1-based page within an imported PDF destination. */
   pdfPage?: number;
 };
+
+/**
+ * Turns an explicit http(s) URL or an unambiguous bare domain into the stable
+ * URL saved in a web connection. Other schemes deliberately never become link
+ * targets: a workspace document is data, not permission to run a protocol.
+ */
+export function normalizeWebLink(value: string): string | null {
+  const input = value.trim();
+  if (!input || /[\u0000-\u001f\u007f\s\\]/.test(input)) return null;
+  const hasWebScheme = /^https?:\/\//i.test(input);
+  // A colon normally signals a scheme. The narrow exception is a conventional
+  // bare host plus numeric port; accepting broader `name:value` input would
+  // make unsupported protocols look like links.
+  const bareHostWithPort = /^(?:localhost|(?:[a-z\d-]+\.)+[a-z]{2,}|(?:\d{1,3}\.){3}\d{1,3}):\d+(?:[/?#]|$)/i.test(input);
+  if (/^[a-z][a-z\d+.-]*:/i.test(input) && !hasWebScheme && !bareHostWithPort) return null;
+  let url: URL;
+  try {
+    url = new URL(hasWebScheme ? input : `https://${input}`);
+  } catch {
+    return null;
+  }
+  if ((url.protocol !== "http:" && url.protocol !== "https:") || !url.hostname || url.username || url.password) return null;
+  return url.href;
+}
+
+/** A compact, readable label while retaining the complete normalized URL in the record. */
+export function webLinkLabel(value: string): string {
+  const normalized = normalizeWebLink(value);
+  if (!normalized) return value;
+  const url = new URL(normalized);
+  return `${url.host}${url.pathname === "/" ? "" : url.pathname}${url.search}${url.hash}`;
+}
 
 export type Transform = {
   x: number;
@@ -37,6 +72,16 @@ export type TextBlock = Transform & {
   fontFamily?: string;
   fontSize?: number;
   lineHeight?: number;
+  color?: string;
+  /** Field-level presentation supplied by a saved writing layout. */
+  textAlign?: "left" | "center" | "right";
+  verticalAlign?: "top" | "middle" | "bottom" | "baseline";
+  padding?: { top: number; right: number; bottom: number; left: number };
+  overflow?: "grow" | "clip" | "shrink";
+  placeholder?: string;
+  multiline?: boolean;
+  /** Durable layout provenance; ordinary handwritten blocks intentionally omit it. */
+  templateField?: TemplateFieldProvenance;
 };
 
 export type Stroke = {
@@ -109,6 +154,9 @@ export type WorkspaceFile = {
   attachmentId?: string;
 };
 
+/** A first-class item that can appear in the workspace file system. */
+export type WorkspaceItemRef = { kind: "folder" | "note" | "file"; id: string };
+
 export type NotebookTemplate = {
   id: string;
   assetId: string;
@@ -167,6 +215,8 @@ export type WorkspaceDocument = {
   files: WorkspaceFile[];
   /** User-imported notebook skins, presented newest first by createdAt. */
   notebookTemplates: NotebookTemplate[];
+  /** Confirmed reusable writing layouts. Geometry is always canonical page space. */
+  templateLayouts: TemplateLayout[];
   links: LinkRecord[];
   trash: TrashItem[];
   updatedAt: string;
@@ -202,6 +252,17 @@ export const stripHtml = (html: string) => html
   .trim();
 
 const NEW_NOTE_SCAFFOLD = "Start writing…";
+export const UNTITLED_NOTE_LABEL = "Untitled note";
+
+/**
+ * Keeps note names stable across creation, rename, import, and migration.
+ * Only an actually empty value falls back; labels such as "Untitled note" are
+ * legitimate durable titles and are never treated as missing.
+ */
+export function normalizeNoteTitle(value: unknown, fallback = UNTITLED_NOTE_LABEL): string {
+  const normalized = typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+  return normalized || fallback;
+}
 
 /**
  * Returns linked note targets that still contain no authored material beyond a
@@ -258,18 +319,19 @@ export function createEmptyPage(title = "Page 1", template: PageTemplate = "plai
 
 export function createEmptyNote(
   folderId: string,
-  title = "Untitled note",
+  title = UNTITLED_NOTE_LABEL,
   mode: ViewMode = "notebook",
   template: PageTemplate = "plain",
 ): Note {
+  const normalizedTitle = normalizeNoteTitle(title);
   const page = createEmptyPage("Page 1", template);
   page.blocks.unshift({
-    id: createId("block"), type: "text", kind: "title", html: `<div>${escapeHtml(title)}</div>`,
+    id: createId("block"), type: "text", kind: "title", html: `<div>${escapeHtml(normalizedTitle)}</div>`,
     x: 82, y: 32, width: 640, height: 62, rotation: 0,
   });
   page.blocks[1].y = 130;
   return {
-    id: createId("note"), title, folderId, pages: [page], mode, font: "Inter",
+    id: createId("note"), title: normalizedTitle, folderId, pages: [page], mode, font: "Inter",
     lineHeight: 1.6, updatedAt: now(), canvas: { panX: 0, panY: 0, zoom: 0.82 },
   };
 }
@@ -339,6 +401,7 @@ export function isWorkspaceDocument(value: unknown): value is WorkspaceDocument 
     && Array.isArray(candidate.links)
     && (candidate.files === undefined || Array.isArray(candidate.files))
     && (candidate.notebookTemplates === undefined || Array.isArray(candidate.notebookTemplates))
+    && Array.isArray(candidate.templateLayouts)
     && Array.isArray(candidate.trash);
 }
 
@@ -407,7 +470,7 @@ export function migrateLegacyWorkspace(value: unknown): WorkspaceDocument {
       };
     });
     return {
-      id: String(rawNote.id || createId("note")), title: String(rawNote.title || "Untitled note"),
+      id: String(rawNote.id || createId("note")), title: normalizeNoteTitle(rawNote.title),
       folderId: ensureFolder(String(rawNote.folder || "Inbox")), pages: pages.length ? pages : [createEmptyPage()],
       mode: rawNote.mode === "canvas" ? "canvas" : "notebook", font: String(rawNote.font || "Inter"),
       lineHeight: Number(rawNote.lineHeight ?? 1.6), updatedAt: now(),
@@ -428,14 +491,18 @@ export function migrateLegacyWorkspace(value: unknown): WorkspaceDocument {
   });
   return ensureWorkspaceDefaults({
     schemaVersion: WORKSPACE_SCHEMA_VERSION, id: createId("workspace"), title: "My workspace",
-    folders, notes: notes.length ? notes : [createEmptyNote(ensureFolder("Inbox"))], files: [], notebookTemplates: [], links, trash: [], updatedAt: now(),
+    folders, notes: notes.length ? notes : [createEmptyNote(ensureFolder("Inbox"))], files: [], notebookTemplates: [], templateLayouts: [], links, trash: [], updatedAt: now(),
   });
 }
 
 /** Adds explorer records for attachments saved before first-class workspace files existed. */
 export function ensureWorkspaceFiles(workspace: WorkspaceDocument): WorkspaceDocument {
   const withFolders = ensureDefaultFolders(workspace);
-  const normalized = Array.isArray(withFolders.notebookTemplates) ? withFolders : { ...withFolders, notebookTemplates: [] };
+  const normalized = {
+    ...withFolders,
+    notebookTemplates: Array.isArray(withFolders.notebookTemplates) ? withFolders.notebookTemplates : [],
+    templateLayouts: Array.isArray(withFolders.templateLayouts) ? withFolders.templateLayouts : [],
+  };
   if (Array.isArray(normalized.files)) return normalized;
   const importedFolderId = getDefaultFolderId(normalized, "imported-material");
   const files: WorkspaceFile[] = normalized.notes.flatMap((note) => note.pages.flatMap((page) =>
@@ -452,19 +519,76 @@ export function ensureWorkspaceFiles(workspace: WorkspaceDocument): WorkspaceDoc
 export function ensureWorkspaceDefaults(workspace: WorkspaceDocument): WorkspaceDocument {
   const normalized = ensureWorkspaceFiles(ensureDefaultFolders(workspace));
   let changed = false;
+  const templateLayouts: TemplateLayout[] = [];
+  for (const rawLayout of normalized.templateLayouts) {
+    try {
+      templateLayouts.push(normalizeTemplateLayout(rawLayout, normalized));
+    } catch {
+      // Bad optional layout records must never make a workspace unreadable or
+      // alter its authored pages. They can be recreated in the designer.
+      changed = true;
+    }
+  }
+  if (templateLayouts.length !== normalized.templateLayouts.length || templateLayouts.some((layout, index) => JSON.stringify(layout) !== JSON.stringify(normalized.templateLayouts[index]))) changed = true;
   const notes = normalized.notes.map((note) => {
     const pages = note.pages.map((page) => {
       const isImportedTemplate = !!page.backgroundAssetId && (page.backgroundMime === "application/pdf" || page.backgroundMime === "image/png" || !!page.notebookTemplateId);
-      if (!isImportedTemplate || page.templateContentReset) return page;
+      const blocks = page.blocks.map((block) => normalizeTextBlockLayoutData(block));
+      const hasNormalizedBlocks = blocks.some((block, index) => block !== page.blocks[index]);
+      if (!isImportedTemplate || page.templateContentReset) return hasNormalizedBlocks ? { ...page, blocks } : page;
       changed = true;
       return { ...page, blocks: [], strokes: [], regions: [], attachments: [], templateContentReset: true };
     });
-    return pages.some((page, index) => page !== note.pages[index]) ? { ...note, pages } : note;
+    const title = normalizeNoteTitle(note.title);
+    const noteChanged = pages.some((page, index) => page !== note.pages[index]) || title !== note.title;
+    if (noteChanged) changed = true;
+    return noteChanged ? { ...note, title, pages } : note;
   });
-  return changed ? { ...normalized, notes } : normalized;
+  return changed ? { ...normalized, notes, templateLayouts } : normalized;
+}
+
+const finiteNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+const validPadding = (value: unknown): value is NonNullable<TextBlock["padding"]> => !!value && typeof value === "object"
+  && ["top", "right", "bottom", "left"].every((key) => finiteNumber((value as Record<string, unknown>)[key]) && (value as Record<string, number>)[key] >= 0);
+
+/** Drops malformed optional layout metadata while retaining every legacy block's visible content and geometry. */
+export function normalizeTextBlockLayoutData(block: TextBlock): TextBlock {
+  const source = block as TextBlock & { templateField?: unknown };
+  const next: TextBlock = { ...source };
+  let changed = false;
+  if (next.color !== undefined && typeof next.color !== "string") { delete next.color; changed = true; }
+  if (next.textAlign !== undefined && !["left", "center", "right"].includes(next.textAlign)) { delete next.textAlign; changed = true; }
+  if (next.verticalAlign !== undefined && !["top", "middle", "bottom", "baseline"].includes(next.verticalAlign)) { delete next.verticalAlign; changed = true; }
+  if (next.overflow !== undefined && !["grow", "clip", "shrink"].includes(next.overflow)) { delete next.overflow; changed = true; }
+  if (next.padding !== undefined && !validPadding(next.padding)) { delete next.padding; changed = true; }
+  if (next.multiline !== undefined && typeof next.multiline !== "boolean") { delete next.multiline; changed = true; }
+  if (next.placeholder !== undefined && typeof next.placeholder !== "string") { delete next.placeholder; changed = true; }
+  const provenance = source.templateField as Partial<TemplateFieldProvenance> | undefined;
+  const snapshot = provenance?.snapshot;
+  const validSnapshot = !!snapshot && !!snapshot.rect && finiteNumber(snapshot.rect.x) && finiteNumber(snapshot.rect.y) && finiteNumber(snapshot.rect.width) && finiteNumber(snapshot.rect.height)
+    && finiteNumber(snapshot.rotation) && validPadding(snapshot.padding) && ["left", "center", "right"].includes(snapshot.textAlign ?? "")
+    && ["top", "middle", "bottom", "baseline"].includes(snapshot.verticalAlign ?? "") && ["grow", "clip", "shrink"].includes(snapshot.overflow ?? "");
+  const layoutVersion = provenance?.layoutVersion;
+  if (provenance && (!provenance.layoutId || !provenance.fieldId || !Number.isInteger(layoutVersion) || (layoutVersion ?? 0) < 1 || (provenance.sourcePage !== "all" && (!Number.isInteger(provenance.sourcePage) || (provenance.sourcePage as number) < 1)) || !validSnapshot)) {
+    delete next.templateField; changed = true;
+  }
+  return changed ? next : block;
+}
+
+/** Schema-2 workspaces gain empty layout storage without altering visible page content. */
+export function migrateWorkspaceV2(value: unknown): WorkspaceDocument {
+  const source = (value && typeof value === "object" ? value : {}) as Omit<Partial<WorkspaceDocument>, "schemaVersion"> & { schemaVersion?: number };
+  if (source.schemaVersion !== 2) return migrateLegacyWorkspace(value);
+  const migrated = {
+    ...source,
+    schemaVersion: WORKSPACE_SCHEMA_VERSION,
+    templateLayouts: Array.isArray(source.templateLayouts) ? source.templateLayouts : [],
+  } as WorkspaceDocument;
+  return ensureWorkspaceDefaults(migrated);
 }
 
 export type AddNotebookTemplateInput = {
+  id?: string;
   assetId: string;
   fileId: string;
   name: string;
@@ -481,7 +605,7 @@ export function addNotebookTemplate(workspace: WorkspaceDocument, input: AddNote
   const normalized = ensureWorkspaceDefaults(workspace);
   const importedFolderId = getDefaultFolderId(normalized, "imported-material");
   const template: NotebookTemplate = {
-    id: createId("template"), assetId: input.assetId, fileId: input.fileId, name: input.name,
+    id: input.id ?? createId("template"), assetId: input.assetId, fileId: input.fileId, name: input.name,
     mime: input.mime, pageCount: input.mime === "application/pdf" ? Math.max(1, Math.floor(input.pageCount ?? 1)) : 1,
     createdAt: input.createdAt ?? now(),
   };
@@ -519,6 +643,45 @@ export function applyNotebookTemplate(note: Note, template: NotebookTemplate, st
   return { ...note, pages, updatedAt: now() };
 }
 
+/**
+ * PDF.js initially renders a newly imported document before it knows the final
+ * document length. Once that count is known, extend only the missing source
+ * pages. Never rerun the destructive replacement helper above over page one:
+ * it may already contain reviewed layout fields or authored content.
+ */
+export function expandNotebookTemplatePages(note: Note, template: NotebookTemplate, firstTemplatePageId?: string): { note: Note; addedPageIds: string[] } {
+  if (template.mime !== "application/pdf" || template.pageCount <= 1) return { note, addedPageIds: [] };
+  const pages = [...note.pages];
+  const firstIndex = firstTemplatePageId ? pages.findIndex((page) => page.id === firstTemplatePageId) : pages.findIndex((page) => page.notebookTemplateId === template.id && (page.backgroundPageNumber ?? 1) === 1);
+  if (firstIndex < 0) return { note, addedPageIds: [] };
+  const addedPageIds: string[] = [];
+  const sourcePage = (page: Page) => page.notebookTemplateId === template.id ? page.backgroundPageNumber ?? 1 : undefined;
+  for (let pageNumber = 1; pageNumber <= template.pageCount; pageNumber += 1) {
+    if (pages.some((page) => sourcePage(page) === pageNumber)) continue;
+    const previousIndex = pages.reduce((last, page, index) => {
+      const number = sourcePage(page);
+      return number !== undefined && number < pageNumber ? index : last;
+    }, firstIndex);
+    const blank = createEmptyPage(`PDF source page ${pageNumber}`);
+    const inserted: Page = {
+      ...blank,
+      template: "plain",
+      blocks: [],
+      strokes: [],
+      regions: [],
+      attachments: [],
+      backgroundAssetId: template.assetId,
+      backgroundMime: template.mime,
+      backgroundPageNumber: pageNumber,
+      notebookTemplateId: template.id,
+      templateContentReset: true,
+    };
+    pages.splice(previousIndex + 1, 0, inserted);
+    addedPageIds.push(inserted.id);
+  }
+  return addedPageIds.length ? { note: { ...note, pages, updatedAt: now() }, addedPageIds } : { note, addedPageIds };
+}
+
 export function folderPath(workspace: WorkspaceDocument, folderId: string): FolderRecord[] {
   const path: FolderRecord[] = [];
   const visited = new Set<string>();
@@ -551,7 +714,7 @@ export function moveNote(workspace: WorkspaceDocument, noteId: string, folderId:
 }
 
 export function renameNote(workspace: WorkspaceDocument, noteId: string, name: string): WorkspaceDocument {
-  const cleanName = name.trim();
+  const cleanName = normalizeNoteTitle(name, "");
   if (!cleanName) return workspace;
   return { ...workspace, updatedAt: now(), notes: workspace.notes.map((note) => note.id === noteId ? { ...note, title: cleanName, updatedAt: now() } : note), links: workspace.links.map((link) => link.target.id === noteId || link.target.noteId === noteId && link.target.kind === "note" ? { ...link, label: cleanName } : link) };
 }
@@ -575,6 +738,73 @@ export function moveFolder(workspace: WorkspaceDocument, folderId: string, paren
   collect(folderId);
   if (parentId && descendants.has(parentId)) return workspace;
   return { ...workspace, updatedAt: now(), folders: workspace.folders.map((item) => item.id === folderId ? { ...item, parentId } : item) };
+}
+
+export type WorkspaceMoveValidation = { valid: true; items: WorkspaceItemRef[] } | { valid: false; reason: string };
+
+const itemKey = (item: WorkspaceItemRef) => `${item.kind}:${item.id}`;
+
+const folderDescendants = (workspace: WorkspaceDocument, folderId: string) => {
+  const descendants = new Set<string>();
+  const collect = (id: string) => workspace.folders.filter((folder) => folder.parentId === id).forEach((folder) => {
+    descendants.add(folder.id);
+    collect(folder.id);
+  });
+  collect(folderId);
+  return descendants;
+};
+
+/**
+ * Validate the entire requested move before mutating any item. This prevents a
+ * partly completed multi-move when a selected folder would create a cycle or a
+ * protected system folder was included by mistake.
+ */
+export function validateWorkspaceMove(workspace: WorkspaceDocument, refs: WorkspaceItemRef[], destinationFolderId: string): WorkspaceMoveValidation {
+  const destination = workspace.folders.find((folder) => folder.id === destinationFolderId);
+  if (!destination) return { valid: false, reason: "Choose an existing destination folder." };
+  const items = [...new Map(refs.map((ref) => [itemKey(ref), ref])).values()];
+  if (!items.length) return { valid: false, reason: "Select at least one item to move." };
+
+  for (const item of items) {
+    if (item.kind === "folder") {
+      const folder = workspace.folders.find((candidate) => candidate.id === item.id);
+      if (!folder) return { valid: false, reason: "One of the selected folders no longer exists." };
+      if (folder.systemRole) return { valid: false, reason: "System folders cannot be moved." };
+      const descendants = folderDescendants(workspace, folder.id);
+      if (destinationFolderId === folder.id || descendants.has(destinationFolderId)) return { valid: false, reason: "A folder cannot move into itself or one of its descendants." };
+      const containedFolderIds = new Set([folder.id, ...descendants]);
+      const containsAnotherSelection = items.some((other) => other !== item && (
+        other.kind === "folder" ? containedFolderIds.has(other.id)
+          : other.kind === "note" ? containedFolderIds.has(workspace.notes.find((note) => note.id === other.id)?.folderId ?? "")
+            : containedFolderIds.has(workspace.files.find((file) => file.id === other.id)?.folderId ?? "")
+      ));
+      if (containsAnotherSelection) return { valid: false, reason: "Move a folder or one of its contents, not both at once." };
+    } else if (item.kind === "note") {
+      if (!workspace.notes.some((note) => note.id === item.id)) return { valid: false, reason: "One of the selected notes no longer exists." };
+    } else if (!workspace.files.some((file) => file.id === item.id)) return { valid: false, reason: "One of the selected files no longer exists." };
+  }
+  return { valid: true, items };
+}
+
+/** Moves a validated selection as one state transition, preserving all stable IDs and links. */
+export function moveWorkspaceItems(workspace: WorkspaceDocument, refs: WorkspaceItemRef[], destinationFolderId: string): WorkspaceDocument {
+  const validation = validateWorkspaceMove(workspace, refs, destinationFolderId);
+  if (!validation.valid) return workspace;
+  const folderIds = new Set(validation.items.filter((item) => item.kind === "folder").map((item) => item.id));
+  const noteIds = new Set(validation.items.filter((item) => item.kind === "note").map((item) => item.id));
+  const fileIds = new Set(validation.items.filter((item) => item.kind === "file").map((item) => item.id));
+  const changed = workspace.folders.some((folder) => folderIds.has(folder.id) && folder.parentId !== destinationFolderId)
+    || workspace.notes.some((note) => noteIds.has(note.id) && note.folderId !== destinationFolderId)
+    || workspace.files.some((file) => fileIds.has(file.id) && file.folderId !== destinationFolderId);
+  if (!changed) return workspace;
+  const timestamp = now();
+  return {
+    ...workspace,
+    updatedAt: timestamp,
+    folders: workspace.folders.map((folder) => folderIds.has(folder.id) ? { ...folder, parentId: destinationFolderId } : folder),
+    notes: workspace.notes.map((note) => noteIds.has(note.id) ? { ...note, folderId: destinationFolderId, updatedAt: timestamp } : note),
+    files: workspace.files.map((file) => fileIds.has(file.id) ? { ...file, folderId: destinationFolderId, updatedAt: timestamp } : file),
+  };
 }
 
 export function trashFile(workspace: WorkspaceDocument, fileId: string): WorkspaceDocument {

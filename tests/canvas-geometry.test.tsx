@@ -1,0 +1,175 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { clampGroupTranslation, clampTransformToBounds } from "../app/geometry";
+import { RichTextBlock } from "../app/rich-text-block";
+import { Workspace } from "../app/workspace";
+
+const stageRect = { left: 0, top: 0, right: 820, bottom: 1060, width: 820, height: 1060, x: 0, y: 0, toJSON: () => ({}) };
+
+const openSystemNote = async (user: ReturnType<typeof userEvent.setup>) => {
+  if (!screen.queryByRole("complementary", { name: "Workspace" })) await user.click(screen.getByRole("button", { name: "Toggle sidebar" }));
+  await screen.findByRole("tree", { name: "Files and folders" });
+  await user.dblClick(screen.getByTestId("note-systems-note"));
+};
+
+describe("canvas geometry recovery and reflow", () => {
+  it("keeps canonical obstacle slices unchanged across zoom levels and removes them from authored HTML", () => {
+    const exclusions = [
+      { side: "left" as const, width: 90, top: 22, height: 64 },
+      { side: "left" as const, width: 124, top: 140, height: 42 },
+      { side: "right" as const, width: 72, top: 80, height: 56 },
+    ];
+    const renderAtZoom = (zoom: number) => {
+      const onChange = vi.fn();
+      const view = render(<div style={{ transform: `scale(${zoom})`, transformOrigin: "top left" }}><RichTextBlock id={`wrapped-${zoom}`} html="<div>Authored text remains editable beside obstacles.</div>" label={`Wrapped ${zoom}`} className="rich-editor" onChange={onChange} availableHeight={240} wrapExclusions={exclusions} /></div>);
+      const editor = screen.getByRole("textbox", { name: `Wrapped ${zoom}` });
+      const geometry = [...editor.querySelectorAll<HTMLElement>("[data-wrap-exclusion]")].map((item) => ({ side: item.dataset.wrapExclusion, width: item.style.width, height: item.style.height, shape: item.style.shapeOutside }));
+      fireEvent.input(editor);
+      expect(onChange).toHaveBeenLastCalledWith("<div>Authored text remains editable beside obstacles.</div>");
+      view.unmount();
+      return geometry;
+    };
+
+    const atHalf = renderAtZoom(.5);
+    const atDouble = renderAtZoom(2);
+    expect(atHalf).toEqual(atDouble);
+    expect(atHalf).toEqual(expect.arrayContaining([
+      expect.objectContaining({ side: "left", width: "124px", height: "182px" }),
+      expect.objectContaining({ side: "right", width: "72px", height: "136px" }),
+    ]));
+  });
+
+  it("only recovers an out-of-bounds object during manipulation and keeps grouped movement together", () => {
+    const stored = { x: 780, y: 920, width: 270, height: 200, rotation: 0 };
+    const recovered = clampTransformToBounds(stored);
+    expect(stored).toEqual({ x: 780, y: 920, width: 270, height: 200, rotation: 0 });
+    expect(recovered).toMatchObject({ x: 550, y: 860, width: 270, height: 200 });
+    expect(clampGroupTranslation([
+      { x: 500, y: 100, width: 180, height: 80, rotation: 0 },
+      { x: 700, y: 100, width: 80, height: 80, rotation: 0 },
+    ], { x: 80, y: 0 })).toEqual({ x: 40, y: 0 });
+  });
+
+  it("keeps a selected overflowed field's resize proxy reachable, then recovers it only when transformed", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    const stage = screen.getByTestId("note-stage");
+    vi.spyOn(stage, "getBoundingClientRect").mockReturnValue(stageRect);
+
+    await user.click(screen.getByRole("button", { name: "Text" }));
+    const before = document.querySelectorAll('[data-testid^="object-"]').length;
+    fireEvent.pointerDown(stage, { pointerId: 1, clientX: 900, clientY: 100 });
+    fireEvent.pointerMove(stage, { pointerId: 1, clientX: 1170, clientY: 300 });
+    fireEvent.pointerUp(stage, { pointerId: 1, clientX: 1170, clientY: 300 });
+    await waitFor(() => expect(document.querySelectorAll('[data-testid^="object-"]')).toHaveLength(before + 1));
+    const field = [...document.querySelectorAll<HTMLElement>('[data-testid^="object-"]')].at(-1)!;
+    expect(field).toHaveStyle({ left: "900px", width: "270px" });
+    // Both proxies are pulled inside the page while authored geometry stays untouched.
+    expect(field.style.getPropertyValue("--drag-handle-left")).toBe("-103px");
+    expect(field.style.getPropertyValue("--resize-handle-right")).toBe("354px");
+
+    const resize = field.querySelector<HTMLButtonElement>(".resize-handle")!;
+    fireEvent.pointerDown(resize, { pointerId: 2, clientX: 1170, clientY: 300 });
+    fireEvent.pointerUp(stage, { pointerId: 2, clientX: 1170, clientY: 300 });
+    await waitFor(() => expect(field).toHaveStyle({ left: "550px", width: "270px" }));
+  });
+
+  it("resizes an image with aspect lock and clears a cancelled pointer gesture", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    const stage = screen.getByTestId("note-stage");
+    vi.spyOn(stage, "getBoundingClientRect").mockReturnValue(stageRect);
+
+    await user.upload(screen.getByLabelText("Material file input"), new File(["image"], "resizable.png", { type: "image/png" }));
+    await user.click(await screen.findByRole("button", { name: /Place as a separate element/ }));
+    const image = await screen.findByRole("img", { name: "resizable.png" });
+    const card = image.closest<HTMLElement>(".attachment-card")!;
+    const resize = card.querySelector<HTMLButtonElement>(".resize-handle")!;
+    const capture = vi.fn();
+    resize.setPointerCapture = capture;
+
+    fireEvent.pointerDown(resize, { pointerId: 3, clientX: 750, clientY: 830 });
+    expect(capture).toHaveBeenCalledWith(3);
+    fireEvent.pointerMove(stage, { pointerId: 3, clientX: 800, clientY: 870 });
+    fireEvent.pointerCancel(stage, { pointerId: 3, clientX: 800, clientY: 870 });
+    expect(card).toHaveStyle({ width: "350px", height: "280px" });
+
+    fireEvent.pointerDown(resize, { pointerId: 4, clientX: 800, clientY: 870 });
+    fireEvent.pointerMove(stage, { pointerId: 4, clientX: 850, clientY: 870, shiftKey: true });
+    fireEvent.lostPointerCapture(stage, { pointerId: 4 });
+    expect(card).toHaveStyle({ width: "400px", height: "320px" });
+  });
+
+  it("uses an explicit text-box interaction state so passive reading has no editing outline", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    const stage = screen.getByTestId("note-stage");
+    vi.spyOn(stage, "getBoundingClientRect").mockReturnValue(stageRect);
+    const field = screen.getByTestId("object-block-2");
+    const editor = screen.getAllByRole("textbox", { name: "body text block" })[0];
+    expect(field).toHaveAttribute("data-text-box-state", "passive");
+
+    fireEvent.focus(editor);
+    expect(field).toHaveAttribute("data-text-box-state", "editing");
+    fireEvent.blur(editor, { relatedTarget: stage });
+    fireEvent.pointerDown(stage, { pointerId: 5, clientX: 20, clientY: 20 });
+    fireEvent.pointerUp(stage, { pointerId: 5, clientX: 20, clientY: 20 });
+    await waitFor(() => expect(field).toHaveAttribute("data-text-box-state", "passive"));
+  });
+
+  it("drags through the invisible selected frame, ignores another pointer, and can resize again after cancellation", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    const stage = screen.getByTestId("note-stage");
+    vi.spyOn(stage, "getBoundingClientRect").mockReturnValue(stageRect);
+    const field = screen.getByTestId("object-block-2");
+    const editor = screen.getAllByRole("textbox", { name: "body text block" })[0];
+    fireEvent.focus(editor);
+    expect(field.querySelectorAll(".text-block-frame-edge")).toHaveLength(4);
+
+    const frame = field.querySelector<HTMLElement>(".text-block-frame-edge.top")!;
+    fireEvent.pointerDown(frame, { pointerId: 11, clientX: 160, clientY: 165 });
+    fireEvent.pointerMove(stage, { pointerId: 12, clientX: 260, clientY: 165 });
+    expect(field).toHaveStyle({ left: "82px" });
+    fireEvent.pointerMove(stage, { pointerId: 11, clientX: 202, clientY: 165 });
+    fireEvent.pointerUp(frame, { pointerId: 11, clientX: 202, clientY: 165 });
+    await waitFor(() => expect(field).toHaveStyle({ left: "122px" }));
+
+    const resize = field.querySelector<HTMLButtonElement>(".resize-handle")!;
+    fireEvent.pointerDown(resize, { pointerId: 13, clientX: 774, clientY: 315 });
+    fireEvent.pointerCancel(resize, { pointerId: 13, clientX: 774, clientY: 315 });
+    fireEvent.focus(editor);
+    fireEvent.pointerDown(resize, { pointerId: 14, clientX: 774, clientY: 315 });
+    fireEvent.pointerMove(stage, { pointerId: 14, clientX: 804, clientY: 335 });
+    fireEvent.lostPointerCapture(resize, { pointerId: 14 });
+    expect(field).toHaveStyle({ width: "680px", height: "170px" });
+  });
+
+  it("clears selection, editor focus, and passive chrome when clicking notebook whitespace", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    const field = screen.getByTestId("object-block-2");
+    const editor = screen.getAllByRole("textbox", { name: "body text block" })[0];
+    fireEvent.focus(editor);
+    expect(field).toHaveAttribute("data-text-box-state", "editing");
+
+    const scroll = document.querySelector<HTMLElement>(".notebook-scroll")!;
+    fireEvent.pointerDown(scroll, { pointerId: 18, clientX: 4, clientY: 4 });
+
+    await waitFor(() => expect(field).toHaveAttribute("data-text-box-state", "passive"));
+    expect(field).not.toHaveClass("multi-selected");
+    expect(field.querySelector(".text-block-frame")).toBeNull();
+    expect(editor).not.toHaveFocus();
+  });
+});

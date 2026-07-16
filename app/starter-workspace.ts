@@ -5,14 +5,14 @@ export const starterWorkspace: WorkspaceDocument = {
   id: "workspace-main",
   title: "My workspace",
   updatedAt: "2026-07-10T00:00:00.000Z",
+  templateLayouts: [],
   folders: [
     { id: "folder-new-notes", name: "New Notes", parentId: null, order: 0, systemRole: "new-notes" },
     { id: "folder-imported-material", name: "Imported Material", parentId: null, order: 1, systemRole: "imported-material" },
-    { id: "folder-inbox", name: "Inbox", parentId: null, order: 2 },
-    { id: "folder-ideas", name: "Ideas", parentId: null, order: 3 },
-    { id: "folder-knowledge", name: "Knowledge systems", parentId: "folder-ideas", order: 4 },
-    { id: "folder-research", name: "Research", parentId: null, order: 5 },
-    { id: "folder-sources", name: "Sources", parentId: "folder-research", order: 6 },
+    { id: "folder-ideas", name: "Ideas", parentId: null, order: 2 },
+    { id: "folder-knowledge", name: "Knowledge systems", parentId: "folder-ideas", order: 3 },
+    { id: "folder-research", name: "Research", parentId: null, order: 4 },
+    { id: "folder-sources", name: "Sources", parentId: "folder-research", order: 5 },
   ],
   notes: [
     {
@@ -62,7 +62,7 @@ export const starterWorkspace: WorkspaceDocument = {
       ],
     },
     {
-      id: "capture-note", title: "Quick capture", folderId: "folder-inbox", mode: "canvas", font: "Inter",
+      id: "capture-note", title: "Quick capture", folderId: "folder-new-notes", mode: "canvas", font: "Inter",
       lineHeight: 1.55, updatedAt: "2026-07-09T12:00:00.000Z", canvas: { panX: 120, panY: 110, zoom: 0.82 },
       pages: [{
         id: "capture-1", title: "Loose thoughts", template: "dots", strokes: [], regions: [], attachments: [],

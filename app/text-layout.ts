@@ -1,3 +1,4 @@
+import { pointInPolygon, Point } from "./geometry";
 import { Page, TextBlock, Transform } from "./workspace-model";
 
 export type TextWrapExclusion = {
@@ -10,15 +11,25 @@ export type TextWrapExclusion = {
 export type TextPixelRect = { left: number; top: number; right: number; bottom: number };
 export type TextSlice = { start: number; end: number };
 
+/** A lasso selects text by enclosing the character's visual center, not by grazing its line box. */
+export function lassoContainsTextCharacter(rect: TextPixelRect, polygon: Point[]) {
+  return pointInPolygon({ x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 }, polygon);
+}
+
 /** Promote any touched character to its complete whitespace-delimited word. */
-export function expandHitIndexesToWholeWords(text: string, hitIndexes: number[]) {
+export function expandHitIndexesToWholeWords(text: string, hitIndexes: number[], structuralBoundaries: number[] = []) {
   const hits = new Set(hitIndexes);
   const expanded = new Set<number>();
-  for (const match of text.matchAll(/\S+/g)) {
-    const start = match.index ?? 0;
-    const end = start + match[0].length;
-    if (![...hits].some((index) => index >= start && index < end)) continue;
-    for (let index = start; index < end; index += 1) expanded.add(index);
+  const boundaries = [...new Set([0, ...structuralBoundaries.filter((index) => index > 0 && index < text.length), text.length])].sort((a, b) => a - b);
+  for (let boundaryIndex = 1; boundaryIndex < boundaries.length; boundaryIndex += 1) {
+    const segmentStart = boundaries[boundaryIndex - 1];
+    const segmentEnd = boundaries[boundaryIndex];
+    for (const match of text.slice(segmentStart, segmentEnd).matchAll(/\S+/g)) {
+      const start = segmentStart + (match.index ?? 0);
+      const end = start + match[0].length;
+      if (![...hits].some((index) => index >= start && index < end)) continue;
+      for (let index = start; index < end; index += 1) expanded.add(index);
+    }
   }
   return [...expanded].sort((a, b) => a - b);
 }
@@ -91,16 +102,19 @@ export function rectangularTextWrapExclusions(page: Page, block: TextBlock): Tex
   return obstacles.flatMap((obstacle): TextWrapExclusion[] => {
     const left = Math.max(textBounds.left, obstacle.x - gap);
     const right = Math.min(textBounds.right, obstacle.x + obstacle.width + gap);
-    const top = Math.max(textBounds.top, obstacle.y - gap);
-    const bottom = Math.min(textBounds.bottom, obstacle.y + obstacle.height + gap);
-    if (right <= left || bottom <= top) return [];
+    const obstacleTop = obstacle.y - gap;
+    const obstacleBottom = obstacle.y + obstacle.height + gap;
+    const top = Math.max(textBounds.top, obstacleTop);
+    // Keep the obstacle's real lower edge. Clipping it to the current block
+    // height makes the generated float grow with the block it is measuring.
+    if (right <= left || obstacleTop >= textBounds.bottom || obstacleBottom <= top) return [];
     const side = (left + right) / 2 <= (textBounds.left + textBounds.right) / 2 ? "left" : "right";
     const rawWidth = side === "left" ? right - textBounds.left : textBounds.right - left;
     return [{
       side,
       width: Math.max(0, Math.min(rawWidth, block.width - 100)),
       top: top - block.y,
-      height: bottom - top,
+      height: obstacleBottom - top,
     }];
   }).filter((item) => item.width > 0);
 }

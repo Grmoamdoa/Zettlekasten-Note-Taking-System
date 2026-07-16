@@ -3,11 +3,17 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { Workspace } from "../app/workspace";
 
+const openSidebar = async (user: ReturnType<typeof userEvent.setup>) => {
+  if (!screen.queryByRole("complementary", { name: "Workspace" })) {
+    await user.click(screen.getByRole("button", { name: "Toggle sidebar" }));
+  }
+};
+
 describe("folder navigation", () => {
   it("returns from a sidebar folder to the dashboard that launched it, then supports Forward", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
-    await user.click(screen.getByRole("button", { name: "Toggle sidebar" }));
+    await openSidebar(user);
     await screen.findByRole("tree", { name: "Files and folders" });
 
     await user.click(screen.getByRole("button", { name: "Open Ideas folder" }));
@@ -31,7 +37,7 @@ describe("folder navigation", () => {
   it("returns from the file system to the exact note page that launched it", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
-    await user.click(screen.getByRole("button", { name: "Toggle sidebar" }));
+    await openSidebar(user);
     await screen.findByRole("tree", { name: "Files and folders" });
 
     await user.dblClick(screen.getByTestId("note-systems-note"));
@@ -45,14 +51,14 @@ describe("folder navigation", () => {
 
     expect(await screen.findByRole("navigation", { name: "Current location" })).toHaveTextContent("A system for connected thought");
     expect(screen.getByRole("navigation", { name: "Current location" })).toHaveTextContent("Interaction model");
-    expect(screen.getByRole("complementary", { name: "Workspace" })).toHaveClass("is-notebook-autohide");
+    expect(screen.getByRole("complementary", { name: "Workspace" })).toHaveClass("is-autohide");
     expect(screen.getByRole("complementary", { name: "Workspace" })).not.toHaveClass("is-proximity-visible");
   });
 
   it("opens the New Notes folder from the dashboard and shows imported filenames", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
-    await user.click(screen.getByRole("button", { name: "Toggle sidebar" }));
+    await openSidebar(user);
     await screen.findByRole("tree", { name: "Files and folders" });
 
     await user.upload(screen.getByLabelText("Explorer file input"), new File(["source"], "meeting-handout.png", { type: "image/png" }));
@@ -68,14 +74,15 @@ describe("folder navigation", () => {
   it("opens a Workspace Sheet file at its selected explorer location and omits folder link actions", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
-    await user.click(screen.getByRole("button", { name: "Toggle sidebar" }));
+    await openSidebar(user);
     await screen.findByRole("tree", { name: "Files and folders" });
     await user.upload(screen.getByLabelText("Explorer file input"), new File(["source"], "sheet-source.png", { type: "image/png" }));
 
-    if (!screen.queryByRole("tree", { name: "Files and folders" })) await user.click(screen.getByRole("button", { name: "Toggle sidebar" }));
+    if (!screen.queryByRole("tree", { name: "Files and folders" })) await openSidebar(user);
     const tree = screen.getByRole("tree", { name: "Files and folders" });
     const fileRow = (await within(tree).findByText("sheet-source.png")).closest<HTMLElement>("[role=treeitem]")!;
-    await user.click(fileRow);
+    await user.click(within(fileRow).getByRole("button", { name: "Actions for sheet-source.png" }));
+    await user.click(within(screen.getByRole("menu", { name: "sheet-source.png actions" })).getByRole("menuitem", { name: "Go to File" }));
 
     expect(await screen.findByRole("region", { name: "File system" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Imported Material", level: 1 })).toBeInTheDocument();
@@ -94,10 +101,73 @@ describe("folder navigation", () => {
     expect(within(connections).getByRole("menuitem", { name: "Open connection to A system for connected thought" })).toBeInTheDocument();
   });
 
+  it("provides a real All Folders scope and locates exact folder and note records from their actions", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await openSidebar(user);
+    await user.click(screen.getByRole("button", { name: "All Folders" }));
+    const explorer = await screen.findByRole("region", { name: "File system" });
+    expect(screen.getByRole("heading", { name: "All folders", level: 1 })).toBeInTheDocument();
+    expect(within(explorer).getByRole("gridcell", { name: "Knowledge systems" })).toBeInTheDocument();
+
+    await user.click(within(explorer).getByRole("button", { name: "Actions for Knowledge systems" }));
+    await user.click(within(screen.getByRole("menu", { name: "Knowledge systems actions" })).getByRole("menuitem", { name: "Go to File" }));
+    expect(await screen.findByRole("heading", { name: "Ideas", level: 1 })).toBeInTheDocument();
+    expect(screen.getByTestId("explorer-folder-folder-knowledge")).toHaveClass("selected");
+
+    await user.click(within(explorer).getByRole("button", { name: "All notes" }));
+    await user.click(within(explorer).getByRole("button", { name: "Actions for A system for connected thought" }));
+    await user.click(within(screen.getByRole("menu", { name: "A system for connected thought actions" })).getByRole("menuitem", { name: "Go to File" }));
+    expect(await screen.findByRole("heading", { name: "Knowledge systems", level: 1 })).toBeInTheDocument();
+    expect(screen.getByTestId("explorer-note-systems-note")).toHaveClass("selected");
+  });
+
+  it("moves multiple selected files through one destination choice and keeps them selected", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await openSidebar(user);
+    await user.upload(screen.getByLabelText("Explorer file input"), [
+      new File(["a"], "batch-a.txt", { type: "text/plain" }),
+      new File(["b"], "batch-b.txt", { type: "text/plain" }),
+    ]);
+    await user.click(screen.getByRole("button", { name: "Open file system" }));
+    const explorer = await screen.findByRole("region", { name: "File system" });
+    await user.click(within(explorer).getByRole("button", { name: "All files" }));
+
+    fireEvent.click(within(explorer).getByRole("gridcell", { name: "batch-a.txt" }), { ctrlKey: true });
+    fireEvent.click(within(explorer).getByRole("gridcell", { name: "batch-b.txt" }), { ctrlKey: true });
+    await user.click(within(explorer).getByRole("button", { name: "Move 2 selected items" }));
+    const dialog = await screen.findByRole("dialog", { name: "Move 2 selected items" });
+    await user.selectOptions(within(dialog).getByRole("combobox", { name: "Move selected items to" }), "folder-new-notes");
+    await user.click(within(dialog).getByRole("button", { name: "Move items" }));
+
+    expect(await screen.findByRole("heading", { name: "New Notes", level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole("gridcell", { name: "batch-a.txt" })).toHaveClass("selected");
+    expect(screen.getByRole("gridcell", { name: "batch-b.txt" })).toHaveClass("selected");
+  });
+
+  it("uses a note's durable normalized title when a note-origin link creates a new note", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await openSidebar(user);
+    await user.click(screen.getByRole("button", { name: "Open file system" }));
+    const explorer = await screen.findByRole("region", { name: "File system" });
+    await user.click(within(explorer).getByRole("button", { name: "All notes" }));
+    await user.click(within(explorer).getByRole("button", { name: "Link from A system for connected thought" }));
+    const picker = await screen.findByRole("dialog", { name: "Choose a destination" });
+    await user.click(within(picker).getByRole("button", { name: "Create and link a notebook note" }));
+    await user.click(screen.getByRole("button", { name: "Back from file system" }));
+    await user.click(screen.getByRole("button", { name: "Back from file system" }));
+
+    const newNotes = (await screen.findByTestId("folder-folder-new-notes")).parentElement!;
+    expect(newNotes).toHaveTextContent("A system for connected thought");
+    expect(newNotes).not.toHaveTextContent("Untitled note");
+  });
+
   it("keeps file Connections visible when an imported image opens on its notebook page", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
-    await user.click(screen.getByRole("button", { name: "Toggle sidebar" }));
+    await openSidebar(user);
     await screen.findByRole("tree", { name: "Files and folders" });
     await user.dblClick(screen.getByTestId("note-systems-note"));
 

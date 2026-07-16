@@ -2,13 +2,18 @@
 import "fake-indexeddb/auto";
 import { describe, expect, it } from "vitest";
 import { starterWorkspace } from "../app/starter-workspace";
-import { isWorkspaceDocument, WORKSPACE_SCHEMA_VERSION } from "../app/workspace-model";
+import { isWorkspaceDocument, migrateLegacyWorkspace, migrateWorkspaceV2, WORKSPACE_SCHEMA_VERSION } from "../app/workspace-model";
 import { createWorkspaceStorage } from "../app/workspace-storage";
+import { applyTemplateLayout, createTemplateField, saveTemplateLayout } from "../app/template-layout-model";
 
 const makeStorage = (name: string) => createWorkspaceStorage({
   schemaVersion: WORKSPACE_SCHEMA_VERSION,
   databaseName: name,
   validate: isWorkspaceDocument,
+  migrations: [
+    { from: 1, to: WORKSPACE_SCHEMA_VERSION, migrate: migrateLegacyWorkspace },
+    { from: 2, to: WORKSPACE_SCHEMA_VERSION, migrate: migrateWorkspaceV2 },
+  ],
 });
 
 describe("workspace storage", () => {
@@ -23,6 +28,7 @@ describe("workspace storage", () => {
     workspace.notes[0].pages[1].blocks[1].fontSize = 20;
     workspace.notes[0].pages[1].blocks[1].lineHeight = 1.4;
     workspace.links[0].target.pdfPage = 37;
+    workspace.links.push({ id: "external-link", source: { kind: "page", id: "systems-1", noteId: "systems-note", pageId: "systems-1" }, target: { kind: "web", id: "https://openai.com/research" }, label: "openai.com/research", context: "External source", createdAt: "2026-07-16T00:00:00.000Z" });
     await store.saveWorkspace(workspace);
     await store.putAttachment({ id: "asset-1", blob: new Blob(["pdf bytes"], { type: "application/pdf" }), name: "source.pdf" });
     const loaded = await store.loadWorkspace(starterWorkspace);
@@ -33,21 +39,81 @@ describe("workspace storage", () => {
     expect(loaded.workspace.notes[0].pages[1].blocks[1]).toMatchObject({ fontFamily: "Source Serif 4", fontSize: 20, lineHeight: 1.4 });
     expect(loaded.workspace.notes[0].pages[0].blocks[1].html).toContain("background-color:#fff0a8");
     expect(loaded.workspace.links[0].target.pdfPage).toBe(37);
+    expect(loaded.workspace.links.find((link) => link.id === "external-link")?.target).toEqual({ kind: "web", id: "https://openai.com/research" });
     expect(await attachment?.blob.text()).toBe("pdf bytes");
     store.close();
   });
 
   it("round-trips a portable workspace without changing IDs", async () => {
     const source = makeStorage(`lattice-source-${crypto.randomUUID()}`);
-    await source.saveWorkspace(starterWorkspace);
+    const workspace = structuredClone(starterWorkspace);
+    workspace.links.push({ id: "portable-external-link", source: { kind: "page", id: "systems-1", noteId: "systems-note", pageId: "systems-1" }, target: { kind: "web", id: "https://example.com/guide" }, label: "example.com/guide", context: "Portable external source", createdAt: "2026-07-16T00:00:00.000Z" });
+    await source.saveWorkspace(workspace);
     await source.putAttachment({ id: "asset-roundtrip", blob: new Blob(["image"], { type: "image/png" }), name: "image.png" });
-    const portable = await source.exportPortable({ workspace: starterWorkspace });
+    const portable = await source.exportPortable({ workspace });
 
     const destination = makeStorage(`lattice-destination-${crypto.randomUUID()}`);
     const imported = await destination.importPortable(portable);
     expect(imported.workspace.notes[0].pages[0].blocks[0].id).toBe("block-1");
+    expect(imported.workspace.links.find((link) => link.id === "portable-external-link")?.target.id).toBe("https://example.com/guide");
     expect(await (await destination.getAttachment("asset-roundtrip"))?.blob.text()).toBe("image");
     source.close(); destination.close();
+  });
+
+  it("round-trips layout definitions and generated-field provenance through the .lattice entry path", async () => {
+    const source = makeStorage(`lattice-layout-source-${crypto.randomUUID()}`);
+    const saved = saveTemplateLayout(structuredClone(starterWorkspace), {
+      name: "Portable ruled layout",
+      target: { kind: "built-in", template: "ruled" },
+      instantiateOnNewPage: true,
+      pages: [{ sourcePage: "all", guides: [{ id: "baseline", axis: "y", position: 192, kind: "baseline" }], fields: [createTemplateField({ id: "portable-field", name: "Portable field", rect: { x: 96, y: 150, width: 310, height: 48 }, fontFamily: "Georgia", fontSize: 19, color: "#2468ac", verticalAlign: "middle", overflow: "clip", padding: { top: 7, right: 9, bottom: 11, left: 13 } })] }],
+    });
+    const applied = applyTemplateLayout(saved.workspace, saved.layout.id, ["systems-1"]).workspace;
+    const original = applied.notes[0].pages[0].blocks.find((block) => block.templateField?.fieldId === "portable-field")!;
+    await source.saveWorkspace(applied);
+    const portable = await source.exportPortable({ workspace: applied });
+    const destination = makeStorage(`lattice-layout-destination-${crypto.randomUUID()}`);
+    const imported = await destination.importPortable(portable);
+    const layout = imported.workspace.templateLayouts.find((candidate) => candidate.id === saved.layout.id)!;
+    const restored = imported.workspace.notes[0].pages[0].blocks.find((block) => block.templateField?.fieldId === "portable-field")!;
+
+    expect(layout).toMatchObject({
+      id: saved.layout.id,
+      instantiateOnNewPage: true,
+      pages: [{ sourcePage: "all", guides: [{ id: "baseline", axis: "y", position: 192 }], fields: [expect.objectContaining({ id: "portable-field", color: "#2468ac", verticalAlign: "middle", overflow: "clip", padding: { top: 7, right: 9, bottom: 11, left: 13 } })] }],
+    });
+    expect(restored.id).toBe(original.id);
+    expect(restored.templateField).toEqual(original.templateField);
+    expect(restored).toMatchObject({ fontFamily: "Georgia", fontSize: 19, color: "#2468ac", verticalAlign: "middle", overflow: "clip" });
+    source.close(); destination.close();
+  });
+
+  it("migrates schema-v2 IndexedDB records and portable imports through their storage entry paths", async () => {
+    const name = `lattice-v2-${crypto.randomUUID()}`;
+    const store = makeStorage(name);
+    await store.saveWorkspace(starterWorkspace);
+    const legacy = structuredClone(starterWorkspace) as unknown as { [key: string]: unknown; schemaVersion: number; templateLayouts?: unknown };
+    legacy.schemaVersion = 2;
+    delete legacy.templateLayouts;
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(name);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction("workspaces", "readwrite");
+      transaction.objectStore("workspaces").put({ key: "active", schemaVersion: 2, updatedAt: new Date().toISOString(), data: legacy });
+      transaction.oncomplete = () => resolve(); transaction.onerror = () => reject(transaction.error);
+    });
+    database.close();
+    const loaded = await store.loadWorkspace(starterWorkspace);
+    expect(loaded).toMatchObject({ source: "indexeddb", migrated: true });
+    expect(loaded.workspace).toMatchObject({ schemaVersion: WORKSPACE_SCHEMA_VERSION, templateLayouts: [] });
+
+    const portable = JSON.stringify({ format: "lattice-workspace", formatVersion: 1, schemaVersion: 2, exportedAt: new Date().toISOString(), workspace: legacy, attachments: [] });
+    const imported = await store.importPortable(portable, { persist: false });
+    expect(imported).toMatchObject({ migrated: true, workspace: { schemaVersion: WORKSPACE_SCHEMA_VERSION, templateLayouts: [] } });
+    store.close();
   });
 
   it("rejects invalid portable files without replacing the saved workspace", async () => {

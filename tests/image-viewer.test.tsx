@@ -4,17 +4,23 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Workspace } from "../app/workspace";
 
+const openSidebar = async (user: ReturnType<typeof userEvent.setup>) => {
+  if (!screen.queryByRole("complementary", { name: "Workspace" })) {
+    await user.click(screen.getByRole("button", { name: "Toggle sidebar" }));
+  }
+};
+
 describe("standalone image viewer", () => {
   it("opens local images in-app with button and trackpad zoom", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
     await waitFor(() => expect(document.querySelector(".dashboard-content")).toHaveAttribute("aria-busy", "false"));
-    await user.click(await screen.findByRole("button", { name: "Toggle sidebar" }));
+    await openSidebar(user);
     await screen.findByRole("tree", { name: "Files and folders" });
     await user.upload(screen.getByLabelText("Explorer file input"), new File(["image"], "diagram.png", { type: "image/png" }));
 
     await screen.findAllByText("diagram.png");
-    if (!screen.queryByRole("tree", { name: "Files and folders" })) await user.click(screen.getByRole("button", { name: "Toggle sidebar" }));
+    if (!screen.queryByRole("tree", { name: "Files and folders" })) await openSidebar(user);
     const fileName = within(screen.getByRole("tree", { name: "Files and folders" })).getByText("diagram.png");
     await user.click(fileName.closest<HTMLElement>("[role=treeitem]")!);
     const explorer = await screen.findByRole("region", { name: "File system" });

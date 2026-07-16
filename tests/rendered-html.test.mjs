@@ -22,7 +22,10 @@ test("server-renders the Lattice workspace", async () => {
   const html = await response.text();
   assert.match(html, /<title>Lattice — Connected notes<\/title>/i);
   assert.match(html, /A system for connected thought/);
-  assert.doesNotMatch(html, /<aside[^>]*aria-label="Workspace"/);
+  // The current documented sheet behavior keeps this element mounted so the
+  // edge-proximity reveal works immediately after hydration; CSS starts it
+  // visually auto-hidden on the dashboard.
+  assert.match(html, /<aside[^>]*class="[^"]*left-panel[^"]*is-autohide[^"]*"[^>]*aria-label="Workspace"/);
   assert.match(html, /aria-label="Toggle sidebar"/);
   assert.match(html, /References/);
   assert.match(html, /Ruled notebook/);
@@ -84,6 +87,9 @@ test("keeps the complete local-first V1 capabilities wired", async () => {
   assert.match(styles, /\.workspace-menu \.wrap-preference \{[^}]*height:\s*31px;/s);
   assert.doesNotMatch(styles, /\.workspace-menu \.wrap-preference \{[^}]*border-block:/s);
   assert.match(styles, /\.topbar:hover, \.topbar:focus-within \{[^}]*width:\s*max-content;[^}]*padding:\s*3px 5px;/s);
+  assert.match(workspace, /const inRevealZone = event\.clientX <= 48/);
+  assert.doesNotMatch(workspace, /sidebarRevealTimerRef/);
+  assert.match(styles, /\.left-panel\.is-autohide \{[^}]*opacity:\s*0;[^}]*pointer-events:\s*none/s);
   assert.doesNotMatch(styles, /\.topbar > \.menu-button \{[^}]*position:\s*absolute;/s);
   assert.match(styles, /\.rich-editor \{[^}]*overflow:\s*clip;/s);
   assert.match(styles, /\.drawing-layer\.has-links \{[^}]*pointer-events:\s*none;/s);

@@ -1,5 +1,212 @@
 # Lattice V1 project plan
 
+## Current work: canvas text-box interaction reliability
+
+- [x] Add an invisible 8px selected/editing frame so every text-box edge can drag without intercepting the central rich-text editor, links, or controls
+- [x] Make resize/move pointer cleanup resilient to direct up, cancel, lost capture, and unrelated second-pointer movement
+- [x] Clear selection, focused-editor state, DOM focus, and passive selection chrome when the notebook margin is clicked
+- [x] Keep temporary wrap floats out of canonical authored markup, stabilize selection offsets during float rebuilds, and use flow layout so floats actually shape text
+- [x] Add focused regressions and run focused, type, and lint checks
+
+Selected or editing text boxes now expose a transparent, inward 8px perimeter hit band; the band is not rendered in passive reading state, and it leaves the central editor, inline links, resize/rotate controls, and drag affordance untouched. Pointer gestures retain a single active pointer, release capture on every terminal path, and cannot be mutated by an unrelated pointer. Clicking the notebook margin clears object selection, multi-selection, editor state, and DOM focus so passive text boxes cannot retain dashed or linked-object chrome.
+
+Wrap exclusions now live in a block flow context rather than a flex formatting context, allowing their `shape-outside` geometry to affect text. Before a temporary float is rebuilt, the editor records a selection as authored-text offsets and restores it after insertion; authored/model comparison also uses canonical browser-parsed HTML to avoid harmless markup normalization resetting the editor.
+
+Focused verification completed 2026-07-16: `npx vitest run tests/canvas-geometry.test.tsx tests/rich-text-layout.test.tsx` passed 24/24; `npx tsc --noEmit` and `npm run lint` passed. Main-workspace integration then passed `npm test`: the production build, 2/2 rendered-server checks, and 14 Vitest files with 152/152 tests. The full gate exposed and corrected a zero-size JSDOM frame-hit edge case without changing real browser hit geometry. The isolated worktree required `npm ci --ignore-scripts`; npm reported 16 pre-existing dependency-audit advisories, with no audit or dependency changes made.
+
+## Current work: live font-size toolbar updates
+
+- [x] Apply a valid font-size change while the size input remains focused
+- [x] Keep the typed draft and existing Enter/blur clamping behavior for incomplete or out-of-range values
+- [x] Coalesce live size edits into one ordinary Undo step
+- [x] Add a focused regression and verify the running app updates the box and editor immediately
+- [x] Run the complete production-build and regression gate
+
+Font-size edits now apply on each valid in-range input event, so the selected text box and its contenteditable editor update before the toolbar loses focus. Live changes share one interaction boundary and therefore remain one Undo operation; empty, invalid, and out-of-range drafts still wait for Enter or blur before the existing 8–96px clamp is applied.
+
+Final verification on 2026-07-16: `npx vitest run tests/workspace-ui.test.tsx` passed 38/38; `npx tsc --noEmit` and `npm run lint` passed; live preview verification showed a focused box move from 24px to 31px while the size input retained focus, and Undo restored 24px; `npm test` passed the production build, 2/2 rendered-server checks, and 14 Vitest files with 152/152 tests. No further work remains for this correction.
+
+## Current work: Phandalin linked-note layout feedback loop
+
+- [x] Trace the live Lost Mine → Part 1 → Phandalin failure to self-inflating wrap-float measurement
+- [x] Make generated wrap floats end at stable obstacle geometry and add float-aware overflow measurement
+- [x] Add focused rich-text regression for the Phandalin linked content and repeated grow sequence
+- [x] Run the complete automated gates
+- [x] Repeat the exact navigation, Back/Forward, and rich-text auto-growth checks in Safari
+
+The remaining update-depth failure was not caused by the navigation setters named by the stale source map. On the Phandalin path, `rectangularTextWrapExclusions` clipped an obstacle to the current block bottom, and `installWrapExclusions` then rendered that exclusion as a float as tall as the current editor content box. Wrapped content could therefore extend the measured height, which enlarged the block, which enlarged the float, producing a strictly increasing height request that bypassed the earlier equal-height guard.
+
+The correction keeps the obstacle's real lower edge, sizes each layout-only float to the stable exclusion extent, and measures overflow from authored rendered text rather than a generated exclusion's height. When exclusions are present, text ranges/elements are measured after float layout; raw `scrollHeight` remains the no-exclusion fallback. Height requests are deferred and coalesced to one animation frame per block, so valid mount-time corrections cannot recurse synchronously through layout effects.
+
+Final verification on 2026-07-16: `npx tsc --noEmit` and `npm run lint` passed. `npm test` passed after the production build, 2/2 rendered-server checks, and 14 Vitest files with 149/149 tests passing. In Safari, three exact Lost Mine → Part 1 → first Phandalin journeys rendered **Phandalin Page 1** with no runtime overlay; the Back/Forward round trip also returned to Phandalin cleanly. A live edit grew the affected block from 892px to 1009px (+117px; editor 882px to 999px), then Undo restored the original content with the marker absent, **Saved locally**, and no overlay.
+
+## Current work: wrapped text auto-grow update loop
+
+- [x] Trace the maximum-update-depth failure to wrapped grow fields
+- [x] Size wrap floats to the editor content box instead of its padded outer height
+- [x] Make page updates and text-height requests idempotent against the latest workspace state
+- [x] Run focused rich-text, type, lint, build, and live-browser verification
+
+Wrapped text exclusions are floated inside the rich-text editor. Their height follows the rendered content box (excluding vertical padding), preventing the exclusion itself from manufacturing permanent overflow. A live Safari reproduction nevertheless showed that repeated layout/resize notifications could still schedule the same grow-height update using a render-captured height. Page updates now return the existing workspace state when the latest stored block already satisfies the request, stopping redundant layout commits and the resulting React update-depth loop.
+
+Verification completed 2026-07-16: `npx tsc --noEmit`, `npm run lint`, and `npm run build` passed; `npx vitest run tests/rich-text-layout.test.tsx tests/workspace-ui.test.tsx` passed 52/52. In live Safari, reloading the same `localhost:3000` app removed the React error overlay. Appending five lines to the previously affected rich-text block expanded it normally with no runtime error; Undo plus a reload restored the original note and reported **Saved locally**.
+
+Follow-up verification on 2026-07-16 after the error was reported again found that Safari was still displaying the pre-fix Vite development overlay. Its stack mapped `workspace.tsx:1026` and `:1069` to the old auto-grow code, while those lines in the current source are unrelated navigation setters. Reloading the existing Safari tab loaded the current bundle, cleared the overlay, and opened the previously affected **Shim Sham** note without recurrence. A fresh `npx tsc --noEmit` plus the focused rich-text/workspace run passed 52/52. This follow-up was therefore a stale development-page state, not a user-action error or a newly reproduced code defect.
+
+## Consolidated usability correction — completed 2026-07-16
+
+- [x] Make font-size entry, whole-box typography, Undo, and long-line wrapping reliable
+- [x] Restore Page Settings and add safe web-link destinations plus notebook-wide Connections
+- [x] Separate blue authored-link journeys from structural filesystem breadcrumbs
+- [x] Repair canonical overlap wrapping, image resizing, off-page controls, and passive text-box outlines
+- [x] Normalize note names, complete Go to File, add All Folders, simplify the starter workspace, and make batch moves atomic
+- [x] Route dashboard imports directly to Imported Material while retaining notebook import choices
+- [x] Complete the integrated build, type, lint, regression, and test-state-isolation gate
+
+All requested corrections are integrated in the parent workspace. Formatting keeps an editor's last valid range available while toolbar controls have focus, but tracks actual editor focus separately so reading-mode outlines still become passive. Workspace UI tests now clear their own IndexedDB workspace record before each case, preventing page-creation tests from contaminating later filmstrip assertions while preserving within-test reload coverage.
+
+Authoritative final-tree evidence (2026-07-16): `npm test` exits 0 after the production build, 2/2 rendered-server checks, and 14 Vitest files with 146/146 tests passing. `npm run lint`, `npx tsc --noEmit`, and `git diff --check` all exit 0. This supersedes the scoped worker notes below that intentionally deferred the full suite or reported persisted-test-state leakage.
+
+## Current work: dashboard source imports
+
+- [x] Route dashboard-initiated material imports directly to Imported Material
+- [x] Keep notebook imports on the existing template-or-element decision flow
+- [x] Add focused dashboard-versus-notebook import coverage
+
+Dashboard imports now create standalone source-file records in Imported Material without exposing notebook placement/template choices. Imports initiated from within a notebook retain the existing explicit background, saved-layout, analysis, and separate-element options. Focused verification on 2026-07-16: `npx vitest run tests/notebook-templates.test.tsx` passed 6/6, including dashboard PNG/PDF routing and the notebook decision dialog.
+
+## Current work: filesystem navigation, lean starter structure, and atomic multi-move
+
+- [x] Normalize durable note titles at creation, rename, migration, and default normalization without replacing legitimate fallback labels
+- [x] Make every file-system item menu—including folders, notes, files, and PDF file context—offer stable **Go to File** navigation
+- [x] Add a real **All Folders** scope that lists the full folder hierarchy without creating a synthetic folder
+- [x] Remove Inbox from the fresh starter workspace while preserving legacy Inbox folders, IDs, contents, and links during migration/load
+- [x] Replace prompt-by-prompt moves with one destination picker, whole-selection validation, and one atomic undoable update for multi-selection and drag/drop
+- [x] Parent consolidated verification: broader regression suite and final integration review
+
+Compatibility: new workspaces place Quick capture in **New Notes** and no longer create an Inbox. Existing workspaces and legacy imports retain their Inbox records unchanged, so stored folder IDs and links never need rewriting. A batch move validates each selected item before committing: protected system folders cannot be moved, a folder cannot move into itself or a descendant, and a folder cannot be moved together with one of its descendants. Valid moves preserve stable IDs/links and keep the moved selection visible in its destination.
+
+Focused evidence (2026-07-16): `npx tsc --noEmit` passed. `npx vitest run tests/workspace-model.test.ts tests/folder-navigation.test.tsx` passed 40/40, including durable whitespace/fallback title handling, legacy Inbox retention, All Folders, Go to File for folders and notes, multi-file destination selection and retained selection, atomic move rollback/cycle/system-folder rejection, and durable note-origin link naming. Parent integration then passed the authoritative 146/146-test gate recorded above.
+
+## Current work: canvas overlap reflow and recoverable controls
+
+- [x] Reflow overlapping text around canonical obstacle slices at every notebook zoom
+- [x] Keep selected text-box controls reachable at page edges and recover geometry only when manipulated
+- [x] Restore visible image resize handles, aspect-lock resizing, and cancelled-pointer cleanup
+- [x] Make text-box chrome explicitly passive, selected, or editing rather than depending on focus state
+- [x] Run the focused geometry, rich-text, precision, and TypeScript checks
+
+Text wrapping now uses page-coordinate `shape-outside` float slices instead of flex-incompatible spacers or an initial-glyph filter, so a prior reflow cannot push later text into a previously ignored obstacle. Stored over-bound geometry remains visually untouched while reading; selecting it presents inward control proxies, and a move, resize, rotate, or keyboard transform recovers the object into the notebook page bounds. Image cards no longer override their resize/rotate affordances, Shift preserves their current aspect ratio, and cancelled/lost pointer capture clears the active gesture. Text boxes expose a deliberate passive/selected/editing state, leaving no reading-mode editing outline.
+
+Focused evidence (2026-07-16): `npx tsc --noEmit` passed; `npx vitest run tests/canvas-geometry.test.tsx` passed 5/5; `npx vitest run tests/rich-text-layout.test.tsx tests/precision-workspace.test.tsx` passed 19/19. The geometry coverage explicitly compares 50% and 200% canonical wrap slices, verifies no passive recovery mutation, exercises edge-control proxy/recovery, tests image pointer cancellation plus Shift aspect lock, and asserts the explicit passive outline state. No full suite was run for this scoped correction.
+
+## Current work: reliable rich-text editing, history, and wrapping
+
+- [x] Keep font-size input as an editable draft and commit only on Enter or blur
+- [x] Apply whole-box type changes consistently while preserving non-typographic inline formatting
+- [x] Coalesce rich-text typing into one Undo step without competing with native input history
+- [x] Wrap unbroken long strings and URLs inside text-box bounds
+- [ ] Repeat the focused font-size replacement check in live Safari before closing the prior Safari-only acceptance note
+
+Completed in the implementation worktree on 2026-07-16. Font-size input now permits select-all replacement and temporary blank/intermediate values without applying or clamping them until Enter/blur. When a box, rather than a text range, is the formatting context, its font-size/family is applied at block level and matching inline overrides are removed while bold, color, highlights, and links remain. Focused rich-text edits establish one application-history boundary; Undo first finalizes that boundary, preserves a compatible focused caret range, and does not intercept native Undo in ordinary inputs. Text blocks use box-sizing and aggressive word wrapping so URLs and other unbroken tokens stay within their bounds.
+
+Focused evidence: `npx vitest run tests/rich-text-layout.test.tsx` passed 13/13; individual focused `tests/workspace-ui.test.tsx` cases for whole-selection size Undo, draft commit/clamping, mixed-format whole-box size, and repeated-typing Undo each passed. `npx tsc --noEmit` passed. Parent integration corrected the toolbar-focus interaction and isolated IndexedDB state between UI cases; the complete 146/146-test gate now passes.
+
+## Current work: safer external links and notebook-wide connections
+
+- [x] Make Page Settings open the Connections inspector without its opening pointer event closing it
+- [x] Accept normalized `http(s)` and unambiguous bare-domain targets while rejecting unsupported, malformed, and credential-bearing schemes
+- [x] Persist external targets as durable web connection records and preserve them through IndexedDB and `.lattice` round-trips
+- [x] Add a de-duplicated notebook-wide Connections section for links on other notebook pages, with exact source/destination navigation and scope labels
+- [x] Keep filesystem crumbs structurally distinct from the link journey and mark link-path segments blue in the long-trace popover
+- [x] Run focused model, storage, UI, type, and lint verification
+
+External links use the existing connection model with a `web` target whose ID is the canonical URL; this does not require a storage-schema change. The destination picker accepts explicit `http://` or `https://` URLs and conventional bare domains (including a numeric port), normalizes bare links to HTTPS, and rejects `javascript:`, `data:`, `file:`, credentials, whitespace, malformed input, and ambiguous protocol-like input. Activation validates once more and opens the destination in a new tab with `noopener,noreferrer`, leaving Lattice's Back/Forward journey unchanged.
+
+The Connections inspector retains concise current-page and direct-note sections, then adds **Connections across this notebook** for records on other pages. A record is shown only once across those sections. Its direction and scope label distinguish a direct note link, page link, page/object link, filesystem link, or web link; activation follows the exact opposite endpoint for incoming records and the target for outgoing records.
+
+The navigation-trace design decision is recorded in [`design-concepts/navigation-trace/README.md`](./design-concepts/navigation-trace/README.md): filesystem breadcrumbs remain the structural path, while blue trace segments communicate authored link traversal. The scrollable trace popover now exposes both layers without conflating them.
+
+Focused verification completed on 2026-07-16: `npx tsc --noEmit` and `npm run lint` passed; `npx vitest run tests/workspace-model.test.ts tests/workspace-storage.test.ts` passed 33/33; the targeted web-link, Page Settings, and notebook-wide Connections interactions passed 3/3; and the long navigation-trace interaction passed 1/1. Parent integration isolated IndexedDB state between UI cases, and the complete workspace UI file plus authoritative 146/146-test gate now pass.
+
+## Current work: template-aware precision text layouts
+
+- [x] Add durable, portable writing-layout definitions for built-in and imported PNG/PDF templates
+- [x] Make manual text-box creation and multi-box arrangement fast, baseline-precise, and zoom-independent
+- [x] Add a reusable layout designer with page-aware application, idempotency, and authored-content protection
+- [x] Add local, reviewable field suggestions for fillable/vector PDFs and raster/scanned templates
+- [x] Complete the final repository-wide build, type, lint, regression, and acceptance audit
+
+The implementation contract, architecture, interaction behavior, detection pipeline, delivery milestones, tests, and completion gates are defined in [`TEMPLATE_TEXT_LAYOUT_IMPLEMENTATION_PLAN.md`](./TEMPLATE_TEXT_LAYOUT_IMPLEMENTATION_PLAN.md). The safe default for unknown templates is background-only use. Automatic analysis proposes fields for confirmation; accepted layouts then reproduce deterministically across their configured notebook pages without paid services or hidden network dependencies.
+
+### Execution log — 2026-07-14
+
+- [x] Milestone 1 complete: schema-v3 layout/provenance model, migration, deterministic application, and model/storage coverage
+- [x] Milestone 2 complete: precision editor interactions, shared snapping, baseline measurement, and multi-box editing
+- [x] Milestone 3 complete: page-aware designer, import choices, saved-layout application scopes, and synchronization review
+- [x] Milestone 4 complete: local PDF/raster analysis, per-source-page review, worker lifecycle, caching, and cancellation
+- [x] Milestone 5 complete: final repository-wide gates and completion-criterion audit
+
+The feature implementation is complete in the working tree. Existing unrelated UI, rich-text, test, and plan changes were preserved throughout the work.
+
+Milestone 1 evidence (2026-07-14): `npx tsc --noEmit` passed; `npx vitest run tests/template-layout.test.ts tests/workspace-model.test.ts tests/workspace-storage.test.ts` passed 35/35. The new focused coverage validates schema rejection, durable color/provenance, current-page idempotency, safe authored/customized preservation, confirmed missing-field removal vs detachment, built-in and multi-page PDF source mapping, new-page instantiation, canonical raster/PDF transform behavior, and actual IndexedDB plus `.lattice` schema-v2 migration entry paths. Layout normalization now removes malformed optional layouts/field metadata while leaving legacy authored page content intact.
+
+Milestone 2 evidence (2026-07-14): `npx vitest run tests/precision-workspace.test.tsx` passes 7/7. It drives notebook pointer gestures at 50%, 78%, 100%, 150%, and 200%, with exactly equal canonical creation geometry; verifies the screen-space tiny-drag fallback, live guide/measurement lifecycle, Alt bypass, Shift axis lock, group motion, and right/bottom anchored resize. It also compares the DOM first-line baseline marker against the shared 1px border + 4px chrome and measured text offset at every required zoom. Snapping candidates are pre-indexed at gesture start; the 420-field, 120-move pure timing gate remains below 16ms per move.
+
+Milestone 3 evidence (2026-07-14): `npx vitest run tests/template-layout-designer.test.tsx` passes 4/4, covering real-surface 50%-scale resize anchoring, snapped/direct drawing with live measurement and Alt fallback, marquee/group operations plus keyboard nudge/duplicate/delete, and independent suggestion review/navigation for each source page. The safe import decision exposes Background only by default, explicit saved-layout scopes, and Suggest writing fields; focused import/PDF expansion coverage confirms a background-only page has no fields, discovered source pages retain authored content, and explicit all-scope layouts are applied only to correct new source pages.
+
+Milestone 4 evidence (2026-07-14): `npx vitest run tests/template-analysis.test.tsx` passes 5/5. A mocked two-page PDF exercises PDF.js viewport-coordinate conversion, form widget, vector label/rule, and raster fallback extraction; it proves separate per-source-page cache reuse and targeted invalidation. The same suite proves worker progress/result caching and termination without cache on abort, direct PDF/image abort behavior, and PNG/PDF import-review cancellation leaving the post-import workspace with zero generated fields. Raster cell/rule analysis is local and emits reviewed guides/suggestions.
+
+Durability evidence (2026-07-14): `npx vitest run tests/workspace-model.test.ts tests/workspace-storage.test.ts tests/template-layout.test.ts tests/template-analysis.test.tsx` passes 49/49; `npx vitest run tests/precision-workspace.test.tsx tests/workspace-ui.test.tsx` passes 38/38. The former adds page duplication with fresh block IDs and preserved template provenance, atomic save/apply/revise/synchronize undo/redo states, and actual `.lattice` export/import preservation of layout fields, guides, style, and provenance. The whole-selection formatting assertion now checks exact authored HTML equality rather than incorrectly assuming existing color/highlight spans are absent.
+
+Application-scope evidence (2026-07-14): `npx vitest run tests/pdf-notebook.test.tsx tests/workspace-ui.test.tsx` passes 40/40. The rendered UI creates a saved one-field layout, applies it independently to the current page, a selected page, and all matching ruled pages, preserves authored text, and proves repeated application is idempotent. The PDF import workflow discovers three source pages and verifies that explicit **Current imported page** and **All imported matching pages** choices adapt the saved layout only to the requested pages.
+
+Final automated gate evidence (authoritative final-tree run, 2026-07-14): `npx tsc --noEmit` exits 0; `npm run lint` exits 0 with no warnings; and `npm test` exits 0 after the production build, 2/2 rendered-server smoke checks, and 13 Vitest files with 126/126 tests passing. This supersedes all earlier partial-gate counts.
+
+Live acceptance status (2026-07-14): an in-app browser run verified a ruled-template layout could be saved, safely applied, automatically instantiated on a newly created page, edited, and recovered with its authored text after a reload. Imported-file paths are covered through rendered user-upload integration tests—PNG/PDF Background only, saved-layout current/all scopes over discovered PDF source pages, and Suggest writing fields review/cancellation. A second native file-picker run was not attempted after the OS-level Computer Use session was explicitly stopped; this is an automation-environment limitation, not an untested product code path.
+
+Completion audit (2026-07-14): every feature criterion in the implementation plan now has current-worktree evidence. Precision placement is zoom-independent and baseline-aware; built-in and imported template families have explicit background/layout/suggestion paths; current, selected, and matching scopes are deterministic and idempotent; authored/customized content is protected; analysis is local, reviewable, cancellable, cached, and worker-backed; and layouts/provenance survive history, page operations, migration, reload, and portable workspace round-trips. No unresolved regression remains in the final automated gates.
+
+## Current work: persistent sidebar auto-hide
+
+- [x] Restore the Workspace Sheet's default mounted state for dashboard and notebook proximity reveal
+- [x] Preserve the mounted auto-hide sheet after ordinary outside clicks
+- [x] Verify initial and reload behavior
+
+The Workspace Sheet is now available through its edge proximity zone immediately after launch and reload, rather than requiring the toolbar toggle to mount it first. It remains mounted but visually auto-hidden, and outside clicks return it to that auto-hidden state instead of disabling it. Focused workspace, navigation, image, template, and PDF verification passed 50/50 on 2026-07-14.
+
+## Current work: notebook formatting toolbar shortened at launch
+
+- [x] Start the notebook's floating formatting toolbar in its shortened state
+- [x] Preserve its expand/collapse toggle and dragging behavior
+- [x] Run the focused toolbar regression
+
+The floating formatting toolbar now opens shortened by default on notebook notes. Its existing expansion toggle and draggable position remain unchanged. Focused UI verification passed 31/31 on 2026-07-14.
+
+## Current work: workspace sheet closed at launch
+
+- [x] Initialize the Workspace Sheet/sidebar as closed when the app launches
+- [x] Preserve existing dismissal, manual toggle, and dashboard/notebook proximity auto-hide behavior
+- [x] Update startup and auto-hide interaction regressions
+- [x] Run focused and complete verification
+
+The Workspace Sheet now stays closed on launch and reload so the dashboard remains distraction-free. Its existing toolbar toggle, close control, outside-click dismissal, and dashboard/notebook proximity hiding behavior remain unchanged once opened. Focused Workspace, folder navigation, image-viewer, notebook-template, and PDF regressions pass 50/50. Complete verification on 2026-07-14 passed the production build, both server-render checks, all 89 Vitest tests across 9 files, TypeScript, and ESLint.
+
+## Current work: freehand single-word lasso regression
+
+- [x] Inspect the failed Characters → Xalia lasso in the live Safari workspace
+- [x] Trace the over-selection to erased rendered-line boundaries, character line-box edge intersection, and block-spanning anchor markup
+- [x] Select text only when the lasso encloses a character's visual center
+- [x] Render multi-line selections as valid per-line inline anchors with shared durable metadata
+- [x] Verify focused regressions, production build, type checking, and lint
+- [x] Remove the persisted incorrect Xalia/Roskil/Tiberius link and repeat the live freehand Xalia test
+
+Reproduced on 2026-07-14. A freehand loop intended for only `Xalia` created one durable range spanning `Xalia`, `Roskil`, and `Tiberius`; the final word `Lament` remained plain. The first correction made hit-testing require meaningful character enclosure and made cross-block anchors valid, but a second live Xalia-only test still selected the same three words. That result isolated the primary over-selection defect: browser `textContent` concatenated the three block lines as `XaliaRoskilTiberius Lament`, so whole-word promotion treated the first three rendered lines as one non-whitespace word. Character rectangle edge contact and invalid block-spanning anchor markup were additional precision and styling defects.
+
+Whole-word expansion now receives structural boundaries whenever the rich-text walker moves between rendered block containers, preserving word breaks even when `textContent` omits them. Text lasso hit-testing also requires the visual center of a rendered character to fall inside the polygon before whole-word promotion, so merely grazing the tall line box of a neighboring line no longer selects that word. Range rendering wraps each participating DOM text segment in its own valid inline anchor while reusing the same durable source identity, keeping multi-line selections consistently blue without nesting block elements inside an anchor.
+
+The focused rich-text suite passes 11/11, including structural rendered-line boundaries, neighboring-line grazing, and valid multi-line anchor reconstruction. The production build and both server-render checks pass, as do TypeScript and ESLint. The complete Vitest run passes 87/88; its only failure is the previously documented Focus Preview reset timing assertion (`media.scrollTop`), which passes when run alone and does not exercise lasso selection or inline links. The user removed the malformed link and confirmed on 2026-07-14 that a fresh Xalia-only freehand lasso worked in the live app.
+
 ## Current work: Safari-safe precise text links
 
 - [x] Reproduce the Characters → Xandala failure through the live Safari UI
@@ -478,6 +685,24 @@ Final verification on 2026-07-13 passed: `npm test` completed its production bui
 
 Honest limitations: visual fidelity is acceptance-tested by live reference comparison rather than an automated pixel-diff suite. The in-app browser could not reliably send Shift+Enter to a contentEditable anchor because its automation focus changed during the locator action, so that exact path remains covered by interaction tests; the same keyboard-pinned Peek behavior was exercised live from the inspector's outgoing-link control. At narrow desktop widths the sheets intentionally overlay the unchanged stage and the right sheet hides below its breakpoint. Keyboard-pinned Peek uses a stable screen-edge position, while pointer-triggered Peek anchors to its source.
 
+### Sidebar responsiveness and dashboard autohide correction
+
+- [x] Remove the delayed sidebar reveal and expand the left-edge proximity zone to 48px
+- [x] Apply the same sidebar autohide/reveal behavior on the dashboard
+- [x] Add dashboard and immediate-reveal interaction coverage
+- [x] Prevent a queued Focus Preview zoom frame from overriding a later Reset action
+- [x] Complete the full production test pass
+
+Verification completed on 2026-07-14. The workspace sheet now reveals immediately within the outermost 48px of the left edge, hides after the pointer leaves its safe zone, and applies that same behavior while the dashboard is open. Full verification also exposed and corrected a stale Focus Preview zoom frame that could restore scroll after a Reset action. The production build, both server-render checks, all 89 Vitest tests across 9 files, TypeScript, and ESLint passed.
+
+### Sidebar file-location action
+
+- [x] Add a Go to File action to the Workspace Sheet file overflow menu
+- [x] Open the containing folder in the dedicated file system with the file selected
+- [x] Complete focused and production verification
+
+Verification completed on 2026-07-14. The Workspace Sheet file menu now provides a direct route to the selected file's containing folder in the full file system, with that file selected. The focused folder-navigation suite, production build, both server-render checks, all 89 Vitest tests across 9 files, TypeScript, and ESLint passed.
+
 The redesign is intentionally limited to application chrome and controls. Authored notebook and canvas material—including drawings, page templates, imported content, text colors, highlights, and linked-content blue—will retain its semantic color.
 
 The underlying V1 behavior and faithful Focus Stage reconstruction are complete. The correction pass for navigation, previews, formatting-toolbar mobility, and top-right collisions found during hands-on use is implemented and verified.
@@ -503,3 +728,11 @@ AI assistance remains explicitly out of scope.
 - [ ] Verify the corrected saved workspace in the live browser
 
 The live `Artificer - Artillerist` note currently exposes ten stored page labels in this order: `Page 1`, `Page 1 copy`, `Page 3`, `Page 4`, `Page 5`, `Page 6`, `Page 7`, `Page 8`, `Page 3`, and `Page 4`. The filmstrip controls and breadcrumb render `page.title` verbatim, while the large heading and thumbnail preview come from the separate title text block. Current page duplication creates a sequential insertion title and renumbers compatible downstream automatic titles, but workspace loading only applies structural defaults and does not repair titles already persisted by the older copy behavior. Consequently, the corrected duplication code prevents new instances but cannot align this existing local IndexedDB workspace. The next correction should perform a narrow legacy-title normalization that preserves genuine custom page names.
+
+### Dashboard recent-notes responsive containment
+
+- [x] Prevent recent-note grid columns from imposing a width larger than their dashboard panel
+- [x] Adapt the table based on its actual panel width, hiding the folder column when necessary while retaining updated dates and link counts
+- [x] Verify the correction with type, lint, build, and a narrow live-dashboard resize
+
+The Recent notes panel now uses zero-minimum grid tracks, so a narrow sibling layout cannot force its title, folder, date, or link-count cells beyond the panel border. Its responsive breakpoint is container-based rather than viewport-based: when the panel itself is too narrow for all four columns, Folder hides and Title, Updated, and Links remain contained and readable. At the supplied 1054px-wide desktop resize, the live dashboard retained each note's title, date, and link count while correctly hiding Folder; the production build, TypeScript, and ESLint also passed on 2026-07-14.

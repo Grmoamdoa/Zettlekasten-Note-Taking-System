@@ -22,16 +22,62 @@ vi.mock("../app/pdf-preview", () => ({
 
 import { Workspace } from "../app/workspace";
 
+const openSidebar = async (user: ReturnType<typeof userEvent.setup>) => {
+  if (!screen.queryByRole("complementary", { name: "Workspace" })) {
+    await user.click(screen.getByRole("button", { name: "Toggle sidebar" }));
+  }
+};
+
+const saveSingleFieldLayout = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+  await user.click(screen.getByRole("tab", { name: "Properties" }));
+  await user.click(screen.getByRole("button", { name: "Design layout" }));
+  const dialog = await screen.findByRole("dialog", { name: "Design writing layout" });
+  const nameInput = within(dialog).getByRole("textbox", { name: "Layout name" });
+  await user.clear(nameInput);
+  await user.type(nameInput, name);
+  await user.click(within(dialog).getByRole("button", { name: "Add writing field" }));
+  await user.click(within(dialog).getByRole("button", { name: "Save layout" }));
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+};
+
 describe("PDF notebook behavior", () => {
+  it.each([
+    { scope: "Current imported page", expectedOnLaterPages: 0 },
+    { scope: "All imported matching pages", expectedOnLaterPages: 1 },
+  ])("adapts a saved layout with $scope scope across discovered PDF pages", async ({ scope, expectedOnLaterPages }) => {
+    const user = userEvent.setup();
+    const layoutName = `Imported ${scope} layout`;
+    render(<Workspace />);
+    await openSidebar(user);
+    await screen.findByRole("tree", { name: "Files and folders" });
+    await user.dblClick(screen.getByTestId("note-systems-note"));
+    await saveSingleFieldLayout(user, layoutName);
+
+    await user.upload(screen.getByLabelText("Notebook template file input"), new File(["pdf"], `${scope}.pdf`, { type: "application/pdf" }));
+    await user.click(await screen.findByRole("button", { name: /Use saved writing layout/ }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Saved writing layout" }), screen.getByRole("option", { name: new RegExp(layoutName) }));
+    await user.click(screen.getByRole("radio", { name: scope }));
+    await user.click(screen.getByRole("button", { name: "Import background and apply layout" }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Next notebook page" })).toBeEnabled());
+    expect(screen.getAllByRole("textbox", { name: "body text block" })).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Next notebook page" }));
+    await waitFor(() => expect(screen.getByText("PDF page 2")).toBeInTheDocument());
+    expect(screen.queryAllByRole("textbox", { name: "body text block" })).toHaveLength(expectedOnLaterPages);
+    await user.click(screen.getByRole("button", { name: "Next notebook page" }));
+    await waitFor(() => expect(screen.getByText("PDF page 3")).toBeInTheDocument());
+    expect(screen.queryAllByRole("textbox", { name: "body text block" })).toHaveLength(expectedOnLaterPages);
+  });
+
   it("shows a newly created file connection from inside the opened PDF menu", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
-    await user.click(screen.getByRole("button", { name: "Toggle sidebar" }));
+    await openSidebar(user);
     await screen.findByRole("tree", { name: "Files and folders" });
     await user.upload(screen.getByLabelText("Explorer file input"), new File(["pdf"], "connected-source.pdf", { type: "application/pdf" }));
 
     await screen.findAllByText("connected-source.pdf");
-    if (!screen.queryByRole("tree", { name: "Files and folders" })) await user.click(screen.getByRole("button", { name: "Toggle sidebar" }));
+    if (!screen.queryByRole("tree", { name: "Files and folders" })) await openSidebar(user);
     const fileRow = within(screen.getByRole("tree", { name: "Files and folders" })).getByText("connected-source.pdf").closest<HTMLElement>("[role=treeitem]")!;
     await user.click(fileRow);
     const explorer = await screen.findByRole("region", { name: "File system" });
@@ -50,27 +96,30 @@ describe("PDF notebook behavior", () => {
   it("creates discovered PDF template pages and exposes direct notebook page controls", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
-    await user.click(screen.getByRole("button", { name: "Toggle sidebar" }));
+    await openSidebar(user);
     await screen.findByRole("tree", { name: "Files and folders" });
     await user.dblClick(screen.getByTestId("note-systems-note"));
 
     await user.upload(screen.getByLabelText("Notebook template file input"), new File(["pdf"], "three-pages.pdf", { type: "application/pdf" }));
+    await user.click(await screen.findByRole("button", { name: /Background only/ }));
 
     const next = await screen.findByRole("button", { name: "Next notebook page" });
     await waitFor(() => expect(next).toBeEnabled());
     expect(screen.getByText("PDF page 1")).toBeInTheDocument();
     await user.click(next);
     expect(await screen.findByText("PDF page 2")).toBeInTheDocument();
-    expect(screen.getByRole("navigation", { name: "Current location" })).toHaveTextContent("Interaction model");
+    // Discovery inserts the missing source page instead of overwriting the
+    // note's pre-existing second page (Interaction model).
+    expect(screen.getByRole("navigation", { name: "Current location" })).toHaveTextContent("PDF source page 2");
   });
 
   it("keeps whole-document PDF links opening at their legacy page-one fallback", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
-    await user.click(screen.getByRole("button", { name: "Toggle sidebar" }));
+    await openSidebar(user);
     await screen.findByRole("tree", { name: "Files and folders" });
     await user.upload(screen.getByLabelText("Explorer file input"), new File(["pdf"], "linked-source.pdf", { type: "application/pdf" }));
-    await user.click(screen.getByRole("button", { name: "Toggle sidebar" }));
+    await openSidebar(user);
     await user.dblClick(screen.getByTestId("note-systems-note"));
 
     await user.click(screen.getAllByRole("button", { name: "Create deep link" })[0]);
@@ -85,10 +134,10 @@ describe("PDF notebook behavior", () => {
   it("links a standalone PDF file to an exact page in Focus Preview and the full viewer", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
-    await user.click(screen.getByRole("button", { name: "Toggle sidebar" }));
+    await openSidebar(user);
     await screen.findByRole("tree", { name: "Files and folders" });
     await user.upload(screen.getByLabelText("Explorer file input"), new File(["pdf"], "citation.pdf", { type: "application/pdf" }));
-    await user.click(screen.getByRole("button", { name: "Toggle sidebar" }));
+    await openSidebar(user);
     await user.dblClick(screen.getByTestId("note-systems-note"));
 
     await user.click(screen.getAllByRole("button", { name: "Create deep link" })[0]);
@@ -113,7 +162,7 @@ describe("PDF notebook behavior", () => {
   it("keeps a placed-PDF page link independent of the object's mutable pager", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
-    await user.click(screen.getByRole("button", { name: "Toggle sidebar" }));
+    await openSidebar(user);
     await screen.findByRole("tree", { name: "Files and folders" });
     await user.dblClick(screen.getByTestId("note-systems-note"));
 
@@ -144,7 +193,7 @@ describe("PDF notebook behavior", () => {
   it("keeps existing notebook-page links navigating to their saved page", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
-    await user.click(screen.getByRole("button", { name: "Toggle sidebar" }));
+    await openSidebar(user);
     await screen.findByRole("tree", { name: "Files and folders" });
     await user.dblClick(screen.getByTestId("note-systems-note"));
 

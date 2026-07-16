@@ -1,16 +1,27 @@
 import { describe, expect, it } from "vitest";
 import { starterWorkspace } from "../app/starter-workspace";
 import {
-  addNotebookTemplate, applyNotebookTemplate, backlinksFor, commitHistory, createEmptyNote, createFolder,
+  addNotebookTemplate, applyNotebookTemplate, expandNotebookTemplatePages, backlinksFor, commitHistory, createEmptyNote, createFolder,
   createHistory, createNoteInWorkspace, deriveLinkedNoteTitle, directOutgoingFor, duplicatePage, ensureWorkspaceDefaults, getDefaultFolderId,
-  getFolderName, isWorkspaceDocument, linkedNotesAwaitingContent, migrateLegacyWorkspace, moveFile, moveFolder, moveNote, newestNotebookTemplates, redoHistory, renameFile,
+  getFolderName, isWorkspaceDocument, linkedNotesAwaitingContent, migrateLegacyWorkspace, moveFile, moveFolder, moveNote, moveWorkspaceItems, newestNotebookTemplates, normalizeNoteTitle, normalizeWebLink, redoHistory, renameFile,
   reorderPage, restoreTrashItem, trashFile, trashFolder, trashPage, undoHistory,
-  unlinkWorkspaceLink, unwrapInlineLink, outgoingFor,
+  unlinkWorkspaceLink, unwrapInlineLink, outgoingFor, validateWorkspaceMove, webLinkLabel, WORKSPACE_SCHEMA_VERSION,
 } from "../app/workspace-model";
 import { axisAlignedBounds, filterWrapExclusionsByTextPixels, rectangularTextWrapExclusions } from "../app/text-layout";
 import { polylineIntersectsPolygon } from "../app/geometry";
+import { applyTemplateLayout, createTemplateField, saveTemplateLayout } from "../app/template-layout-model";
 
 describe("workspace model", () => {
+  it("normalizes only safe web destinations for durable external links", () => {
+    expect(normalizeWebLink("openai.com/research?sort=new#models")).toBe("https://openai.com/research?sort=new#models");
+    expect(normalizeWebLink("HTTP://Example.com:8080/guide")).toBe("http://example.com:8080/guide");
+    expect(normalizeWebLink("localhost:3000/notes")).toBe("https://localhost:3000/notes");
+    for (const unsafe of ["javascript:alert(1)", "data:text/html,hi", "file:///private/notes", "mailto:test@example.com", "http:example.com", "a.b:unsafe", "https://user:pass@example.com", "not a url"]) {
+      expect(normalizeWebLink(unsafe)).toBeNull();
+    }
+    expect(webLinkLabel("https://openai.com/research")).toBe("openai.com/research");
+  });
+
   it("preserves stable identities while moving notes between folders", () => {
     const withFolder = createFolder(starterWorkspace, "Projects");
     const folder = withFolder.folders.find((item) => item.name === "Projects")!;
@@ -67,6 +78,59 @@ describe("workspace model", () => {
     sequentialNote.pages[2].title = "Page 99";
     const customNumberedDuplicate = duplicatePage(sequentialNote, "systems-1");
     expect(customNumberedDuplicate.note.pages.map((page) => page.title)).toEqual(["Page 1", "Page 2", "Page 3", "Page 99"]);
+  });
+
+  it("duplicates layout fields with fresh block IDs while retaining their durable provenance mapping", () => {
+    const saved = saveTemplateLayout(structuredClone(starterWorkspace), {
+      name: "Duplicated ruled field",
+      target: { kind: "built-in", template: "ruled" },
+      instantiateOnNewPage: false,
+      pages: [{ sourcePage: "all", guides: [], fields: [createTemplateField({ id: "answer", name: "Answer", rect: { x: 90, y: 160, width: 280, height: 44 }, color: "#345678" })] }],
+    });
+    const applied = applyTemplateLayout(saved.workspace, saved.layout.id, ["systems-1"]).workspace;
+    const original = applied.notes[0].pages[0].blocks.find((block) => block.templateField?.fieldId === "answer")!;
+    const duplicate = duplicatePage(applied.notes[0], "systems-1").page!;
+    const copied = duplicate.blocks.find((block) => block.templateField?.fieldId === "answer")!;
+
+    expect(copied.id).not.toBe(original.id);
+    expect(copied.html).toBe("<div><br></div>");
+    expect(copied.templateField).toEqual(original.templateField);
+    expect(copied).toMatchObject({ x: 90, y: 160, width: 280, height: 44, color: "#345678" });
+  });
+
+  it("treats layout save, apply, revision, and synchronized revision as atomic undo/redo history states", () => {
+    const base = structuredClone(starterWorkspace);
+    const draft = {
+      name: "History layout",
+      target: { kind: "built-in" as const, template: "ruled" as const },
+      instantiateOnNewPage: false,
+      pages: [{ sourcePage: "all" as const, guides: [], fields: [createTemplateField({ id: "history-field", name: "History field", rect: { x: 90, y: 160, width: 260, height: 42 }, color: "#222222" })] }],
+    };
+    const saved = saveTemplateLayout(base, draft);
+    const applied = applyTemplateLayout(saved.workspace, saved.layout.id, ["systems-1"]).workspace;
+    const revised = saveTemplateLayout(applied, {
+      ...saved.layout,
+      pages: [{ ...saved.layout.pages[0], fields: [{ ...saved.layout.pages[0].fields[0], rect: { x: 140, y: 180, width: 300, height: 48 }, color: "#884422" }] }],
+    });
+    const synchronized = applyTemplateLayout(revised.workspace, revised.layout.id, ["systems-1"]).workspace;
+    let history = createHistory(base);
+    history = commitHistory(history, saved.workspace);
+    history = commitHistory(history, applied);
+    history = commitHistory(history, revised.workspace);
+    history = commitHistory(history, synchronized);
+
+    const finalBlock = history.present.notes[0].pages[0].blocks.find((block) => block.templateField?.fieldId === "history-field")!;
+    expect(finalBlock).toMatchObject({ x: 140, y: 180, width: 300, height: 48, color: "#884422", templateField: { layoutVersion: 2 } });
+    history = undoHistory(history);
+    expect(history.present.notes[0].pages[0].blocks.find((block) => block.templateField?.fieldId === "history-field")).toMatchObject({ x: 90, y: 160, templateField: { layoutVersion: 1 } });
+    history = undoHistory(history);
+    expect(history.present.templateLayouts[0]).toMatchObject({ version: 1, pages: [{ fields: [expect.objectContaining({ rect: { x: 90, y: 160, width: 260, height: 42 } })] }] });
+    history = undoHistory(history);
+    expect(history.present.notes[0].pages[0].blocks.some((block) => block.templateField?.fieldId === "history-field")).toBe(false);
+    history = undoHistory(history);
+    expect(history.present.templateLayouts).toHaveLength(0);
+    history = redoHistory(redoHistory(redoHistory(redoHistory(history))));
+    expect(history.present.notes[0].pages[0].blocks.find((block) => block.templateField?.fieldId === "history-field")).toMatchObject({ x: 140, y: 180, templateField: { layoutVersion: 2 } });
   });
 
   it("marks deleted page links broken and repairs them on restore", () => {
@@ -182,7 +246,7 @@ describe("workspace model", () => {
 
   it("supports bounded undo and redo", () => {
     const initial = createHistory(starterWorkspace);
-    const extraNote = createEmptyNote("folder-inbox", "Second note");
+    const extraNote = createEmptyNote("folder-new-notes", "Second note");
     const next = { ...starterWorkspace, notes: [...starterWorkspace.notes, extraNote] };
     const committed = commitHistory(initial, next);
     expect(undoHistory(committed).present.notes).toHaveLength(starterWorkspace.notes.length);
@@ -190,7 +254,7 @@ describe("workspace model", () => {
   });
 
   it("sets a note surface and first-page template only at creation", () => {
-    const note = createEmptyNote("folder-inbox", "Spatial note", "canvas", "dots");
+    const note = createEmptyNote("folder-new-notes", "Spatial note", "canvas", "dots");
     expect(note.mode).toBe("canvas");
     expect(note.pages[0].template).toBe("dots");
   });
@@ -200,9 +264,9 @@ describe("workspace model", () => {
     const linked = { ...starterWorkspace, files: [file], links: [...starterWorkspace.links, { id: "file-link", source: { kind: "page" as const, id: "systems-1", noteId: "systems-note", pageId: "systems-1" }, target: { kind: "file" as const, id: file.id }, label: file.name, context: "File link", createdAt: "2026-07-10T00:00:00.000Z" }] };
     const movedFolder = moveFolder(linked, "folder-sources", "folder-ideas");
     expect(getFolderName(movedFolder, "folder-sources")).toBe("Ideas / Sources");
-    const movedFile = moveFile(movedFolder, file.id, "folder-inbox");
+    const movedFile = moveFile(movedFolder, file.id, "folder-new-notes");
     const renamed = renameFile(movedFile, file.id, "renamed.pdf");
-    expect(renamed.files[0]).toMatchObject({ id: file.id, folderId: "folder-inbox", name: "renamed.pdf" });
+    expect(renamed.files[0]).toMatchObject({ id: file.id, folderId: "folder-new-notes", name: "renamed.pdf" });
     expect(renamed.links.find((link) => link.id === "file-link")?.label).toBe("renamed.pdf");
     expect(renamed.links.find((link) => link.id === "file-link")?.broken).toBeFalsy();
   });
@@ -236,12 +300,20 @@ describe("workspace model", () => {
     expect(folderRestored.files.some((item) => item.id === file.id)).toBe(true);
   });
 
-  it("migrates legacy notes and plain text into schema version 2", () => {
+  it("migrates legacy notes and plain text into the current workspace schema", () => {
     const migrated = migrateLegacyWorkspace({ notes: [{ id: "n1", title: "Legacy", folder: "Inbox", pages: [{ id: "p1", title: "Page", blocks: [{ id: "b1", content: "Hello\nworld", lineHeight: 1.8 }] }] }], links: [] });
-    expect(migrated.schemaVersion).toBe(2);
+    expect(migrated.schemaVersion).toBe(WORKSPACE_SCHEMA_VERSION);
     expect(migrated.notes[0].pages[0].blocks[0].html).toContain("Hello");
     expect(migrated.notes[0].pages[0].blocks[0].lineHeight).toBe(1.8);
     expect(migrated.folders.some((folder) => folder.name === "Inbox")).toBe(true);
+  });
+
+  it("keeps legacy Inbox content while new workspaces start without an Inbox", () => {
+    expect(starterWorkspace.folders.some((folder) => folder.name === "Inbox")).toBe(false);
+    expect(starterWorkspace.notes.find((note) => note.id === "capture-note")?.folderId).toBe("folder-new-notes");
+
+    const migrated = migrateLegacyWorkspace({ notes: [{ id: "legacy-inbox", title: "Keep me", folder: "Inbox", pages: [] }], links: [] });
+    expect(migrated.notes.find((note) => note.id === "legacy-inbox")?.folderId).toBe(migrated.folders.find((folder) => folder.name === "Inbox")?.id);
   });
 
   it("adds durable default folders without replacing matching old identities", () => {
@@ -302,6 +374,19 @@ describe("workspace model", () => {
     expect(applied.pages.every((page) => page.templateContentReset)).toBe(true);
   });
 
+  it("expands a provisional PDF without clearing source page one or creating starter blocks", () => {
+    const added = addNotebookTemplate(starterWorkspace, { assetId: "asset-provisional", fileId: "file-provisional", name: "provisional.pdf", mime: "application/pdf", pageCount: 1 });
+    const installed = applyNotebookTemplate(structuredClone(starterWorkspace.notes[0]), added.template, "systems-1");
+    const first = installed.pages[0];
+    first.blocks.push({ id: "authored", type: "text", kind: "body", html: "<div>Keep this answer</div>", x: 80, y: 160, width: 300, height: 44, rotation: 0 });
+    first.strokes.push({ id: "ink", color: "#222", size: 2, points: [{ x: 1, y: 1 }], rotation: 0 });
+    const expanded = expandNotebookTemplatePages(installed, { ...added.template, pageCount: 3 }, first.id);
+    expect(expanded.note.pages[0].blocks).toContainEqual(expect.objectContaining({ id: "authored", html: "<div>Keep this answer</div>" }));
+    expect(expanded.note.pages[0].strokes).toContainEqual(expect.objectContaining({ id: "ink" }));
+    expect(expanded.note.pages.slice(1, 3).map((page) => page.backgroundPageNumber)).toEqual([2, 3]);
+    expect(expanded.note.pages.slice(1, 3).every((page) => page.blocks.length === 0 && page.strokes.length === 0 && page.regions.length === 0 && page.attachments.length === 0)).toBe(true);
+  });
+
   it("does not trash durable default folders", () => {
     const folderId = getDefaultFolderId(starterWorkspace, "imported-material");
     expect(trashFolder(starterWorkspace, folderId)).toBe(starterWorkspace);
@@ -314,6 +399,38 @@ describe("workspace model", () => {
     expect(deriveLinkedNoteTitle("A deliberately long linked selection that should finish at a readable word boundary instead of splitting a word")).toMatch(/^A deliberately long linked selection.+…$/);
   });
 
+  it("normalizes durable note titles without discarding legitimate fallback labels", () => {
+    expect(normalizeNoteTitle("  Research\n  synthesis  ")).toBe("Research synthesis");
+    expect(normalizeNoteTitle("Untitled note")).toBe("Untitled note");
+    expect(createEmptyNote("folder-new-notes", "  Named\t note ").title).toBe("Named note");
+
+    const workspace = structuredClone(starterWorkspace);
+    workspace.notes[0].title = "  Durable\n title  ";
+    workspace.notes[1].title = "";
+    const normalized = ensureWorkspaceDefaults(workspace);
+    expect(normalized.notes[0].title).toBe("Durable title");
+    expect(normalized.notes[1].title).toBe("Untitled note");
+  });
+
+  it("moves a validated selection atomically and rejects cycles or system-folder sources", () => {
+    const workspace = structuredClone(starterWorkspace);
+    workspace.files = [
+      { id: "move-file-a", folderId: "folder-imported-material", assetId: "asset-a", name: "a.pdf", mime: "application/pdf", size: 1, updatedAt: "2026-07-10T00:00:00.000Z" },
+      { id: "move-file-b", folderId: "folder-imported-material", assetId: "asset-b", name: "b.png", mime: "image/png", size: 1, updatedAt: "2026-07-10T00:00:00.000Z" },
+    ];
+    const refs = [{ kind: "file" as const, id: "move-file-a" }, { kind: "file" as const, id: "move-file-b" }];
+    const moved = moveWorkspaceItems(workspace, refs, "folder-new-notes");
+    expect(moved.files.map((file) => file.folderId)).toEqual(["folder-new-notes", "folder-new-notes"]);
+    expect(moved.links).toEqual(workspace.links);
+    expect(undoHistory(commitHistory(createHistory(workspace), moved)).present.files.map((file) => file.folderId)).toEqual(["folder-imported-material", "folder-imported-material"]);
+
+    const cycle = validateWorkspaceMove(workspace, [{ kind: "folder", id: "folder-ideas" }], "folder-knowledge");
+    expect(cycle).toMatchObject({ valid: false });
+    expect(moveWorkspaceItems(workspace, [{ kind: "folder", id: "folder-ideas" }], "folder-knowledge")).toBe(workspace);
+    expect(validateWorkspaceMove(workspace, [{ kind: "folder", id: "folder-new-notes" }], "folder-ideas")).toMatchObject({ valid: false });
+    expect(validateWorkspaceMove(workspace, [{ kind: "folder", id: "folder-ideas" }, { kind: "note", id: "systems-note" }], "folder-research")).toMatchObject({ valid: false });
+  });
+
   it("computes mode-independent rectangular text wrapping from real geometry", () => {
     const page = structuredClone(starterWorkspace.notes[0].pages[0]);
     const block = { ...page.blocks[0], x: 0, y: 0, width: 400, height: 300, rotation: 0 };
@@ -324,6 +441,10 @@ describe("workspace model", () => {
     expect(rotated.x).toBeCloseTo(120); expect(rotated.y).toBeCloseTo(80); expect(rotated.width).toBeCloseTo(40); expect(rotated.height).toBeCloseTo(80);
     page.attachments[0].x = 500;
     expect(rectangularTextWrapExclusions(page, block)).toEqual([]);
+
+    const shortBlock = { ...block, height: 100 };
+    page.attachments[0].x = 20;
+    expect(rectangularTextWrapExclusions(page, shortBlock)).toEqual([{ side: "left", width: 138, top: 52, height: 116 }]);
   });
 
   it("detects freehand strokes that enter or cross a link lasso", () => {

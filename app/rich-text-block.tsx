@@ -1,8 +1,8 @@
 "use client";
 
 import DOMPurify from "dompurify";
-import { ClipboardEvent, FocusEvent, KeyboardEvent, MouseEvent, PointerEvent, useLayoutEffect, useRef } from "react";
-import { filterWrapExclusionsByTextPixels, TextPixelRect, TextWrapExclusion } from "./text-layout";
+import { ClipboardEvent, FocusEvent, KeyboardEvent, MouseEvent, PointerEvent, useEffect, useLayoutEffect, useRef } from "react";
+import { TextWrapExclusion } from "./text-layout";
 
 export type InlineLinkTarget = {
   noteId: string;
@@ -10,7 +10,7 @@ export type InlineLinkTarget = {
   pdfPage?: number;
   objectId?: string;
   sourceId?: string;
-  targetKind?: "workspace" | "folder" | "file" | "note" | "page" | "text" | "shape" | "stroke" | "image" | "pdf" | "region";
+  targetKind?: "workspace" | "folder" | "file" | "note" | "page" | "text" | "shape" | "stroke" | "image" | "pdf" | "region" | "web";
 };
 
 type RichTextBlockProps = {
@@ -28,6 +28,12 @@ type RichTextBlockProps = {
   wrapExclusions?: TextWrapExclusion[];
   availableHeight?: number;
   onHeightRequest?: (height: number) => void;
+  overflow?: "grow" | "clip" | "shrink";
+  placeholder?: string;
+  multiline?: boolean;
+  /** Restore a model-safe text selection after an app-level history change. */
+  selectionRestore?: { start: number; end: number; version: number; focus?: boolean };
+  onSelectionRestored?: () => void;
 };
 
 const SANITIZE_OPTIONS = {
@@ -45,6 +51,15 @@ export const sanitizeRichText = (html: string) => {
     .replace(/javascript:/gi, "");
 };
 
+/** Compare authored markup in the browser's stable parsed form. */
+const canonicalRichText = (html: string) => {
+  const safe = sanitizeRichText(html);
+  if (typeof document === "undefined") return safe;
+  const container = document.createElement("div");
+  container.innerHTML = safe;
+  return container.innerHTML;
+};
+
 export function plainTextToRichText(text: string) {
   const escaped = text
     .replaceAll("&", "&amp;")
@@ -53,63 +68,220 @@ export function plainTextToRichText(text: string) {
   return escaped.split("\n").map((line) => `<div>${line || "<br>"}</div>`).join("");
 }
 
-export function RichTextBlock({ id, html, label, className, onChange, onFocus, onBlur, onLinkActivate, onLinkPressStart, onLinkPressEnd, onLinkPreview, wrapExclusions = [], availableHeight, onHeightRequest }: RichTextBlockProps) {
+const boundaryAtTextOffset = (editor: HTMLElement, requestedOffset: number) => {
+  const offset = Math.max(0, requestedOffset);
+  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  let remaining = offset;
+  let lastText: Text | null = null;
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    if (node.parentElement?.closest("[data-wrap-exclusion]")) continue;
+    lastText = node;
+    if (remaining <= node.data.length) return { node, offset: remaining };
+    remaining -= node.data.length;
+  }
+  return lastText ? { node: lastText, offset: lastText.data.length } : null;
+};
+
+const restoreSelection = (editor: HTMLDivElement, restore: NonNullable<RichTextBlockProps["selectionRestore"]>) => {
+  const start = boundaryAtTextOffset(editor, restore.start);
+  const end = boundaryAtTextOffset(editor, restore.end);
+  if (!start || !end) return;
+  const range = document.createRange();
+  range.setStart(start.node, start.offset);
+  range.setEnd(end.node, end.offset);
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+  if (restore.focus && document.activeElement !== editor) editor.focus({ preventScroll: true });
+};
+
+/**
+ * Temporary wrap floats are inserted before authored content. A DOM Range that
+ * starts at the editor itself uses child indexes, so restoring that Range after
+ * a float rebuild can move a caret or split the next edit at the wrong place.
+ * Store offsets in authored text instead and rebuild the Range afterwards.
+ */
+const selectionOffsets = (editor: HTMLDivElement, range: Range) => {
+  if (!editor.contains(range.startContainer) || !editor.contains(range.endContainer)) return null;
+  const offsetAt = (container: Node, offset: number) => {
+    const prefix = document.createRange();
+    prefix.selectNodeContents(editor);
+    prefix.setEnd(container, offset);
+    return prefix.toString().length;
+  };
+  return { start: offsetAt(range.startContainer, range.startOffset), end: offsetAt(range.endContainer, range.endOffset) };
+};
+
+const restoreSelectionOffsets = (editor: HTMLDivElement, offsets: { start: number; end: number } | null) => {
+  if (!offsets) return;
+  const start = boundaryAtTextOffset(editor, offsets.start);
+  const end = boundaryAtTextOffset(editor, offsets.end);
+  if (!start || !end) return;
+  const range = document.createRange();
+  range.setStart(start.node, start.offset);
+  range.setEnd(end.node, end.offset);
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+};
+
+type WrapSegment = { top: number; bottom: number; width: number };
+
+/**
+ * A single float can describe several vertical obstacle slices without making
+ * later floats stack beside it. The zero-width spine connects the slices, and
+ * shape-outside exposes only their canonical page-space footprints to text.
+ */
+const wrapShape = (side: "left" | "right", exclusions: TextWrapExclusion[], totalHeight: number) => {
+  const points = new Set<number>([0, totalHeight]);
+  exclusions.forEach((item) => {
+    points.add(Math.max(0, Math.min(totalHeight, item.top)));
+    points.add(Math.max(0, Math.min(totalHeight, item.top + item.height)));
+  });
+  const edges = [...points].sort((left, right) => left - right);
+  const slices: WrapSegment[] = [];
+  for (let index = 1; index < edges.length; index += 1) {
+    const top = edges[index - 1];
+    const bottom = edges[index];
+    if (bottom <= top) continue;
+    const width = Math.max(0, ...exclusions
+      .filter((item) => item.top < bottom && item.top + item.height > top)
+      .map((item) => item.width));
+    if (!width) continue;
+    const previous = slices.at(-1);
+    if (previous && previous.bottom === top && previous.width === width) previous.bottom = bottom;
+    else slices.push({ top, bottom, width });
+  }
+  const maxWidth = Math.max(0, ...slices.map((item) => item.width));
+  if (!maxWidth) return null;
+  const spine = side === "left" ? 0 : maxWidth;
+  const path = [`${spine}px 0px`];
+  slices.forEach((item) => {
+    const edge = side === "left" ? item.width : maxWidth - item.width;
+    path.push(`${spine}px ${item.top}px`, `${edge}px ${item.top}px`, `${edge}px ${item.bottom}px`, `${spine}px ${item.bottom}px`);
+  });
+  path.push(`${spine}px ${totalHeight}px`);
+  return { width: maxWidth, shape: `polygon(${path.join(", ")})` };
+};
+
+/**
+ * Measure authored rendered content after the floats have shaped its lines.
+ * Generated exclusions are deliberately ignored: their own box geometry is
+ * not content that should make a grow field taller.
+ */
+const authoredRenderedBottom = (editor: HTMLDivElement) => {
+  const floats = [...editor.querySelectorAll<HTMLElement>("[data-wrap-exclusion]")];
+  if (!floats.length) return editor.scrollHeight;
+  const editorRect = editor.getBoundingClientRect();
+  const scaleY = editor.clientHeight > 0 && editorRect.height > 0 ? editorRect.height / editor.clientHeight : 1;
+  let bottom = 0;
+  const recordRect = (rect: DOMRect | ClientRect) => {
+    if (rect.height <= 0 || rect.width <= 0) return;
+    bottom = Math.max(bottom, (rect.bottom - editorRect.top) / scaleY);
+  };
+  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    if (node.parentElement?.closest("[data-wrap-exclusion]")) continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const rects = typeof range.getClientRects === "function" ? range.getClientRects() : [];
+    for (const rect of Array.from(rects)) recordRect(rect);
+  }
+  if (bottom <= 0) {
+    editor.querySelectorAll<HTMLElement>("*:not([data-wrap-exclusion])").forEach((node) => {
+      if (!node.closest("[data-wrap-exclusion]")) recordRect(node.getBoundingClientRect());
+    });
+  }
+  return bottom > 0 ? Math.max(editor.clientHeight, Math.ceil(bottom)) : editor.clientHeight;
+};
+
+export function RichTextBlock({ id, html, label, className, onChange, onFocus, onBlur, onLinkActivate, onLinkPressStart, onLinkPressEnd, onLinkPreview, wrapExclusions = [], availableHeight, onHeightRequest, overflow = "grow", placeholder, multiline = true, selectionRestore, onSelectionRestored }: RichTextBlockProps) {
   const editorRef = useRef<HTMLDivElement>(null);
   const heightRequestRef = useRef(onHeightRequest);
+  const pendingHeightRequestRef = useRef<number | null>(null);
+  const heightRequestFrameRef = useRef<number | null>(null);
+  const restoredSelectionVersionRef = useRef<number | null>(null);
   useLayoutEffect(() => { heightRequestRef.current = onHeightRequest; }, [onHeightRequest]);
 
+  const clearScheduledHeightRequest = () => {
+    if (heightRequestFrameRef.current !== null) window.cancelAnimationFrame(heightRequestFrameRef.current);
+    heightRequestFrameRef.current = null;
+    pendingHeightRequestRef.current = null;
+  };
+
+  const scheduleHeightRequest = (height: number) => {
+    if (pendingHeightRequestRef.current !== null && pendingHeightRequestRef.current >= height) return;
+    pendingHeightRequestRef.current = height;
+    if (heightRequestFrameRef.current !== null) return;
+    heightRequestFrameRef.current = window.requestAnimationFrame(() => {
+      heightRequestFrameRef.current = null;
+      const requestedHeight = pendingHeightRequestRef.current;
+      pendingHeightRequestRef.current = null;
+      if (requestedHeight !== null) heightRequestRef.current?.(requestedHeight);
+    });
+  };
+
+  useEffect(() => () => {
+    if (heightRequestFrameRef.current !== null) window.cancelAnimationFrame(heightRequestFrameRef.current);
+    heightRequestFrameRef.current = null;
+    pendingHeightRequestRef.current = null;
+  }, []);
+
   const installWrapExclusions = (editor: HTMLDivElement) => {
-    const signature = JSON.stringify(wrapExclusions);
+    // A float lives in the editor's content box. Giving it the outer block's
+    // full height makes the float plus editor padding overflow forever, so a
+    // grow field requests another height on every layout commit.
+    const style = window.getComputedStyle(editor);
+    const verticalPadding = (Number.parseFloat(style.paddingTop) || 0) + (Number.parseFloat(style.paddingBottom) || 0);
+    const renderedHeight = editor.clientHeight > 0 ? editor.clientHeight : (availableHeight ?? 1);
+    const totalHeight = Math.max(1, renderedHeight - verticalPadding);
+    const signature = JSON.stringify({ wrapExclusions, totalHeight });
     if (editor.dataset.wrapSignature === signature) return;
     const selection = window.getSelection();
-    const savedRange = selection?.rangeCount && editor.contains(selection.anchorNode) ? selection.getRangeAt(0).cloneRange() : null;
+    const savedOffsets = selection?.rangeCount && editor.contains(selection.anchorNode)
+      ? selectionOffsets(editor, selection.getRangeAt(0))
+      : null;
     editor.querySelectorAll("[data-wrap-exclusion]").forEach((node) => node.remove());
-    const editorRect = editor.getBoundingClientRect();
-    const textPixels: TextPixelRect[] = [];
-    const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
-      if (!node.data.trim() || node.parentElement?.closest("[data-wrap-exclusion]")) continue;
-      for (const match of node.data.matchAll(/\S+/g)) {
-        const range = document.createRange();
-        range.setStart(node, match.index ?? 0);
-        range.setEnd(node, (match.index ?? 0) + match[0].length);
-        if (typeof range.getClientRects !== "function") continue;
-        for (const rect of range.getClientRects()) textPixels.push({
-          left: rect.left - editorRect.left,
-          top: rect.top - editorRect.top,
-          right: rect.right - editorRect.left,
-          bottom: rect.bottom - editorRect.top,
-        });
-      }
-    }
-    const measuredPixels = editorRect.width > 0 ? textPixels : [];
-    const pixelExclusions = measuredPixels.length
-      ? filterWrapExclusionsByTextPixels(wrapExclusions, measuredPixels, editorRect.width)
-      : wrapExclusions;
-    const totalHeight = Math.max(1, availableHeight ?? editor.clientHeight);
+    // Every obstacle stays in canonical editor/page coordinates. Filtering from
+    // an earlier line layout is unsafe: a preceding wrap can push later text
+    // into an obstacle that did not initially overlap a measured glyph.
     (["left", "right"] as const).forEach((side) => {
-      const items = pixelExclusions.filter((item) => item.side === side && item.width > 0 && item.height > 0);
-      if (!items.length) return;
-      const top = Math.max(0, Math.min(...items.map((item) => item.top)));
-      const bottom = Math.min(totalHeight, Math.max(...items.map((item) => item.top + item.height)));
-      const width = Math.max(...items.map((item) => item.width));
+      const items = wrapExclusions.filter((item) => item.side === side && item.width > 0 && item.height > 0)
+        .map((item) => ({ ...item, top: Math.max(0, item.top), height: Math.max(0, item.height) }))
+        .filter((item) => item.height > 0);
+      const floatHeight = Math.max(1, ...items.map((item) => item.top + item.height));
+      const shape = wrapShape(side, items, floatHeight);
+      if (!shape) return;
       const exclusion = document.createElement("span");
       exclusion.dataset.wrapExclusion = side;
       exclusion.contentEditable = "false";
       exclusion.setAttribute("aria-hidden", "true");
-      exclusion.style.cssText = `float:${side};width:${width}px;height:${Math.max(0, bottom - top)}px;margin-top:${top}px;shape-outside:inset(0);pointer-events:none;`;
+      exclusion.style.cssText = `display:block;float:${side};width:${shape.width}px;height:${floatHeight}px;shape-outside:${shape.shape};pointer-events:none;`;
       editor.insertBefore(exclusion, editor.firstChild);
     });
+    editor.classList.toggle("has-wrap-exclusions", !!editor.querySelector("[data-wrap-exclusion]"));
     editor.dataset.wrapSignature = signature;
-    if (savedRange && editor.contains(savedRange.commonAncestorContainer)) {
-      selection?.removeAllRanges();
-      selection?.addRange(savedRange);
-    }
+    restoreSelectionOffsets(editor, savedOffsets);
   };
 
   const measureOverflow = (editor: HTMLDivElement) => {
     if (!availableHeight || editor.clientHeight <= 0) return;
-    if (editor.scrollHeight <= editor.clientHeight + 1) {
+    const measuredBottom = authoredRenderedBottom(editor);
+    if (overflow === "shrink") {
+      // Measure at the authored size, then scale only as far as the fixed field
+      // needs, never below 8px. This is deterministic and leaves the block's
+      // geometry untouched.
+      editor.style.removeProperty("--field-fit-scale");
+      const baseSize = Number.parseFloat(window.getComputedStyle(editor).fontSize) || 16;
+      const required = Math.max(1, measuredBottom);
+      const scale = Math.max(8 / baseSize, Math.min(1, availableHeight / required));
+      editor.style.setProperty("--field-fit-scale", String(Math.round(scale * 1000) / 1000));
+      editor.scrollTop = 0;
+      return;
+    }
+    editor.style.removeProperty("--field-fit-scale");
+    if (measuredBottom <= editor.clientHeight + 1) {
+      clearScheduledHeightRequest();
       // Safari scrolls contenteditable elements to the paste caret even after their
       // container grows. Once all content fits, return to the natural top edge so
       // the beginning of the pasted text is not left looking clipped.
@@ -117,43 +289,51 @@ export function RichTextBlock({ id, html, label, className, onChange, onFocus, o
       editor.scrollLeft = 0;
       return;
     }
-    heightRequestRef.current?.(Math.ceil(availableHeight + editor.scrollHeight - editor.clientHeight + 2));
+    if (overflow === "grow") scheduleHeightRequest(Math.ceil(availableHeight + measuredBottom - editor.clientHeight + 2));
   };
 
   useLayoutEffect(() => {
     const editor = editorRef.current;
     if (!editor) return;
-    const safeHtml = sanitizeRichText(html);
+    const safeHtml = canonicalRichText(html);
     const authored = editor.cloneNode(true) as HTMLDivElement;
     authored.querySelectorAll("[data-wrap-exclusion]").forEach((node) => node.remove());
     // Typing publishes the DOM's existing authored HTML, so this remains a no-op
     // during normal editing. External rich-text changes (such as a lasso link)
     // must still repaint even when the contenteditable retained focus.
-    if (authored.innerHTML !== safeHtml) {
+    if (canonicalRichText(authored.innerHTML) !== safeHtml) {
       editor.innerHTML = safeHtml;
       delete editor.dataset.wrapSignature;
     }
     installWrapExclusions(editor);
     measureOverflow(editor);
+    if (selectionRestore && selectionRestore.version !== restoredSelectionVersionRef.current) {
+      restoreSelection(editor, selectionRestore);
+      restoredSelectionVersionRef.current = selectionRestore.version;
+      onSelectionRestored?.();
+    }
   // Geometry values are intentionally expanded so wrapping and fit react to every resize.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [html, availableHeight, JSON.stringify(wrapExclusions)]);
+  }, [html, availableHeight, overflow, JSON.stringify(wrapExclusions), selectionRestore]);
 
   useLayoutEffect(() => {
     const editor = editorRef.current;
     if (!editor || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => measureOverflow(editor));
+    const observer = new ResizeObserver(() => {
+      installWrapExclusions(editor);
+      measureOverflow(editor);
+    });
     observer.observe(editor);
     return () => observer.disconnect();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [availableHeight]);
+  }, [availableHeight, overflow]);
 
   const publish = () => {
     const editor = editorRef.current;
     if (!editor) return;
     const authored = editor.cloneNode(true) as HTMLDivElement;
     authored.querySelectorAll("[data-wrap-exclusion]").forEach((node) => node.remove());
-    const safeHtml = sanitizeRichText(authored.innerHTML);
+    const safeHtml = canonicalRichText(authored.innerHTML);
     onChange(safeHtml);
     measureOverflow(editor);
   };
@@ -200,6 +380,7 @@ export function RichTextBlock({ id, html, label, className, onChange, onFocus, o
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!multiline && event.key === "Enter") { event.preventDefault(); return; }
     const anchor = (event.target as HTMLElement).closest<HTMLAnchorElement>("a[data-note-id]");
     if (!anchor || !onLinkActivate) return;
     if (event.key === "Enter" && event.shiftKey) {
@@ -218,12 +399,15 @@ export function RichTextBlock({ id, html, label, className, onChange, onFocus, o
       id={`editor-${id}`}
       data-editor-id={id}
       className={className}
+      data-overflow={overflow}
+      data-placeholder={placeholder}
+      style={{ overflowWrap: "anywhere", wordBreak: "break-word" }}
       dir="ltr"
       contentEditable
       suppressContentEditableWarning
       role="textbox"
       aria-label={label}
-      aria-multiline="true"
+      aria-multiline={multiline}
       spellCheck
       onInput={publish}
       onPaste={handlePaste}
