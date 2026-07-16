@@ -21,8 +21,10 @@ describe("notebook precision DOM interactions", () => {
       await screen.findByRole("navigation", { name: "Current location" });
       await openSystemNote(user);
       if (zoom !== 78) {
-        fireEvent.change(screen.getByRole("spinbutton", { name: "Notebook zoom percentage" }), { target: { value: String(zoom) } });
-        await waitFor(() => expect(document.querySelector(".zoom-value")).toHaveTextContent(`${zoom}%`));
+        const zoomInput = screen.getByRole("spinbutton", { name: "Notebook zoom percentage" });
+        fireEvent.change(zoomInput, { target: { value: String(zoom) } });
+        fireEvent.blur(zoomInput);
+        await waitFor(() => expect(zoomInput).toHaveValue(zoom));
       }
       const stage = screen.getByTestId("note-stage");
       Object.defineProperty(stage, "getBoundingClientRect", { configurable: true, value: () => stageRect(zoom / 100) });
@@ -104,6 +106,7 @@ describe("notebook precision DOM interactions", () => {
     const zoomInput = screen.getByRole("spinbutton", { name: "Notebook zoom percentage" });
     for (const zoom of [50, 78, 100, 150, 200]) {
       fireEvent.change(zoomInput, { target: { value: String(zoom) } });
+      fireEvent.blur(zoomInput);
       await waitFor(() => expect(zoomInput).toHaveValue(zoom));
       const marker = block.querySelector<HTMLElement>(".first-line-baseline-marker")!;
       expect(marker.style.top).toBe(`${expectedOffset}px`);

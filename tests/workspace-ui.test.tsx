@@ -202,6 +202,35 @@ describe("workspace interactions", () => {
     expect(screen.getByRole("button", { name: "Fit canvas content" })).toBeInTheDocument();
     expect(screen.getByLabelText("Canvas note; surface is fixed")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Notebook" })).not.toBeInTheDocument();
+
+    const zoomInput = screen.getByRole("spinbutton", { name: "Canvas zoom percentage" });
+    await user.clear(zoomInput);
+    await user.type(zoomInput, "125");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(zoomInput).toHaveValue(125));
+    expect(document.querySelector<HTMLElement>(".canvas-world")?.style.transform).toContain("scale(1.25)");
+  });
+
+  it("consolidates workspace locations and clears selection state with Escape", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await openSystemNote(user);
+
+    const locations = screen.getByRole("region", { name: "Locations" });
+    const allFiles = within(locations).getByRole("button", { name: "All Files" });
+    expect(allFiles.querySelector(".lucide-file-text")).not.toBeNull();
+    expect(within(locations).getByRole("button", { name: /Trash/ })).toBeInTheDocument();
+    expect(document.querySelector(".workspace-files")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open file system" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Exact zoom")).not.toBeInTheDocument();
+
+    const object = screen.getByTestId("object-block-2");
+    const editor = within(object).getByRole("textbox", { name: "body text block" });
+    await user.click(editor);
+    expect(object).toHaveAttribute("data-text-box-state", "editing");
+    await user.keyboard("{Escape}");
+    expect(object).toHaveAttribute("data-text-box-state", "passive");
+    expect(editor).not.toHaveFocus();
   });
 
   it("closes the workspace menu after running an action", async () => {
@@ -784,12 +813,12 @@ describe("workspace interactions", () => {
       return 1;
     });
 
-    const zoomValue = document.querySelector<HTMLButtonElement>(".zoom-value")!;
-    expect(zoomValue).toHaveTextContent("78%");
+    const zoomValue = screen.getByRole("spinbutton", { name: "Notebook zoom percentage" }) as HTMLInputElement;
+    expect(zoomValue).toHaveValue(78);
     fireEvent.wheel(scroll, { ctrlKey: true, deltaY: -10, clientX: 520, clientY: 380 });
 
-    await waitFor(() => expect(zoomValue).not.toHaveTextContent("78%"));
-    expect(Number.parseFloat(zoomValue.textContent ?? "0")).toBeGreaterThan(78);
+    await waitFor(() => expect(zoomValue).not.toHaveValue(78));
+    expect(Number(zoomValue.value)).toBeGreaterThan(78);
     expect(scrollBy).toHaveBeenCalledWith(expect.objectContaining({ left: expect.any(Number), top: expect.any(Number) }));
     animationFrame.mockRestore();
   });

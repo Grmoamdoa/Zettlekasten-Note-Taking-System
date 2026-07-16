@@ -1,5 +1,6 @@
 import { pointInPolygon, Point } from "./geometry";
-import { Page, TextBlock, Transform } from "./workspace-model";
+import { TEXT_BLOCK_CHROME } from "./baseline-metrics";
+import { Page, stripHtml, TextBlock, Transform } from "./workspace-model";
 
 export type TextWrapExclusion = {
   side: "left" | "right";
@@ -92,18 +93,32 @@ export function axisAlignedBounds(transform: Transform): Transform {
 /** Rectangle-based exclusions in page coordinates; rotation uses its honest AABB. */
 export function rectangularTextWrapExclusions(page: Page, block: TextBlock): TextWrapExclusion[] {
   const gap = 8;
-  const textBounds = { left: block.x + 10, top: block.y + 8, right: block.x + block.width - 10, bottom: block.y + block.height - 8 };
+  if (!stripHtml(block.html)) return [];
+  const blockPadding = {
+    top: block.padding?.top ?? 8,
+    right: block.padding?.right ?? 10,
+    bottom: block.padding?.bottom ?? 8,
+    left: block.padding?.left ?? 10,
+  };
+  const blockChrome = TEXT_BLOCK_CHROME.borderTop + TEXT_BLOCK_CHROME.paddingTop;
+  const textBounds = {
+    left: block.x + blockChrome + blockPadding.left,
+    top: block.y + blockChrome + blockPadding.top,
+    right: block.x + block.width - blockChrome - blockPadding.right,
+    bottom: block.y + block.height - blockChrome - blockPadding.bottom,
+  };
   const obstacles: Transform[] = [
-    ...page.blocks.filter((item) => item.id !== block.id),
+    ...page.blocks.filter((item) => item.id !== block.id && stripHtml(item.html)),
     ...page.attachments,
     ...page.regions,
-  ].map(axisAlignedBounds);
+  ];
 
   return obstacles.flatMap((obstacle): TextWrapExclusion[] => {
-    const left = Math.max(textBounds.left, obstacle.x - gap);
-    const right = Math.min(textBounds.right, obstacle.x + obstacle.width + gap);
-    const obstacleTop = obstacle.y - gap;
-    const obstacleBottom = obstacle.y + obstacle.height + gap;
+    const visualObstacle = axisAlignedBounds(obstacle);
+    const left = Math.max(textBounds.left, visualObstacle.x - gap);
+    const right = Math.min(textBounds.right, visualObstacle.x + visualObstacle.width + gap);
+    const obstacleTop = visualObstacle.y - gap;
+    const obstacleBottom = visualObstacle.y + visualObstacle.height + gap;
     const top = Math.max(textBounds.top, obstacleTop);
     // Keep the obstacle's real lower edge. Clipping it to the current block
     // height makes the generated float grow with the block it is measuring.
@@ -112,8 +127,8 @@ export function rectangularTextWrapExclusions(page: Page, block: TextBlock): Tex
     const rawWidth = side === "left" ? right - textBounds.left : textBounds.right - left;
     return [{
       side,
-      width: Math.max(0, Math.min(rawWidth, block.width - 100)),
-      top: top - block.y,
+      width: Math.max(0, Math.min(rawWidth, textBounds.right - textBounds.left - 100)),
+      top: top - textBounds.top,
       height: obstacleBottom - top,
     }];
   }).filter((item) => item.width > 0);

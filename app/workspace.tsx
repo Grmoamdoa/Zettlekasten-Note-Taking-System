@@ -510,6 +510,7 @@ export function Workspace() {
   const [tool, setTool] = useState<Tool>("select");
   const [searchQuery, setSearchQuery] = useState("");
   const [notebookZoom, setNotebookZoom] = useState(78);
+  const [zoomDraft, setZoomDraft] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<"saved" | "saving" | "error">("saved");
   const [saveError, setSaveError] = useState<string | null>(null);
   const [brushColor, setBrushColor] = useState("#2d4058");
@@ -923,7 +924,7 @@ export function Workspace() {
   const openFileSystem = useCallback((folderId?: string | null, selection?: ExplorerRef | null, record = true, scope: ExplorerScope = "all") => {
     const current = historyRef.current.present;
     const validFolder = folderId && current.folders.some((folder) => folder.id === folderId) ? folderId : null;
-    const nextSelection = selection ?? (validFolder ? { kind: "folder", id: validFolder } as ExplorerRef : null);
+    const nextSelection = selection ?? null;
     if (record) {
       const base = navHistory.slice(0, historyIndex + 1);
       base[historyIndex] = currentNavEntry();
@@ -967,7 +968,7 @@ export function Workspace() {
     }
     if (target.kind === "folder") {
       const folder = historyRef.current.present.folders.find((item) => item.id === target.id);
-      if (folder) openFileSystem(folder.id, { kind: "folder", id: folder.id });
+      if (folder) openFileSystem(folder.id);
       else setToast("That folder no longer exists");
       return;
     }
@@ -1488,18 +1489,19 @@ export function Workspace() {
     }
   };
 
-  const clearCanvasSelection = () => {
+  const clearCanvasSelection = useCallback(() => {
     setSelected(undefined);
     setSelectedTextIds([]);
     setActiveEditorId(null);
     setFocusedEditorId(null);
+    setZoomDraft(null);
     activeEditorRef.current = null;
     formattingRangeRef.current = null;
     lastNonEmptyTextRangeRef.current = null;
     finishInteraction();
     const focused = document.activeElement;
     if (focused instanceof HTMLElement) focused.blur();
-  };
+  }, [finishInteraction]);
 
   const handleNotebookOutsidePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     const target = event.target as Node;
@@ -1806,13 +1808,11 @@ export function Workspace() {
         return;
       }
       if (event.key === "Escape") {
-        if (navigationTraceOpen) {
-          setNavigationTraceOpen(false);
-          navigationTraceButtonRef.current?.focus();
-          return;
-        }
-        if (linkPeek) { setLinkPeek(null); suppressNextLinkActivationRef.current = false; return; }
-        closeLinkDialog(); setSelected(undefined); setWorkspaceMenuOpen(false); setTool("select");
+        const restoreTraceFocus = navigationTraceOpen;
+        if (navigationTraceOpen) setNavigationTraceOpen(false);
+        if (linkPeek) { setLinkPeek(null); suppressNextLinkActivationRef.current = false; }
+        closeLinkDialog(); setWorkspaceMenuOpen(false); setTool("select"); clearCanvasSelection();
+        if (restoreTraceFocus) navigationTraceButtonRef.current?.focus();
         return;
       }
       if (editing) return;
@@ -1858,7 +1858,7 @@ export function Workspace() {
     window.addEventListener("keydown", keydown);
     window.addEventListener("keyup", keyup);
     return () => { window.removeEventListener("keydown", keydown); window.removeEventListener("keyup", keyup); };
-  }, [activeNote.mode, activePage, closeLinkDialog, deleteSelected, linkPeek, moveNavigationHistory, navigationTraceOpen, openLinkDialog, redo, runFormat, selected, selectedTextIds, undo, updatePage, updateSelectedTransform]);
+  }, [activeNote.mode, activePage, clearCanvasSelection, closeLinkDialog, deleteSelected, linkPeek, moveNavigationHistory, navigationTraceOpen, openLinkDialog, redo, runFormat, selected, selectedTextIds, undo, updatePage, updateSelectedTransform]);
 
   const importMaterial = async (file: File, options: boolean | TemplateImportOptions = false) => {
     const templateOptions = typeof options === "boolean" ? { asTemplate: options } : options;
@@ -2088,11 +2088,39 @@ export function Workspace() {
 
   const explorerRefKey = (ref: ExplorerRef) => `${ref.kind}:${ref.id}`;
   const isExplorerSelected = (ref: ExplorerRef) => selectedExplorerItems.some((item) => explorerRefKey(item) === explorerRefKey(ref));
+  const isExplorerRefVisible = (document: WorkspaceDocument, ref: ExplorerRef) => {
+    if (!fileSystemOpen) return false;
+    const query = fileSystemSearch.trim().toLowerCase();
+    const matches = (name: string, detail = "") => !query || `${name} ${detail}`.toLowerCase().includes(query);
+    if (ref.kind === "folder") {
+      const folder = document.folders.find((item) => item.id === ref.id);
+      if (!folder || fileSystemScope === "notes" || fileSystemScope === "files" || fileSystemScope === "recent") return false;
+      return fileSystemScope === "folders"
+        ? matches(folder.name, getFolderName(document, folder.id))
+        : folder.parentId === fileSystemFolderId && matches(folder.name, "folder");
+    }
+    if (ref.kind === "note") {
+      const note = document.notes.find((item) => item.id === ref.id);
+      if (!note || fileSystemScope === "files" || fileSystemScope === "folders") return false;
+      if (fileSystemScope === "recent") {
+        return [...document.notes].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 8).some((item) => item.id === note.id) && matches(note.title, "note");
+      }
+      return (fileSystemScope === "notes" && !fileSystemFolderId || note.folderId === fileSystemFolderId) && matches(note.title, "note");
+    }
+    const file = document.files.find((item) => item.id === ref.id);
+    if (!file || fileSystemScope === "notes" || fileSystemScope === "folders") return false;
+    if (fileSystemScope === "recent") {
+      return [...document.files].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 8).some((item) => item.id === file.id) && matches(file.name, file.mime);
+    }
+    return (fileSystemScope === "files" && !fileSystemFolderId || file.folderId === fileSystemFolderId) && matches(file.name, file.mime);
+  };
   const selectExplorerItem = (ref: ExplorerRef, extend = false) => {
     setSelectedExplorer(ref);
     setSelectedExplorerItems((current) => {
       if (!extend) return [ref];
       const key = explorerRefKey(ref);
+      const openedFolder = fileSystemFolderId && current.length === 1 && current[0].kind === "folder" && current[0].id === fileSystemFolderId;
+      if (openedFolder && ref.kind !== "folder") return [ref];
       return current.some((item) => explorerRefKey(item) === key)
         ? current.filter((item) => explorerRefKey(item) !== key)
         : [...current, ref];
@@ -2115,13 +2143,13 @@ export function Workspace() {
     const validation = validateWorkspaceMove(workspace, explorerMoveDialog.items, explorerMoveDialog.destinationFolderId);
     if (!validation.valid) { setToast(validation.reason); return; }
     const movedItems = validation.items;
-    applyWorkspace((current) => moveWorkspaceItems(current, movedItems, explorerMoveDialog.destinationFolderId));
+    const nextWorkspace = moveWorkspaceItems(workspace, movedItems, explorerMoveDialog.destinationFolderId);
+    applyWorkspace(() => nextWorkspace);
     setExpandedFolderIds((current) => new Set(current).add(explorerMoveDialog.destinationFolderId));
-    setSelectedExplorer(movedItems[0]);
-    setSelectedExplorerItems(movedItems);
+    const visibleMovedItems = movedItems.filter((item) => isExplorerRefVisible(nextWorkspace, item));
+    setSelectedExplorer(visibleMovedItems[0] ?? null);
+    setSelectedExplorerItems(visibleMovedItems);
     setExplorerMoveDialog(null);
-    openFileSystem(explorerMoveDialog.destinationFolderId, movedItems[0]);
-    setSelectedExplorerItems(movedItems);
     setToast(`Moved ${movedItems.length} item${movedItems.length === 1 ? "" : "s"}.`);
   };
 
@@ -2436,7 +2464,7 @@ export function Workspace() {
           onKeyDown={(event) => { explorerKeyDown(event, folderRef, folder.name); if (event.key === "ArrowRight") setExpandedFolderIds((current) => new Set(current).add(folder.id)); if (event.key === "ArrowLeft") setExpandedFolderIds((current) => { const next = new Set(current); next.delete(folder.id); return next; }); }}
         >
           <button className="folder-disclosure" aria-label={`${expanded ? "Collapse" : "Expand"} ${folder.name}`} onClick={(event) => { event.stopPropagation(); setExpandedFolderIds((current) => { const next = new Set(current); if (next.has(folder.id)) next.delete(folder.id); else next.add(folder.id); return next; }); }}>{expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}</button>
-          <button className="folder-open-button" aria-label={`Open ${folder.name} folder`} onClick={(event) => { event.stopPropagation(); openFileSystem(folder.id, folderRef); }}>
+          <button className="folder-open-button" aria-label={`Open ${folder.name} folder`} onClick={(event) => { event.stopPropagation(); openFileSystem(folder.id); }}>
             {expanded ? <FolderOpen className="folder-icon" size={15} /> : <Folder className="folder-icon" size={15} />}
             <span className="explorer-name">{renamingExplorer?.kind === "folder" && renamingExplorer.id === folder.id ? explorerName(folderRef, folder.name) : <strong>{folder.name}</strong>}</span>
           </button><small className="explorer-count" aria-label={`${notes.length + files.length + children.length} items`}>{notes.length + files.length + children.length}</small>
@@ -2474,7 +2502,7 @@ export function Workspace() {
     const current = historyRef.current.present;
     if (ref.kind === "folder") {
       if (!current.folders.some((folder) => folder.id === ref.id)) return;
-      openFileSystem(ref.id, ref);
+      openFileSystem(ref.id);
       return;
     }
     if (ref.kind === "note") {
@@ -2590,7 +2618,7 @@ export function Workspace() {
         </div>
       </div>
       <div className="explorer-pathbar">
-        <nav aria-label="File path"><button onClick={() => openFileSystem(null, null)}>Workspace</button>{fileSystemPath.map((folder) => <span key={folder.id}><ChevronRight size={13} /><button className={folder.id === fileSystemFolderId ? "current" : ""} onClick={() => openFileSystem(folder.id, { kind: "folder", id: folder.id })}>{folder.name}</button></span>)}</nav>
+        <nav aria-label="File path"><button onClick={() => openFileSystem(null, null)}>Workspace</button>{fileSystemPath.map((folder) => <span key={folder.id}><ChevronRight size={13} /><button className={folder.id === fileSystemFolderId ? "current" : ""} onClick={() => openFileSystem(folder.id)}>{folder.name}</button></span>)}</nav>
         <label className="explorer-search"><Search size={15} /><input aria-label="Search current folder" value={fileSystemSearch} onChange={(event) => setFileSystemSearch(event.target.value)} placeholder="Search this location" /></label>
       </div>
       <div className="explorer-body">
@@ -2602,7 +2630,7 @@ export function Workspace() {
           <button className={fileSystemScope === "notes" ? "active" : ""} onClick={() => openFileSystem(null, null, true, "notes")}><FileText size={15} />All notes</button>
           <button className={fileSystemScope === "files" ? "active" : ""} onClick={() => openFileSystem(null, null, true, "files")}><FileStack size={15} />All files</button>
           <span className="explorer-nav-heading">Folders</span>
-          <div className="explorer-nav-folders">{workspace.folders.filter((folder) => folder.parentId === null).sort((a, b) => a.order - b.order).map((folder) => <button key={folder.id} className={fileSystemFolderId === folder.id && fileSystemScope === "all" ? "active" : ""} onClick={() => openFileSystem(folder.id, { kind: "folder", id: folder.id })}><Folder size={15} />{folder.name}<small>{workspace.notes.filter((note) => note.folderId === folder.id).length + workspace.files.filter((file) => file.folderId === folder.id).length}</small></button>)}</div>
+          <div className="explorer-nav-folders">{workspace.folders.filter((folder) => folder.parentId === null).sort((a, b) => a.order - b.order).map((folder) => <button key={folder.id} className={fileSystemFolderId === folder.id && fileSystemScope === "all" ? "active" : ""} onClick={() => openFileSystem(folder.id)}><Folder size={15} />{folder.name}<small>{workspace.notes.filter((note) => note.folderId === folder.id).length + workspace.files.filter((file) => file.folderId === folder.id).length}</small></button>)}</div>
           <span className="explorer-nav-heading">System</span>
           <button onClick={() => addNote({ mode: "notebook" })}><BookOpen size={15} />New notebook</button>
           <button onClick={() => addNote({ mode: "canvas", template: "dots" })}><LayoutGrid size={15} />New canvas</button>
@@ -2824,6 +2852,19 @@ export function Workspace() {
       if (typeof scroll.scrollBy === "function") scroll.scrollBy(delta);
       else { scroll.scrollLeft += delta.left; scroll.scrollTop += delta.top; }
     });
+  };
+
+  const zoomPercent = activeNote.mode === "canvas" ? Math.round(activeNote.canvas.zoom * 100) : Math.round(notebookZoom);
+  const zoomMin = activeNote.mode === "canvas" ? 20 : 40;
+  const zoomMax = activeNote.mode === "canvas" ? 250 : 200;
+  const commitZoomDraft = () => {
+    const raw = zoomDraft;
+    setZoomDraft(null);
+    if (raw === null || !raw.trim()) return;
+    const value = Number(raw);
+    if (!Number.isFinite(value)) return;
+    if (activeNote.mode === "canvas") updateCanvasZoom(value / 100);
+    else updateNotebookZoom(value);
   };
 
   const handleNotebookWheel = (event: ReactWheelEvent<HTMLDivElement>) => {
@@ -3290,12 +3331,10 @@ export function Workspace() {
             {(["files", "pages", "search"] as SidebarTab[]).map((tab) => <button key={tab} role="tab" aria-selected={sidebarTab === tab} className={sidebarTab === tab ? "active" : ""} onClick={() => setSidebarTab(tab)}>{tab === "files" ? <Folder size={15} /> : tab === "pages" ? <StickyNote size={15} /> : <Search size={15} />}{tab[0].toUpperCase() + tab.slice(1)}</button>)}
           </div>
           {sidebarTab === "files" && <div className="panel-content file-panel" role="tabpanel">
-            <section className="workspace-locations" aria-label="Locations"><span className="sheet-section-label">Locations</span><button onClick={() => openDashboard()}><LayoutDashboard size={14} />Dashboard</button><button onClick={() => openFileSystem(null, null, true, "recent")}><Clock3 size={14} />Recent Notes</button><button onClick={() => openFileSystem(newNotesFolderId, { kind: "folder", id: newNotesFolderId })}><FilePlus2 size={14} />New Notes</button><button onClick={() => openFileSystem(importedMaterialFolderId, { kind: "folder", id: importedMaterialFolderId })}><FileStack size={14} />Imported Material</button><button onClick={() => openDashboard()}><StickyNote size={14} />External Templates</button><button onClick={() => openFileSystem(null, null, true, "folders")}><Folder size={14} />All Folders</button><button onClick={() => openFileSystem(null, null, true, "files")}><FolderOpen size={14} />All Files</button></section>
+            <section className="workspace-locations" aria-label="Locations"><span className="sheet-section-label">Locations</span><button onClick={() => openDashboard()}><LayoutDashboard size={14} />Dashboard</button><button onClick={() => openFileSystem(null, null, true, "recent")}><Clock3 size={14} />Recent Notes</button><button onClick={() => openFileSystem(newNotesFolderId)}><FilePlus2 size={14} />New Notes</button><button onClick={() => openFileSystem(importedMaterialFolderId)}><FileStack size={14} />Imported Material</button><button onClick={() => openDashboard()}><StickyNote size={14} />External Templates</button><button onClick={() => openFileSystem(null, null, true, "folders")}><Folder size={14} />All Folders</button><button onClick={() => openFileSystem(null, null, true, "files")}><FileText size={14} />All Files</button><button onClick={() => { setRightOpen(true); setInspectorTab("trash"); }}><Trash2 size={14} />Trash<small>{workspace.trash.length}</small></button></section>
             <section className="surface-discovery" aria-label="Note surfaces"><button onClick={() => addNote({ mode: "notebook" })}><BookOpen size={14} />Notebooks<small>{workspace.notes.filter((note) => note.mode === "notebook").length}</small></button><button onClick={() => addNote({ mode: "canvas", template: "dots" })}><LayoutGrid size={14} />Canvases<small>{workspace.notes.filter((note) => note.mode === "canvas").length}</small></button></section>
             <div className="panel-heading file-panel-heading"><div><span className="sheet-section-label">Folders</span></div><div className="heading-actions" aria-label="File shortcuts"><button className="square-add" aria-label="Import files" title="Import files" onClick={() => explorerFileInput.current?.click()}><Upload size={14} /></button><button className="square-add" aria-label="New folder" title="New folder" onClick={() => addFolder()}><Plus size={15} /></button><button data-testid="new-note-button" className="square-add" aria-label="New note" title="New note" onClick={() => addNote()}><FilePlus2 size={15} /></button></div></div>
             <div className="file-tree" role="tree" aria-label="Files and folders">{workspace.folders.filter((folder) => folder.parentId === null).sort((a, b) => a.order - b.order).map((folder) => renderFolder(folder.id))}</div>
-            <section className="workspace-files"><span className="sheet-section-label">Files</span><button onClick={() => openFileSystem(null, null, true, "files")}><FileText size={14} />All Files</button><button onClick={() => { setRightOpen(true); setInspectorTab("trash"); }}><Trash2 size={14} />Trash<small>{workspace.trash.length}</small></button></section>
-            <button className="open-file-system" aria-label="Open file system" onClick={() => openFileSystem()}><span>Open File System</span><ArrowUpRight size={14} /></button>
           </div>}
           {sidebarTab === "pages" && <div className="panel-content page-panel" role="tabpanel">
             <div className="panel-heading"><div><span className="eyebrow">{activeNote.pages.length} pages</span><h2>Page overview</h2></div><button data-testid="new-page-button" className="square-add" aria-label="Add page" onClick={addPage}><Plus size={17} /></button></div>
@@ -3384,8 +3423,8 @@ export function Workspace() {
               <section className="dashboard-panel workspace-entry-panel" aria-labelledby="entry-heading">
                 <div className="dashboard-panel-title"><div><span className="eyebrow">Direct destinations</span><h2 id="entry-heading">Workspace at a glance</h2></div><button className="text-action" onClick={() => openFileSystem()}>Open files <ArrowUpRight size={14} /></button></div>
                 <div className="workspace-entry-list">
-                  <button onClick={() => openFileSystem(newNotesFolderId, { kind: "folder", id: newNotesFolderId })}><span className="entry-icon"><FilePlus2 size={16} /></span><span><strong>New Notes</strong><small>Default destination for new notes</small></span><b>{workspace.notes.filter((note) => note.folderId === newNotesFolderId).length}</b><ChevronRight size={15} /></button>
-                  <button onClick={() => openFileSystem(importedMaterialFolderId, { kind: "folder", id: importedMaterialFolderId })}><span className="entry-icon"><FileStack size={16} /></span><span><strong>Imported Material</strong><small>Sources stored in the workspace</small></span><b>{importedFiles.length}</b><ChevronRight size={15} /></button>
+                  <button onClick={() => openFileSystem(newNotesFolderId)}><span className="entry-icon"><FilePlus2 size={16} /></span><span><strong>New Notes</strong><small>Default destination for new notes</small></span><b>{workspace.notes.filter((note) => note.folderId === newNotesFolderId).length}</b><ChevronRight size={15} /></button>
+                  <button onClick={() => openFileSystem(importedMaterialFolderId)}><span className="entry-icon"><FileStack size={16} /></span><span><strong>Imported Material</strong><small>Sources stored in the workspace</small></span><b>{importedFiles.length}</b><ChevronRight size={15} /></button>
                   <button onClick={() => { setDashboardOpen(false); setRightOpen(true); setInspectorTab("references"); }}><span className="entry-icon"><Link2 size={16} /></span><span><strong>References</strong><small>Backlinks, outgoing links, and repair</small></span><b>{workspace.links.length}</b><ChevronRight size={15} /></button>
                 </div>
               </section>
@@ -3410,7 +3449,7 @@ export function Workspace() {
 
             <div className="dashboard-library-grid">
               <section className="dashboard-panel sources-panel" aria-labelledby="sources-heading">
-                <div className="dashboard-panel-title"><h2 id="sources-heading">Sources &amp; imports</h2><button className="text-action" onClick={() => openFileSystem(importedMaterialFolderId, { kind: "folder", id: importedMaterialFolderId })}>View all</button></div>
+                <div className="dashboard-panel-title"><h2 id="sources-heading">Sources &amp; imports</h2><button className="text-action" onClick={() => openFileSystem(importedMaterialFolderId)}>View all</button></div>
                 {importedFiles.length ? <div className="source-list">{importedFiles.slice(0, 4).map((file) => <button aria-label={`Open ${file.name}`} key={file.id} onClick={() => openFileSystem(importedMaterialFolderId, { kind: "file", id: file.id })}><span className="source-type">{file.mime === "application/pdf" ? <FileText size={15} /> : <ImageIcon size={15} />}</span><span><strong>{file.name}</strong><small>{file.mime} · {shortDateFormatter.format(new Date(file.updatedAt))}</small></span><ArrowUpRight size={15} /></button>)}</div> : <div className="empty-dashboard-state"><ImageIcon size={18} /><p>No imported material yet.</p><button onClick={() => stickerInput.current?.click()}>Bring in a source</button></div>}
               </section>
 
@@ -3426,7 +3465,7 @@ export function Workspace() {
 
               <section className="dashboard-panel folders-panel" aria-labelledby="folders-heading">
                 <div className="dashboard-panel-title"><h2 id="folders-heading">Folders</h2><button className="text-action" onClick={() => openFileSystem()}>View all</button></div>
-                <div className="dashboard-folder-list">{dashboardFolders.map((folder) => <button key={folder.id} onClick={() => openFileSystem(folder.id, { kind: "folder", id: folder.id })}><Folder size={15} /><span>{folder.name}</span><b>{workspace.notes.filter((note) => note.folderId === folder.id).length}</b><ChevronRight size={14} /></button>)}</div>
+                <div className="dashboard-folder-list">{dashboardFolders.map((folder) => <button key={folder.id} onClick={() => openFileSystem(folder.id)}><Folder size={15} /><span>{folder.name}</span><b>{workspace.notes.filter((note) => note.folderId === folder.id).length}</b><ChevronRight size={14} /></button>)}</div>
               </section>
             </div>
           </div> : <>
@@ -3472,9 +3511,8 @@ export function Workspace() {
 
           <div className="zoom-controls">
             <button aria-label="Zoom out" onClick={() => activeNote.mode === "canvas" ? updateCanvasZoom(activeNote.canvas.zoom - .1) : updateNotebookZoom(notebookZoom - 10)}><ZoomOut size={15} /></button>
-            <button className="zoom-value" onClick={() => activeNote.mode === "canvas" ? updateNote(activeNote.id, (note) => ({ ...note, canvas: { panX: 60, panY: 60, zoom: .82 } })) : updateNotebookZoom(78)}>{activeNote.mode === "canvas" ? Math.round(activeNote.canvas.zoom * 100) : Math.round(notebookZoom)}%</button>
+            <label className="zoom-value"><input aria-label={activeNote.mode === "canvas" ? "Canvas zoom percentage" : "Notebook zoom percentage"} type="number" min={zoomMin} max={zoomMax} step="1" value={zoomDraft ?? String(zoomPercent)} onFocus={(event) => { setZoomDraft(String(zoomPercent)); event.currentTarget.select(); }} onChange={(event) => setZoomDraft(event.currentTarget.value)} onBlur={commitZoomDraft} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commitZoomDraft(); event.currentTarget.blur(); } }} /><span aria-hidden="true">%</span></label>
             <button aria-label="Zoom in" onClick={() => activeNote.mode === "canvas" ? updateCanvasZoom(activeNote.canvas.zoom + .1) : updateNotebookZoom(notebookZoom + 10)}><ZoomIn size={15} /></button>
-            {activeNote.mode === "notebook" && <label className="notebook-zoom-input">Exact zoom<input aria-label="Notebook zoom percentage" type="number" min={40} max={200} value={Math.round(notebookZoom)} onChange={(event) => { const value = Number(event.target.value); if (Number.isFinite(value)) updateNotebookZoom(value); }} />%</label>}
             {activeNote.mode === "canvas" && <button aria-label="Fit canvas content" onClick={fitCanvasContent}><Maximize2 size={15} /></button>}
           </div>
           {activeNote.mode === "notebook" && <div ref={filmstripRef} className={`page-filmstrip ${filmstripNear ? "is-proximity-visible" : ""}`} aria-label="Notebook pages">
@@ -3533,7 +3571,7 @@ export function Workspace() {
               {step.current ? <span className="trace-current" aria-current="location"><strong>{activeNote.title}</strong><small>{getFolderName(workspace, activeNote.folderId)} · {activePage.title}</small></span> : step.note ? <button onClick={() => navigateTo(step.noteId, step.pageId, undefined, { linkTrace: linkTrace.slice(0, step.index) })}><strong>{step.note.title}</strong><small>{getFolderName(workspace, step.note.folderId)} · {step.page?.title ?? "Page unavailable"}</small></button> : <span className="trace-unavailable" aria-disabled="true"><strong>Unavailable note</strong><small>This earlier destination no longer exists</small></span>}
             </li>)}
           </ol>
-          <section className="navigation-trace-filesystem" aria-label="Filesystem path"><span>Filesystem path</span><div><button onClick={() => openFileSystem(null, null)}>{workspace.title}</button>{path.map((folder) => <span key={folder.id}><ChevronRight size={11} /><button onClick={() => openFileSystem(folder.id, { kind: "folder", id: folder.id })}>{folder.name}</button></span>)}</div></section>
+          <section className="navigation-trace-filesystem" aria-label="Filesystem path"><span>Filesystem path</span><div><button onClick={() => openFileSystem(null, null)}>{workspace.title}</button>{path.map((folder) => <span key={folder.id}><ChevronRight size={11} /><button onClick={() => openFileSystem(folder.id)}>{folder.name}</button></span>)}</div></section>
           <footer><span>{navigationTraceSteps.length} link-path steps</span><span>Blue markers · newest shown</span></footer>
         </div>}
         </div>

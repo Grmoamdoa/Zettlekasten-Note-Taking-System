@@ -46,7 +46,7 @@ describe("folder navigation", () => {
     expect(screen.getByRole("navigation", { name: "Current location" })).toHaveTextContent("Interaction model");
 
     await user.click(screen.getByRole("tab", { name: "Files" }));
-    await user.click(screen.getByRole("button", { name: "Open file system" }));
+    await user.click(screen.getByRole("button", { name: "All Files" }));
     await user.click(screen.getByRole("button", { name: "Back from file system" }));
 
     expect(await screen.findByRole("navigation", { name: "Current location" })).toHaveTextContent("A system for connected thought");
@@ -130,7 +130,7 @@ describe("folder navigation", () => {
       new File(["a"], "batch-a.txt", { type: "text/plain" }),
       new File(["b"], "batch-b.txt", { type: "text/plain" }),
     ]);
-    await user.click(screen.getByRole("button", { name: "Open file system" }));
+    await user.click(screen.getByRole("button", { name: "All Folders" }));
     const explorer = await screen.findByRole("region", { name: "File system" });
     await user.click(within(explorer).getByRole("button", { name: "All files" }));
 
@@ -141,16 +141,42 @@ describe("folder navigation", () => {
     await user.selectOptions(within(dialog).getByRole("combobox", { name: "Move selected items to" }), "folder-new-notes");
     await user.click(within(dialog).getByRole("button", { name: "Move items" }));
 
-    expect(await screen.findByRole("heading", { name: "New Notes", level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "All files", level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "New Notes", level: 1 })).not.toBeInTheDocument();
     expect(screen.getByRole("gridcell", { name: "batch-a.txt" })).toHaveClass("selected");
     expect(screen.getByRole("gridcell", { name: "batch-b.txt" })).toHaveClass("selected");
+  });
+
+  it("does not include the opened system folder when moving only its selected files", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await openSidebar(user);
+    await user.upload(screen.getByLabelText("Explorer file input"), [
+      new File(["a"], "folder-batch-a.txt", { type: "text/plain" }),
+      new File(["b"], "folder-batch-b.txt", { type: "text/plain" }),
+    ]);
+    await user.click(screen.getByRole("button", { name: "All Folders" }));
+    const explorer = await screen.findByRole("region", { name: "File system" });
+    await user.click(within(screen.getByRole("complementary", { name: "File locations" })).getByRole("button", { name: /Imported Material/ }));
+    expect(await screen.findByRole("heading", { name: "Imported Material", level: 1 })).toBeInTheDocument();
+
+    fireEvent.click(within(explorer).getByRole("gridcell", { name: "folder-batch-a.txt" }), { ctrlKey: true });
+    fireEvent.click(within(explorer).getByRole("gridcell", { name: "folder-batch-b.txt" }), { ctrlKey: true });
+    await user.click(within(explorer).getByRole("button", { name: "Move 2 selected items" }));
+    const dialog = await screen.findByRole("dialog", { name: "Move 2 selected items" });
+    await user.selectOptions(within(dialog).getByRole("combobox", { name: "Move selected items to" }), "folder-new-notes");
+    await user.click(within(dialog).getByRole("button", { name: "Move items" }));
+
+    expect(await screen.findByRole("heading", { name: "Imported Material", level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Move .* selected items/ })).not.toBeInTheDocument();
+    expect(screen.queryByText("System folders cannot be moved.")).not.toBeInTheDocument();
   });
 
   it("uses a note's durable normalized title when a note-origin link creates a new note", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
     await openSidebar(user);
-    await user.click(screen.getByRole("button", { name: "Open file system" }));
+    await user.click(screen.getByRole("button", { name: "All Folders" }));
     const explorer = await screen.findByRole("region", { name: "File system" });
     await user.click(within(explorer).getByRole("button", { name: "All notes" }));
     await user.click(within(explorer).getByRole("button", { name: "Link from A system for connected thought" }));

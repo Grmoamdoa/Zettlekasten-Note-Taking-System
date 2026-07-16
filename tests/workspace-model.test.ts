@@ -436,7 +436,7 @@ describe("workspace model", () => {
     const block = { ...page.blocks[0], x: 0, y: 0, width: 400, height: 300, rotation: 0 };
     page.blocks = [block];
     page.attachments = [{ id: "overlap", assetId: "asset", name: "image", mime: "image/png", size: 1, x: 20, y: 60, width: 120, height: 100, rotation: 0 }];
-    expect(rectangularTextWrapExclusions(page, block)).toEqual([{ side: "left", width: 138, top: 52, height: 116 }]);
+    expect(rectangularTextWrapExclusions(page, block)).toEqual([{ side: "left", width: 133, top: 39, height: 116 }]);
     const rotated = axisAlignedBounds({ x: 100, y: 100, width: 80, height: 40, rotation: 90 });
     expect(rotated.x).toBeCloseTo(120); expect(rotated.y).toBeCloseTo(80); expect(rotated.width).toBeCloseTo(40); expect(rotated.height).toBeCloseTo(80);
     page.attachments[0].x = 500;
@@ -444,7 +444,30 @@ describe("workspace model", () => {
 
     const shortBlock = { ...block, height: 100 };
     page.attachments[0].x = 20;
-    expect(rectangularTextWrapExclusions(page, shortBlock)).toEqual([{ side: "left", width: 138, top: 52, height: 116 }]);
+    expect(rectangularTextWrapExclusions(page, shortBlock)).toEqual([{ side: "left", width: 133, top: 39, height: 116 }]);
+  });
+
+  it("uses per-side block padding from the editor content-box origin", () => {
+    const page = structuredClone(starterWorkspace.notes[0].pages[0]);
+    const block = {
+      ...page.blocks[0], x: 0, y: 0, width: 400, height: 300, rotation: 0,
+      padding: { top: 20, right: 30, bottom: 40, left: 25 },
+    };
+    page.blocks = [block];
+    page.attachments = [{ id: "padded-overlap", assetId: "asset", name: "image", mime: "image/png", size: 1, x: 20, y: 60, width: 120, height: 100, rotation: 0 }];
+
+    expect(rectangularTextWrapExclusions(page, block)).toEqual([{ side: "left", width: 118, top: 27, height: 116 }]);
+  });
+
+  it("ignores authored-empty text blocks as wrap obstacles", () => {
+    const page = structuredClone(starterWorkspace.notes[0].pages[0]);
+    const block = { ...page.blocks[0], id: "wrap-target", x: 0, y: 0, width: 400, height: 300, rotation: 0 };
+    const empty = { ...block, id: "empty-obstacle", html: "<div><br></div>", x: 20, y: 60, width: 120, height: 100 };
+    const whitespace = { ...block, id: "whitespace-obstacle", html: "   ", x: 20, y: 60, width: 120, height: 100 };
+    const visible = { ...block, id: "visible-obstacle", html: "<div>Visible obstacle</div>", x: 20, y: 60, width: 120, height: 100 };
+    page.blocks = [block, empty, whitespace, visible];
+
+    expect(rectangularTextWrapExclusions(page, block)).toEqual([{ side: "left", width: 133, top: 39, height: 116 }]);
   });
 
   it("detects freehand strokes that enter or cross a link lasso", () => {
