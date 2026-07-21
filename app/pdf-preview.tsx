@@ -1,7 +1,13 @@
 "use client";
 
+/// <reference types="vite/client" />
+
 import { ChevronLeft, ChevronRight, FileWarning, ZoomIn, ZoomOut } from "lucide-react";
-import { WheelEvent as ReactWheelEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, WheelEvent as ReactWheelEvent, useEffect, useId, useRef, useState } from "react";
+// Vite resolves this package asset query and emits the matched legacy worker;
+// pdfjs-dist's declarations do not describe Vite's query-string module.
+// @ts-expect-error Vite asset query import
+import pdfWorkerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 
 type PdfPreviewProps = {
   sourceUrl: string;
@@ -12,35 +18,79 @@ type PdfPreviewProps = {
   presentation?: "object" | "template" | "viewer" | "peek";
 };
 
+type PdfDocumentSource = { url: string } | { data: Uint8Array };
+type PdfPasswordRequest = {
+  updatePassword: (password: string) => void;
+  incorrect: boolean;
+  sessionKey: string;
+};
+
+/**
+ * Object URLs created for IndexedDB-backed assets are valid in the browser,
+ * but handing their URL directly to PDF.js makes the worker perform a second
+ * fetch in a different execution context. Materialize blob URLs in the main
+ * window first so the worker receives stable bytes. The URL fallback keeps
+ * lightweight test doubles and browsers with a non-fetchable custom URL
+ * scheme compatible with PDF.js' own URL handling.
+ */
+const resolvePdfDocumentSource = async (sourceUrl: string, signal: AbortSignal): Promise<PdfDocumentSource> => {
+  if (!sourceUrl.startsWith("blob:")) return { url: sourceUrl };
+  try {
+    const response = await fetch(sourceUrl, { signal });
+    if (!response.ok) throw new Error(`PDF asset request failed with ${response.status}`);
+    return { data: new Uint8Array(await response.arrayBuffer()) };
+  } catch (cause) {
+    if (signal.aborted) throw cause;
+    return { url: sourceUrl };
+  }
+};
+
 export function PdfPreview({ sourceUrl, page, onPageChange, onPageCount, label, presentation = "object" }: PdfPreviewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const canvasWrapRef = useRef<HTMLDivElement>(null);
+  const passwordInputId = useId();
   const pageChangeRef = useRef(onPageChange);
   const pageCountRef = useRef(onPageCount);
+  const passwordAttemptRef = useRef(0);
   const [pageCount, setPageCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [passwordRequest, setPasswordRequest] = useState<PdfPasswordRequest | null>(null);
+  const [passwordDraft, setPasswordDraft] = useState("");
+  const [passwordError, setPasswordError] = useState<string | null>(null);
   const [viewZoom, setViewZoom] = useState(1);
+  const passwordSessionKey = `${sourceUrl}:${page}`;
 
   useEffect(() => { pageChangeRef.current = onPageChange; }, [onPageChange]);
   useEffect(() => { pageCountRef.current = onPageCount; }, [onPageCount]);
 
   useEffect(() => {
     let cancelled = false;
+    const sourceController = new AbortController();
     let loadingTask: { destroy: () => Promise<void> } | undefined;
     let renderTask: { cancel: () => void; promise: Promise<unknown> } | undefined;
+    passwordAttemptRef.current = 0;
 
     const render = async () => {
       setLoading(true);
       setError(null);
       try {
         const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-        pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-          "pdfjs-dist/build/pdf.worker.min.mjs",
-          import.meta.url,
-        ).toString();
-        const task = pdfjs.getDocument({ url: sourceUrl });
+        // Keep the worker on the same legacy build as the API module. Vite's
+        // ?url import emits the worker as a real build asset under vinext,
+        // rather than constructing a path relative to a framework chunk.
+        pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+        const task = pdfjs.getDocument(await resolvePdfDocumentSource(sourceUrl, sourceController.signal));
         loadingTask = task;
+        task.onPassword = (updatePassword: (password: string) => void, reason: number) => {
+          if (cancelled) return;
+          const incorrect = passwordAttemptRef.current > 0 || reason === pdfjs.PasswordResponses.INCORRECT_PASSWORD;
+          passwordAttemptRef.current += 1;
+          setPasswordDraft("");
+          setPasswordError(null);
+          setPasswordRequest({ updatePassword, incorrect, sessionKey: passwordSessionKey });
+          setLoading(false);
+        };
         const document = await task.promise;
         if (cancelled) return;
         setPageCount(document.numPages);
@@ -64,7 +114,9 @@ export function PdfPreview({ sourceUrl, page, onPageChange, onPageCount, label, 
         if (!cancelled) setLoading(false);
       } catch (cause) {
         if (cancelled || (cause instanceof Error && cause.name === "RenderingCancelledException")) return;
-        setError("This PDF could not be rendered.");
+        setError(cause instanceof Error && cause.name === "PasswordException"
+          ? "This PDF is password-protected. Enter its password to continue."
+          : "This PDF could not be rendered.");
         setLoading(false);
       }
     };
@@ -72,10 +124,11 @@ export function PdfPreview({ sourceUrl, page, onPageChange, onPageCount, label, 
     void render();
     return () => {
       cancelled = true;
+      sourceController.abort();
       renderTask?.cancel();
       void loadingTask?.destroy();
     };
-  }, [sourceUrl, page]);
+  }, [page, passwordSessionKey, sourceUrl]);
 
   const updateViewZoom = (nextZoom: number, center?: { x: number; y: number }) => {
     const wrap = canvasWrapRef.current;
@@ -102,13 +155,56 @@ export function PdfPreview({ sourceUrl, page, onPageChange, onPageCount, label, 
     updateViewZoom(viewZoom * Math.exp(-event.deltaY * .01), { x: event.clientX, y: event.clientY });
   };
 
+  const activePasswordRequest = passwordRequest?.sessionKey === passwordSessionKey ? passwordRequest : null;
+
+  const submitPassword = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const request = activePasswordRequest;
+    if (!request) return;
+    if (!passwordDraft) {
+      setPasswordError("Enter the PDF password to continue.");
+      return;
+    }
+    setPasswordRequest(null);
+    setPasswordError(null);
+    setLoading(true);
+    request.updatePassword(passwordDraft);
+  };
+
   return (
     <div className={`pdf-object ${presentation === "template" ? "pdf-page-template" : presentation === "viewer" ? "pdf-full-view" : presentation === "peek" ? "pdf-peek-preview" : ""}`} aria-label={`${label}, PDF ${presentation === "template" ? "page template" : presentation === "viewer" ? "viewer" : "preview"}`}>
-      {error ? (
+      {activePasswordRequest ? (
+        <form className="pdf-error pdf-password-prompt" aria-label={`Password required for ${label}`} onSubmit={submitPassword}>
+          <FileWarning size={24} />
+          <label htmlFor={passwordInputId}>PDF password</label>
+          <input
+            id={passwordInputId}
+            type="password"
+            autoFocus
+            required
+            value={passwordDraft}
+            aria-describedby={passwordError || activePasswordRequest.incorrect ? `${passwordInputId}-message` : undefined}
+            onChange={(event) => { setPasswordDraft(event.target.value); setPasswordError(null); }}
+          />
+          {(activePasswordRequest.incorrect || passwordError) && <span id={`${passwordInputId}-message`} role="alert">{passwordError ?? "That password was incorrect. Try again."}</span>}
+          <button type="submit">Unlock PDF</button>
+        </form>
+      ) : error ? (
         <div className="pdf-error" role="status"><FileWarning size={24} /><span>{error}</span></div>
       ) : (
-        <div ref={canvasWrapRef} className="pdf-canvas-wrap" onWheel={handleViewerWheel}>
-          <canvas ref={canvasRef} aria-label={`${label}, page ${page}`} style={presentation === "viewer" ? { width: `${viewZoom * 100}%`, marginInline: viewZoom <= 1 ? "auto" : 0 } : undefined} />
+        <div ref={canvasWrapRef} className="pdf-canvas-wrap" onWheel={handleViewerWheel} style={presentation === "viewer" ? { placeItems: viewZoom <= 1 ? "center" : "start" } : undefined}>
+          <canvas ref={canvasRef} aria-label={`${label}, page ${page}`} style={presentation === "viewer" ? {
+            width: `${viewZoom * 100}%`,
+            height: `${viewZoom * 100}%`,
+            position: viewZoom <= 1 ? "absolute" : "relative",
+            inset: viewZoom <= 1 ? 0 : "auto",
+            minWidth: 0,
+            minHeight: 0,
+            maxWidth: "none",
+            maxHeight: "none",
+            objectFit: "contain",
+            marginInline: viewZoom <= 1 ? "auto" : 0,
+          } : undefined} />
           {loading && <span className="pdf-loading">Rendering page…</span>}
         </div>
       )}

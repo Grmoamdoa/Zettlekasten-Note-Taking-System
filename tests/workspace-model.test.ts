@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { starterWorkspace } from "../app/starter-workspace";
 import {
-  addNotebookTemplate, applyNotebookTemplate, expandNotebookTemplatePages, backlinksFor, commitHistory, createEmptyNote, createFolder,
+  addNotebookTemplate, applyNotebookTemplate, expandNotebookTemplatePages, backlinksFor, commitHistory, createEmptyNote, createFolder, createPage,
   createHistory, createNoteInWorkspace, deriveLinkedNoteTitle, directOutgoingFor, duplicatePage, ensureWorkspaceDefaults, getDefaultFolderId,
   getFolderName, isWorkspaceDocument, linkedNotePathFor, linkedNotePathsFor, linkedNotesAwaitingContent, migrateLegacyWorkspace, moveFile, moveFolder, moveNote, moveWorkspaceItems, newestNotebookTemplates, normalizeNoteTitle, normalizeWebLink, redoHistory, renameFile,
-  reorderPage, restoreTrashItem, trashFile, trashFolder, trashPage, undoHistory,
+  reorderPage, renumberOrdinalPageTitles, restoreTrashItem, trashFile, trashFolder, trashPage, undoHistory,
   unlinkWorkspaceLink, unwrapInlineLink, outgoingFor, validateWorkspaceMove, webLinkLabel, WORKSPACE_SCHEMA_VERSION,
 } from "../app/workspace-model";
 import { axisAlignedBounds, filterWrapExclusionsByTextPixels, rectangularTextWrapExclusions } from "../app/text-layout";
@@ -76,8 +76,42 @@ describe("workspace model", () => {
     expect(sequentialDuplicate.note.pages.map((page) => page.title)).toEqual(["Page 1", "Page 2", "Page 3", "Page 4"]);
 
     sequentialNote.pages[2].title = "Page 99";
-    const customNumberedDuplicate = duplicatePage(sequentialNote, "systems-1");
-    expect(customNumberedDuplicate.note.pages.map((page) => page.title)).toEqual(["Page 1", "Page 2", "Page 3", "Page 99"]);
+    const ordinalNumberedDuplicate = duplicatePage(sequentialNote, "systems-1");
+    expect(ordinalNumberedDuplicate.note.pages.map((page) => page.title)).toEqual(["Page 1", "Page 2", "Page 3", "Page 4"]);
+  });
+
+  it("keeps ordinal page titles sequential through create, move, delete, and restore", () => {
+    const note = structuredClone(starterWorkspace.notes[0]);
+    note.pages.forEach((page, index) => { page.title = `Page ${index + 1}`; });
+    note.pages[1].title = "Read this first";
+
+    const created = createPage(note, "plain");
+    expect(created.note.pages.map((page) => page.title)).toEqual(["Page 1", "Read this first", "Page 3", "Page 4"]);
+
+    const duplicated = duplicatePage(created.note, created.note.pages[0].id);
+    expect(duplicated.note.pages.map((page) => page.title)).toEqual(["Page 1", "Page 2", "Read this first", "Page 4", "Page 5"]);
+
+    const moved = reorderPage(duplicated.note, duplicated.note.pages[4].id, 1);
+    expect(moved.pages.map((page) => page.title)).toEqual(["Page 1", "Page 2", "Page 3", "Read this first", "Page 5"]);
+
+    const workspace = { ...structuredClone(starterWorkspace), notes: structuredClone(starterWorkspace.notes).map((candidate) => candidate.id === note.id ? moved : candidate) };
+    const pageToDelete = moved.pages[2];
+    const trashed = trashPage(workspace, note.id, pageToDelete.id);
+    expect(trashed.notes.find((candidate) => candidate.id === note.id)?.pages.map((page) => page.title)).toEqual(["Page 1", "Page 2", "Read this first", "Page 4"]);
+
+    const restored = restoreTrashItem(trashed, trashed.trash.at(-1)!.id);
+    expect(restored.notes.find((candidate) => candidate.id === note.id)?.pages.map((page) => page.title)).toEqual(["Page 1", "Page 2", "Page 3", "Read this first", "Page 5"]);
+  });
+
+  it("renumbers bare ordinal labels while leaving custom page names untouched", () => {
+    const pages = structuredClone(starterWorkspace.notes[0].pages);
+    pages[0].title = "99";
+    pages[1].title = "Page 88";
+    pages[2].title = "Page 3 — research notes";
+
+    const renumbered = renumberOrdinalPageTitles(pages);
+    expect(renumbered.map((page) => page.title)).toEqual(["1", "Page 2", "Page 3 — research notes"]);
+    expect(renumbered[2].title).toBe(pages[2].title);
   });
 
   it("duplicates layout fields with fresh block IDs while retaining their durable provenance mapping", () => {

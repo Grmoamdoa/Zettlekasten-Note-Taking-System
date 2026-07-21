@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { Workspace } from "../app/workspace";
@@ -41,6 +41,53 @@ describe("notebook material and templates", () => {
     expect(screen.queryByRole("dialog", { name: "How should this material be used?" })).not.toBeInTheDocument();
     expect(await screen.findAllByText("dashboard-source.pdf")).not.toHaveLength(0);
     expect(screen.getByText("1 file added to Imported Material")).toBeInTheDocument();
+  });
+
+  it("imports several dashboard materials in selected order as one deterministic batch", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("heading", { name: "Welcome back.", level: 1 });
+
+    const input = screen.getByLabelText("Material file input");
+    expect(input).toHaveAttribute("multiple");
+    await user.upload(input, [
+      new File(["first"], "batch-first.png", { type: "image/png" }),
+      new File(["second"], "batch-second.pdf", { type: "application/pdf" }),
+    ]);
+
+    expect(await screen.findAllByText("batch-first.png")).not.toHaveLength(0);
+    expect(await screen.findAllByText("batch-second.pdf")).not.toHaveLength(0);
+    expect(await screen.findByText("2 files added to Imported Material")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "How should this material be used?" })).not.toBeInTheDocument();
+  });
+
+  it("asks once before placing a notebook material batch and places every file", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSidebar(user);
+    await user.dblClick(screen.getByTestId("note-systems-note"));
+
+    await user.upload(screen.getByLabelText("Material file input"), [
+      new File(["first"], "notebook-first.png", { type: "image/png" }),
+      new File(["second"], "notebook-second.png", { type: "image/png" }),
+    ]);
+    const dialog = await screen.findByRole("dialog", { name: "How should these materials be used?" });
+    expect(dialog).toHaveTextContent("2 files selected");
+    await user.click(within(dialog).getByRole("button", { name: /Place all as separate elements/ }));
+
+    const firstImage = await screen.findByAltText("notebook-first.png");
+    const secondImage = await screen.findByAltText("notebook-second.png");
+    expect(firstImage).toBeInTheDocument();
+    expect(secondImage).toBeInTheDocument();
+    expect([
+      firstImage.closest<HTMLElement>(".attachment-card")?.style.left,
+      firstImage.closest<HTMLElement>(".attachment-card")?.style.top,
+    ]).not.toEqual([
+      secondImage.closest<HTMLElement>(".attachment-card")?.style.left,
+      secondImage.closest<HTMLElement>(".attachment-card")?.style.top,
+    ]);
+    expect(screen.queryByRole("dialog", { name: "How should these materials be used?" })).not.toBeInTheDocument();
   });
 
   it("adds imported PNG templates to the dashboard template section", async () => {
@@ -95,7 +142,7 @@ describe("notebook material and templates", () => {
     await user.click(screen.getByRole("button", { name: "Back from file system" }));
     await user.click(screen.getByRole("button", { name: "My workspace" }));
 
-    await user.click(screen.getAllByRole("button", { name: "New note" }).find((button) => button.classList.contains("primary-action"))!);
+    await user.click(screen.getAllByRole("button", { name: "New note or canvas" }).find((button) => button.classList.contains("primary-action"))!);
 
     expect(screen.getByRole("combobox", { name: "Save in" })).toHaveValue("folder-new-notes");
   });

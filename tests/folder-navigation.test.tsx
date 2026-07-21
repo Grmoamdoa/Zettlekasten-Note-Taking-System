@@ -115,7 +115,7 @@ describe("folder navigation", () => {
     expect(await screen.findByRole("heading", { name: "Ideas", level: 1 })).toBeInTheDocument();
     expect(screen.getByTestId("explorer-folder-folder-knowledge")).toHaveClass("selected");
 
-    await user.click(within(explorer).getByRole("button", { name: "All notes" }));
+    await user.click(within(explorer).getByRole("button", { name: "All notes & canvases" }));
     await user.click(within(explorer).getByRole("button", { name: "Actions for A system for connected thought" }));
     await user.click(within(screen.getByRole("menu", { name: "A system for connected thought actions" })).getByRole("menuitem", { name: "Go to File" }));
     expect(await screen.findByRole("heading", { name: "Knowledge systems", level: 1 })).toBeInTheDocument();
@@ -178,7 +178,7 @@ describe("folder navigation", () => {
     await openSidebar(user);
     await user.click(screen.getByRole("button", { name: "All Folders" }));
     const explorer = await screen.findByRole("region", { name: "File system" });
-    await user.click(within(explorer).getByRole("button", { name: "All notes" }));
+    await user.click(within(explorer).getByRole("button", { name: "All notes & canvases" }));
     await user.click(within(explorer).getByRole("button", { name: "Link from A system for connected thought" }));
     const picker = await screen.findByRole("dialog", { name: "Choose a destination" });
     await user.click(within(picker).getByRole("button", { name: "Create and link a notebook note" }));
@@ -221,7 +221,7 @@ describe("folder navigation", () => {
     await user.click(screen.getByRole("button", { name: "Workspace menu" }));
     await user.click(screen.getByRole("menuitem", { name: "File system" }));
     const explorer = await screen.findByRole("region", { name: "File system" });
-    await user.click(within(explorer).getByRole("button", { name: "All notes" }));
+    await user.click(within(explorer).getByRole("button", { name: "All notes & canvases" }));
 
     await user.click(within(explorer).getByRole("button", { name: "Link from A system for connected thought" }));
     const picker = await screen.findByRole("dialog", { name: "Choose a destination" });

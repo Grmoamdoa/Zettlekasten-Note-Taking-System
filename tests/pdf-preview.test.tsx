@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("pdfjs-dist/legacy/build/pdf.mjs", () => ({
+const pdfjsMock = vi.hoisted(() => ({
   GlobalWorkerOptions: { workerSrc: "" },
+  PasswordResponses: { NEED_PASSWORD: 1, INCORRECT_PASSWORD: 2 },
   getDocument: vi.fn(() => ({
     destroy: vi.fn(async () => undefined),
     promise: Promise.resolve({
@@ -16,9 +17,15 @@ vi.mock("pdfjs-dist/legacy/build/pdf.mjs", () => ({
   })),
 }));
 
+vi.mock("pdfjs-dist/legacy/build/pdf.mjs", () => pdfjsMock);
+
 import { PdfPreview } from "../app/pdf-preview";
 
 describe("PDF viewer zoom", () => {
+  beforeEach(() => {
+    pdfjsMock.getDocument.mockClear();
+  });
+
   it("supports zoom controls and trackpad pinch zoom around the pointer", async () => {
     const user = userEvent.setup();
     render(<PdfPreview sourceUrl="blob:test-pdf" page={1} label="Research.pdf" presentation="viewer" onPageChange={vi.fn()} />);
@@ -38,12 +45,17 @@ describe("PDF viewer zoom", () => {
       return 1;
     });
 
+    expect(canvas).toHaveStyle({ width: "100%", height: "100%", position: "absolute", inset: "0", maxWidth: "none", maxHeight: "none", objectFit: "contain" });
+    expect(wrap).toHaveStyle({ placeItems: "center" });
+
     await user.click(within(controls).getByRole("button", { name: "Zoom into PDF" }));
-    expect(canvas).toHaveStyle({ width: "120%" });
+    expect(canvas).toHaveStyle({ width: "120%", height: "120%", position: "relative", inset: "auto", maxWidth: "none", maxHeight: "none" });
+    expect(wrap).toHaveStyle({ placeItems: "start" });
     expect(within(controls).getByRole("button", { name: "Reset PDF zoom" })).toHaveTextContent("120%");
 
     await user.click(within(controls).getByRole("button", { name: "Reset PDF zoom" }));
-    expect(canvas).toHaveStyle({ width: "100%" });
+    expect(canvas).toHaveStyle({ width: "100%", height: "100%", objectFit: "contain" });
+    expect(wrap).toHaveStyle({ placeItems: "center" });
     expect(wrap.scrollLeft).toBe(0);
     expect(wrap.scrollTop).toBe(0);
 
@@ -55,5 +67,55 @@ describe("PDF viewer zoom", () => {
     expect(wrap.scrollLeft).toBeGreaterThan(40);
     expect(wrap.scrollTop).toBeGreaterThan(20);
     animationFrame.mockRestore();
+  });
+
+  it("materializes blob-backed PDFs as bytes and uses the emitted legacy worker", async () => {
+    const bytes = new Uint8Array([37, 80, 68, 70, 45, 49]);
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      arrayBuffer: async () => bytes.slice().buffer,
+    } as Response);
+
+    render(<PdfPreview sourceUrl="blob:persisted-pdf" page={1} label="Persisted.pdf" onPageChange={vi.fn()} />);
+    await waitFor(() => expect(pdfjsMock.getDocument).toHaveBeenCalledTimes(1));
+
+    const call = pdfjsMock.getDocument.mock.calls[0] as unknown as [unknown];
+    const source = call[0] as { data?: Uint8Array };
+    expect(source.data).toBeInstanceOf(Uint8Array);
+    expect(Array.from(source.data ?? [])).toEqual(Array.from(bytes));
+    expect(pdfjsMock.GlobalWorkerOptions.workerSrc).toMatch(/pdf\.worker\.min\.mjs/);
+    expect(pdfjsMock.GlobalWorkerOptions.workerSrc).toMatch(/legacy/);
+    fetchMock.mockRestore();
+  });
+
+  it("shows an accessible password prompt and retries after an incorrect password", async () => {
+    const loadingTask: {
+      onPassword?: (updatePassword: (password: string) => void, reason: number) => void;
+      destroy: ReturnType<typeof vi.fn>;
+      promise: Promise<never>;
+    } = {
+      destroy: vi.fn(async () => undefined),
+      promise: new Promise<never>(() => undefined),
+    };
+    pdfjsMock.getDocument.mockImplementationOnce(() => loadingTask as never);
+
+    const user = userEvent.setup();
+    render(<PdfPreview sourceUrl="https://example.test/protected.pdf" page={1} label="Protected.pdf" onPageChange={vi.fn()} />);
+    await waitFor(() => expect(loadingTask.onPassword).toBeTypeOf("function"));
+
+    const firstUpdate = vi.fn();
+    act(() => loadingTask.onPassword?.(firstUpdate, 1));
+    const prompt = screen.getByRole("form", { name: "Password required for Protected.pdf" });
+    const passwordInput = within(prompt).getByLabelText("PDF password");
+    await user.type(passwordInput, "wrong-password");
+    await user.click(within(prompt).getByRole("button", { name: "Unlock PDF" }));
+    expect(firstUpdate).toHaveBeenCalledWith("wrong-password");
+
+    const retryUpdate = vi.fn();
+    act(() => loadingTask.onPassword?.(retryUpdate, 2));
+    expect(within(screen.getByRole("form", { name: "Password required for Protected.pdf" })).getByRole("alert")).toHaveTextContent("incorrect");
+    await user.type(screen.getByLabelText("PDF password"), "correct-password");
+    await user.click(screen.getByRole("button", { name: "Unlock PDF" }));
+    expect(retryUpdate).toHaveBeenCalledWith("correct-password");
   });
 });

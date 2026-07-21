@@ -13,6 +13,12 @@ const openSystemNote = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.dblClick(screen.getByTestId("note-systems-note"));
 };
 
+const openCaptureCanvas = async (user: ReturnType<typeof userEvent.setup>) => {
+  if (!screen.queryByRole("complementary", { name: "Workspace" })) await user.click(screen.getByRole("button", { name: "Toggle sidebar" }));
+  await screen.findByRole("tree", { name: "Files and folders" });
+  await user.dblClick(screen.getByTestId("note-capture-note"));
+};
+
 describe("canvas geometry recovery and reflow", () => {
   it("keeps canonical obstacle slices unchanged across zoom levels and removes them from authored HTML", () => {
     const exclusions = [
@@ -103,6 +109,32 @@ describe("canvas geometry recovery and reflow", () => {
     fireEvent.pointerMove(stage, { pointerId: 4, clientX: 850, clientY: 870, shiftKey: true });
     fireEvent.lostPointerCapture(stage, { pointerId: 4 });
     expect(card).toHaveStyle({ width: "400px", height: "320px" });
+  });
+
+  it("draws visibly above an imported image on a canvas", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openCaptureCanvas(user);
+    const stage = screen.getByTestId("note-stage");
+    vi.spyOn(stage, "getBoundingClientRect").mockReturnValue(stageRect);
+    stage.setPointerCapture = vi.fn();
+
+    await user.upload(screen.getByLabelText("Material file input"), new File(["image"], "canvas-reference.png", { type: "image/png" }));
+    const image = await screen.findByRole("img", { name: "canvas-reference.png" });
+    await user.click(screen.getByRole("button", { name: "Draw" }));
+
+    fireEvent.pointerDown(image, { pointerId: 21, clientX: 260, clientY: 340 });
+    fireEvent.pointerMove(stage, { pointerId: 21, clientX: 410, clientY: 420 });
+    fireEvent.pointerUp(stage, { pointerId: 21, clientX: 410, clientY: 420 });
+
+    const stroke = await waitFor(() => {
+      const result = stage.querySelector<SVGPolylineElement>(".drawing-layer .drawing-stroke");
+      expect(result).not.toBeNull();
+      return result!;
+    });
+    expect(stroke.getAttribute("points")?.trim().split(/\s+/)).toHaveLength(2);
+    expect(stroke.closest(".drawing-layer")).toBeInTheDocument();
   });
 
   it("uses an explicit text-box interaction state so passive reading has no editing outline", async () => {

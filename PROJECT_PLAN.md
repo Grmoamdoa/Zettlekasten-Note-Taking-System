@@ -1,5 +1,137 @@
 # Lattice V1 project plan
 
+## Current work: remove global PDF viewing insets and fit complete pages
+
+- [x] Inspect the running notebook PDF element and full file viewer visually
+- [x] Measure the PDF component, canvas viewport, pager, padding, and background layers
+- [x] Restore the embedded PDF component's intended vertical grid instead of a horizontal flex row
+- [x] Remove the full viewer's gray padding and use a white PDF surface across presentations
+- [x] Make 100% viewer zoom fit the complete page while retaining scrollable zoom above 100%
+- [x] Preserve full-bleed notebook backgrounds and cover-style link peeks explicitly
+- [x] Complete focused/full automated tests and live browser verification for embedded and full-view PDFs
+
+Live diagnosis on 2026-07-21 found two global causes. The broad `.attachment-card > div` alignment selector had higher specificity than `.pdf-object`, forcing the canvas and pager into a horizontal flex row; the 378px embedded viewer consequently gave only about 303px to the page and about 75px to a gray side column. The full PDF viewer separately added a 12px gray inset and treated 100% as width-fit, producing a 1235px-tall canvas inside an 812px viewport rather than showing the complete page. The repair narrows the attachment selector, restores the PDF grid, removes the inset, and makes reset/100% use page-fit constraints.
+
+Completed on 2026-07-21. Live verification measured the corrected embedded PDF canvas and viewport at the same 294.84×337.74 rendered pixels, with the full-width pager placed below and a white background throughout. The full-file dialog fits the complete page at 100% with no gray inset, while 120% remains scrollable. The shared absolute-fill canvas rule applies the same containment behavior to note elements and PDF backgrounds; full-bleed page templates and cover-style link peeks retain their explicit presentation overrides. `npm run test` passed the production build, both rendered-server checks, and all 190 Vitest tests across 15 files. TypeScript passed, and ESLint completed with zero errors and six pre-existing unused-variable warnings in the navigation-trace prototype.
+
+## Current work: reliable PDFs, responsive page controls, ordinal naming, and multi-file imports
+
+- [x] Pair the PDF.js legacy API with its emitted legacy worker asset under Vite/vinext
+- [x] Materialize blob-backed PDF assets as bytes before `getDocument`, with URL fallback for non-blob sources
+- [x] Provide an accessible in-preview password prompt, including incorrect-password retry
+- [x] Serialize multi-file material writes, preserve selection order, and stagger batch page elements deterministically
+- [x] Keep dashboard/file-system imports direct while presenting notebook/template choices appropriate to single versus batch selection
+- [x] Rebuild asset URLs from persisted IndexedDB blobs and ignore stale asynchronous refresh completions
+- [x] Keep Page Settings visible and reopenable as a responsive drawer at desktop, intermediate, and narrow widths
+- [x] Renumber page titles made only from `Page N` or bare `N` across create, duplicate, reorder, delete, restore, normalization, and template expansion while preserving custom titles
+- [x] Reserve space for both collapsed and expanded top-right utilities so the directory bar shrinks before collision
+- [x] Keep the current-path panel within the viewport after the directory bar compacts
+- [x] Add focused PDF byte/worker/password and multi-file import regressions
+- [x] Run focused TypeScript and Vitest verification: 59 tests pass
+- [x] Verify the real protected-PDF prompt, incorrect-password retry, successful unlock/render, responsive settings drawer, menu spacing, and current-path bounds in the live vinext browser
+- [x] Run the full project suite, rendered-HTML checks, lint, and final production-build verification
+
+The initially requested isolated worktrees failed before producing changes. Replacement Luna Max tasks worked directly in the shared project checkout under root supervision: one implemented the PDF/import slice, one implemented the page-model slice, and root integrated the responsive CSS, reviewed every shared edit, added the CSS contract coverage, and performed the final live and automated verification.
+
+Final verification on 2026-07-21: `npm run test` passed the production build, both rendered-server checks, and all 190 Vitest tests across 15 files. `npx tsc --noEmit` passed. ESLint completed with zero errors and six pre-existing unused-variable warnings in the navigation-trace prototype. The client build emitted the paired legacy worker asset and the PDF preview bundle points `GlobalWorkerOptions.workerSrc` at its hashed `/assets/` URL. Live testing at 1000×800 measured an 18px collapsed and 23px expanded gap between the navigation cluster and topbar, with the 580px path panel fully on screen. At 500×800, Page Settings reopened as a 320px drawer and the fixed path panel remained within 8px viewport gutters. A temporary password-encrypted copy of the known-good PDF showed the prompt, reported a deliberately incorrect password, and rendered its canvas and `Page 1 / 1` after the correct password; the imported test object, file, and both Trash records were permanently removed afterward.
+
+## Current work: draw over imported canvas images
+
+- [x] Trace canvas pointer handling and media/drawing layer order
+- [x] Keep canvas drawings visually above imported images, including selected images
+- [x] Add interaction coverage for drawing directly across an imported canvas image
+- [x] Complete focused tests, type checking, lint, and production build
+
+Canvas drawing input already passed through imported objects in Draw mode, but the drawing layer sat below image and PDF cards. The canvas-only drawing layer now occupies the foreground drawing plane, above ordinary and selected media, while notebook stacking remains unchanged. The interaction regression imports a PNG into the starter canvas, starts a stroke on the image itself, and checks both the stored polyline and foreground layer.
+
+Completed on 2026-07-18. All 184 Vitest tests across 15 files pass, both rendered-server checks pass, TypeScript and `git diff --check` pass, and the production build completes. ESLint reports zero errors and the same six pre-existing unused-variable warnings in the isolated navigation-trace prototype.
+
+Live follow-up on 2026-07-18: after the user reported that drawing over an image still failed in their running copy, the exact flow was repeated in the updated application with real browser input. A PNG was imported into Quick capture, Draw was selected, and a five-point stroke begun inside the image rendered continuously above it. Computed live state confirmed the selected image becomes pointer-transparent in Draw mode and the drawing layer remains above its selected-object plane. Temporary test material and marks were removed afterward. The remaining discrepancy is an older unpublished/running copy, not the patched canvas interaction.
+
+Publication was not performed because the working tree still contains substantial unrelated in-progress changes. A Sites release must commit and package the exact validated source, and publishing this state would incorrectly bundle those unrelated changes.
+
+## Current work: distinguish canvases from notes
+
+- [x] Replace mixed note-only labels with explicit notes-and-canvases or neutral item terminology
+- [x] Make canvas-specific creation, tools, properties, links, unavailable states, and Trash labels say canvas rather than note
+- [x] Keep new canvases pointed at the durable New Notes system folder by default
+- [x] Add interaction coverage for canvas naming and default-folder placement
+- [x] Complete focused tests, type checking, lint, and production build
+
+Canvas remains the permanent surface name and user-facing file type. The existing internal `Note` record and `note` link endpoint are retained as schema implementation details so saved workspaces remain compatible; they are no longer used to present a canvas as a note. Mixed discovery surfaces now say **notes & canvases**, while the existing **New Notes** folder keeps its durable name and continues to receive newly created canvases by default.
+
+Completed on 2026-07-18. Creation switches its dialog title, description, placeholder, tools, Properties heading, connection scope, preview content type, and Trash label to canvas-specific wording as soon as Canvas is selected. Search understands “canvas,” mixed dashboard and explorer destinations explicitly include canvases, unavailable-route wording is neutral, and the page/social metadata and share card now represent both notes and canvases. The regression creates `Spatial ideas` as a canvas, confirms its Canvas-only chrome, and opens it from the New Notes folder.
+
+Verification passed the production build, both rendered-server checks, all 183 Vitest tests across 15 files, TypeScript, and `git diff --check`. ESLint completed with zero errors and the same six pre-existing unused-variable warnings in the isolated navigation-trace prototype. No further work remains for this terminology correction.
+
+Publication was not performed: the validated working tree also contains substantial pre-existing navigation-trace, styling, configuration, and binary changes outside this terminology request. A Sites release requires one pushed source state that exactly matches the packaged build, so publishing now would incorrectly bundle and commit that unrelated work.
+
+## Current work: restore continuous location rail and final saved-note lane
+
+- [x] Keep the filesystem rail rendered continuously through saved-note rows
+- [x] Render a folder-opened final note as one dual-lane row with its folder attachment and saved-note station
+- [x] Preserve the single `Continue in folder` handoff and dotted associations
+- [x] Color lane crossovers by rail direction and add the rounded saved-axis return weld
+- [x] Remove duplicate filesystem-arrival labels while preserving the single crossover explanation
+- [x] Add focused coverage for continuous location-rail semantics and final Cragmaw lane placement
+- [x] Root thread performs final live verification against the imported Cragmaw fixture
+- [ ] User approves the latest clean screenshot or provides another visual correction
+
+Live verification checkpoint on 2026-07-18: `PathWeaveDialog` now maps filesystem-opened note destinations to the saved rail without changing their real transition mode or footer counts; authored saved-link files retain their existing saved-rail behavior. The exact imported five-station Cragmaw journey renders one DnD folder junction, one blue filesystem-to-saved crossover, one rounded return weld, and one Cragmaw station with its DnD attachment. A temporary semantic overlay confirmed every filesystem icon and saved-link glyph is centered on its rail with a 0px delta; the five station rows have no overlap, the panel has no horizontal overflow, and the clean screenshot shows `Opened in folder` once on the crossover. Focused Vitest coverage passes 55/55; TypeScript, production build, and `git diff --check` pass; ESLint reports no errors and the same six pre-existing prototype warnings. The overlay was removed after capture, and the live clean panel remains open for user approval.
+
+## Current work: repair mixed-journey rail handoff and compact breadcrumb
+
+- [x] Restore dotted filesystem-to-saved-node associations for every saved-link station
+- [x] Align saved-link circles, chain glyph wrappers, and blue rail segments on one optical center
+- [x] Keep the Phandalin → DnD folder transition as one `Continue in folder` junction handoff
+- [x] Prevent the junction connector from crossing the folder icon-to-copy gap
+- [x] Keep the neutral Cragmaw endpoint on the gray rail with visible title, folder/page metadata, `Opened in folder`, and `Current` treatment
+- [x] Give the neutral current endpoint an explicit circular icon wrapper/halo and preserve non-overlapping rows 4/5
+- [x] Scale the directory breadcrumb to the compact reference proportions while retaining its circular trace control
+- [x] Add focused assertions for the single folder handoff and authored-label preservation
+- [x] Run focused navigation-trace and workspace interaction tests
+- [x] Root thread performs final live verification against the imported Cragmaw fixture after HMR/reload settles
+
+Final verification on 2026-07-18: production `PathWeaveDialog` marks saved stations with dotted filesystem associations, uses explicit centered 20px Link2 wrappers with matching SVG dimensions, and exposes the folder junction as one canonical `Continue in folder` handoff. The junction masks its solid connector through the folder station cell, so the connector begins after the folder copy; the final neutral Cragmaw station uses the available bridge/right space and its current icon uses a 25px circular wrapper with a restrained blue ring. The breadcrumb bar is 38px high with the existing compact 29×26 trace-control ratio. Root-thread live verification in the imported Lost Mine → Part 1 → Phandalin → DnD → Cragmaw fixture measured three dotted associations, one handoff, zero-pixel saved-rail/icon center deltas, zero row overlap, and zero horizontal overflow. The settled render preserved the full Cragmaw title, `DnD · Page 1`, `Opened in folder`, and `Current` treatment while matching the selected rail-switching concept and compact breadcrumb proportions. Focused Vitest coverage passed 53/53; TypeScript, the production build, and `git diff --check` passed; ESLint completed with no errors and six pre-existing unused-variable warnings in the isolated prototype.
+
+## Current work: restored directory breadcrumb and woven current-path explanation
+
+- [x] Audit the current directory capsule, saved-link path model, visit-history state, responsive rules, and regression coverage
+- [x] Define the semantic split between current location, authored saved-link routes, and the user's Back/Forward journey
+- [x] Document the compact locator and two-lane path-weave interaction contract
+- [x] Generate three reference-informed concept directions: two-lane weave, stacked journey cards, and braided map
+- [x] Define mixed-journey continuity across saved links, linked folders, explorer descent, direct opens, and later saved-link segments
+- [x] Generate mixed-journey concepts for rail switching, transfer stations, and chaptered long traces
+- [x] Select rail switching as the conceptual direction without treating generated artifacts as implementation details
+- [x] Explore explicit reset and chronological journey-instance semantics; superseded by the per-project active-trace decision
+- [x] Define dashboard suspension, exact per-project restoration, and loop-free route-stack behavior
+- [x] Define direct-entry bootstrapping from the complete graph-derived saved route so authored ancestry remains visible
+- [x] Produce a deterministic code-native component specification and fixture for the selected rail-switching concept
+- [x] Refine the review prototype against a same-window concept overlay, with special attention to the step 3 lane switch and step 4 Town Index elbow
+- [x] Verify the complete mixed trace at desktop and narrow widths, plus alternate, direct-entry, unlinked, cycle, long-scroll, chapter-focus, Escape, and reverse-Tab states
+- [x] Record the final deterministic panel, rail-axis, transfer-label, elbow, and narrow-spine geometry for user review
+- [x] Restore the `current-breadcrumb-reference` directory bar anatomy and connect its circular path control to the new current-path panel
+- [x] Make the route expansion available for notes with and without inbound saved links
+- [x] Build woven rows that join each blue saved-link node to its neutral, clickable filesystem location
+- [x] Surface followed-route status, edge labels, endpoint kinds, alternate routes, grouped parallel links, cycles, and truncation without conflating their meanings
+- [x] Add desktop, narrow-layout, overflow, keyboard, empty-state, cross-folder, same-folder, Back/Forward, alternate-route, and graph-edge regressions
+- [x] Make direct explorer file activation append a first-class file station on the neutral location rail while preserving authored-link file stations on the saved rail
+- [x] Prove transition IDs are deterministic for identical reconstructions and differ when the authored viaLinkIds differ
+- [x] Bound the Vitest worker pool so the full JSDOM suite remains reliable under host-wide parallel load
+- [x] Verify the production panel in Safari at desktop and responsive/narrow viewport states, then run type, lint, build, and the complete test suite
+- [x] Remove the legacy nested 320px ordered-list scroller so the woven route has one authoritative scroll viewport and long chains remain reachable
+- [x] Restore the selected concept's compact centered directory pill and proportionally compact path-weave panel
+- [x] Reproduce note → authored folder link → folder file navigation live and remove the duplicated saved-to-location handoff
+- [x] Append newly created folder files to the active trace so the final file, rather than its containing folder, is current
+
+Final verification checkpoint on 2026-07-17: the production Workspace owns a stable-ID, loop-free active trace separate from graph-derived saved-route candidates. Authored links preserve their LinkRecord metadata through canvas, inline, incoming-reference, and link-peek activation; direct explorer folder/file opens now append neutral filesystem stations; authored-link file targets remain saved-link stations with their containing folder on the location rail; dashboard navigation suspends the trace; Back/Forward restores the exact historical trace and cursor; and workspace mutations repair or invalidate affected stations. Transition rails use the spec vocabulary (`saved` / `location`) and derive the source rail from the rendered prefix. Repeated Safari and built-in-browser comparisons covered desktop and narrow states. The selected `mixed-journey-option-a-rail-switching.png` concept is again the sizing and rail authority: production now uses its compact centered pill and a compact 580px weave panel instead of letting both surfaces dominate a constrained viewport. Live note → folder link → file testing exposed and fixed two production defects: saved-to-location transitions were drawn twice, and creating a file inside the linked folder opened that file without appending its station. The junction now owns one labelled handoff with its rail masked behind the copy, and the final file is appended as the current neutral station. The superseded generic ordered-list cap remains neutralized so `.path-scroll` is the sole vertical viewport and long chains remain reachable. The single selector band, fixed rhythm, desktop rails, narrow spine, current halo, footer, focus, Escape, and overflow behavior remain intact. The production server remains open on 4179 for review.
+
+Planning decision on 2026-07-16: the followed trace remains a loop-free route stack owned by the active project: the dashboard suspends it, another project activates an independent trace, and returning restores the earlier project exactly without adding dashboard or duplicate-return steps. The earlier proposal to replace the established directory breadcrumb with a compact locator was rejected during visual review. The bar now restores `current-breadcrumb-reference.png`; the new work is the rail-switching current-path extension opened from its circular end control.
+
+Design-review checkpoint on 2026-07-16: [`design-concepts/navigation-trace/COMPONENT_SPEC.md`](./design-concepts/navigation-trace/COMPONENT_SPEC.md) and the isolated [`design-concepts/navigation-trace/prototype/index.html`](./design-concepts/navigation-trace/prototype/index.html) now encode the user-directed combination. The directory surface matches the old full-width breadcrumb with workspace, folder, blue linked ancestors, current note/page, and circular path count. The 728px extension closely follows the selected rail-switching concept: five numbered steps, filesystem and saved-link rails, large Link nodes with arrowheads, a folder junction, labelled transfers on one optical column, current halo, alternatives row, and step/link/folder footer. A same-window 50% overlay was used to tune the panel anchor, fixed bands, rail centers, step spacing, and especially the Sword Coast → Town Index → Phandalin handoff. Every filesystem icon and segment now shares one deterministic axis; gray arrival ends at the Town Index node center, the outgoing saved transition turns cobalt and stays cobalt through the uniform 2px rounded elbow, and the lower `Follow saved link` pill aligns with `Continue in folder`. Direct-entry, unlinked, alternate, cycle, long-scroll, chapter-focus, and whole-UI narrow states were exercised live in Safari. Escape restores the trigger, Shift+Tab from the selector reaches Close, and chapter expansion retains focus. Production integration now follows this approved artifact in the real Workspace and remains running for final verifier review.
+
+The detailed UX, responsive, accessibility, data, and empty-state contract is maintained in `design-concepts/navigation-trace/README.md`. Production integration is in `app/navigation-trace-model.ts`, `app/path-weave-dialog.tsx`, `app/workspace.tsx`, and `app/globals.css`, with focused model and workspace interaction coverage in `tests/navigation-trace-model.test.ts` and `tests/workspace-ui.test.tsx`. The deterministic prototype structures map to the production `PathWeaveDialog`'s `lane-headings`, `weave-list`, station slots, and transfer rows; its grid custom properties and narrow-container rules map to the production path-weave CSS, with the single-spine treatment applied at the 620px whole-window boundary; and its fixture transition identity/keyboard dismissal logic map to `appendProjectTrace`/`traceNavigationForFile` and the Workspace route-control handlers. The live 4179 review state is left running for final inspection.
+
 ## Current work: graph-derived link paths and leaner workspace sheet
 
 - [x] Remove the redundant Notebooks, Canvases, Folders label, and file shortcut buttons from the workspace sheet

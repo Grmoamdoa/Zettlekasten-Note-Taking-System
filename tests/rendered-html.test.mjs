@@ -20,7 +20,7 @@ test("server-renders the Lattice workspace", async () => {
   assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
 
   const html = await response.text();
-  assert.match(html, /<title>Lattice — Connected notes<\/title>/i);
+  assert.match(html, /<title>Lattice — Connected notes and canvases<\/title>/i);
   assert.match(html, /A system for connected thought/);
   // The current documented sheet behavior keeps this element mounted so the
   // edge-proximity reveal works immediately after hydration; CSS starts it
@@ -63,7 +63,7 @@ test("keeps the complete local-first V1 capabilities wired", async () => {
   assert.match(workspace, /data-testid="new-note-button"/);
   assert.match(page, /<Workspace \/>/);
   assert.match(layout, /Lattice — Connected notes/);
-  assert.match(layout, /\/og\.png/);
+  assert.match(layout, /\/og-canvases\.png/);
   assert.match(packageJson, /"lucide-react"/);
   assert.doesNotMatch(packageJson, /react-loading-skeleton/);
   const hostingConfig = JSON.parse(hosting);
@@ -76,10 +76,17 @@ test("keeps the complete local-first V1 capabilities wired", async () => {
   assert.match(styles, /--link:\s*#2463d4/);
   assert.match(styles, /\.pdf-peek-preview \.pdf-canvas-wrap canvas \{[^}]*width:\s*100%;[^}]*height:\s*100%;[^}]*object-fit:\s*cover/s);
   assert.match(styles, /\.link-peek-media \{[^}]*overflow:\s*auto;[^}]*overscroll-behavior:\s*contain/s);
+  assert.match(styles, /\.path-dialog \.path-scroll \{[^}]*overflow-y:\s*auto;[^}]*overflow-x:\s*hidden/s);
+  assert.match(styles, /\.path-dialog \.weave-list \{[^}]*max-height:\s*none;[^}]*overflow:\s*visible/s);
   assert.match(styles, /\.focus-preview-scroll-extent \{[^}]*display:\s*block;[^}]*pointer-events:\s*none/s);
   assert.match(styles, /\.focus-preview-page \{[^}]*position:\s*absolute;[^}]*top:\s*0;[^}]*left:\s*0/s);
-  assert.match(styles, /\.pdf-full-view \.pdf-canvas-wrap \{[^}]*padding:\s*12px;[^}]*place-items:\s*start;[^}]*overscroll-behavior:\s*contain/s);
-  assert.match(styles, /\.pdf-full-view \.pdf-canvas-wrap canvas \{[^}]*height:\s*auto;[^}]*max-width:\s*none;[^}]*max-height:\s*none/s);
+  assert.match(styles, /\.attachment-card > \.pdf-object \{[^}]*display:\s*grid;[^}]*align-items:\s*stretch/s);
+  assert.doesNotMatch(styles, /\.attachment-card > div \{[^}]*display:\s*flex/s);
+  assert.match(styles, /\.pdf-canvas-wrap \{[^}]*place-items:\s*center;[^}]*background:\s*#fff/s);
+  assert.match(styles, /\.pdf-canvas-wrap canvas \{[^}]*position:\s*absolute;[^}]*inset:\s*0;[^}]*min-width:\s*0;[^}]*min-height:\s*0;[^}]*object-fit:\s*contain;[^}]*background:\s*#fff/s);
+  assert.match(styles, /\.pdf-page-template \.pdf-canvas-wrap canvas \{[^}]*object-fit:\s*fill/s);
+  assert.match(styles, /\.pdf-full-view \.pdf-canvas-wrap \{[^}]*padding:\s*0;[^}]*place-items:\s*center;[^}]*background:\s*#fff/s);
+  assert.match(styles, /\.pdf-full-view \.pdf-canvas-wrap canvas \{[^}]*object-fit:\s*contain;[^}]*box-shadow:\s*none/s);
   assert.match(styles, /\.pdf-object \{[^}]*height:\s*calc\(100% - 28px\)/s);
   assert.doesNotMatch(styles, /\.attachment-card > div:last-child/);
   assert.match(styles, /\.workspace-menu \{[^}]*gap:\s*0;/s);
@@ -87,12 +94,17 @@ test("keeps the complete local-first V1 capabilities wired", async () => {
   assert.match(styles, /\.workspace-menu \.wrap-preference \{[^}]*height:\s*31px;/s);
   assert.doesNotMatch(styles, /\.workspace-menu \.wrap-preference \{[^}]*border-block:/s);
   assert.match(styles, /\.topbar:hover, \.topbar:focus-within \{[^}]*width:\s*max-content;[^}]*padding:\s*3px 5px;/s);
+  assert.match(styles, /@media \(max-width:\s*1050px\)[\s\S]*?\.right-panel \{[^}]*position:\s*fixed;[^}]*width:\s*min\(320px, calc\(100vw - 32px\)\)/s);
+  assert.match(styles, /@media \(max-width:\s*1200px\)[\s\S]*?\.navigation-cluster \{[^}]*right:\s*max\(76px, 8vw\);[^}]*width:\s*auto;/s);
+  assert.match(styles, /\.app-shell:has\(\.topbar:hover\) \.navigation-cluster, \.app-shell:has\(\.topbar:focus-within\) \.navigation-cluster \{[^}]*right:\s*min\(200px, 46vw\);/s);
+  assert.match(styles, /@media \(max-width:\s*620px\)[\s\S]*?\.path-dialog\.navigation-trace-popover \{[^}]*position:\s*fixed;[^}]*right:\s*8px;[^}]*left:\s*8px;/s);
   assert.match(workspace, /const inRevealZone = event\.clientX <= 48/);
   assert.doesNotMatch(workspace, /sidebarRevealTimerRef/);
   assert.match(styles, /\.left-panel\.is-autohide \{[^}]*opacity:\s*0;[^}]*pointer-events:\s*none/s);
   assert.doesNotMatch(styles, /\.topbar > \.menu-button \{[^}]*position:\s*absolute;/s);
   assert.match(styles, /\.rich-editor \{[^}]*overflow:\s*clip;/s);
   assert.match(styles, /\.drawing-layer\.has-links \{[^}]*pointer-events:\s*none;/s);
+  assert.match(styles, /\.mode-canvas \.drawing-layer \{[^}]*z-index:\s*13;/s);
   assert.match(styles, /\.tool-delete \.drawing-layer \{[^}]*pointer-events:\s*none;/s);
   assert.match(styles, /\.drawing-layer \.delete-stroke-target \{[^}]*pointer-events:\s*stroke;/s);
   assert.match(styles, /\.filmstrip-pages \{[^}]*overflow-x:\s*auto;/s);

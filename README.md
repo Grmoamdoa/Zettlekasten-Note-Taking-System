@@ -1,15 +1,15 @@
 # Lattice
 
-Lattice is a desktop-first, local connected-note workspace. Its V1 combines a familiar file and page system with notebook and canvas surfaces, deep links, automatic references, page thumbnails, freehand drawing, lasso-selected content, templates, and imported source material.
+Lattice is a desktop-first, local workspace for connected notes and canvases. Its V1 combines a familiar file and page system with notebook and canvas surfaces, deep links, automatic references, page thumbnails, freehand drawing, lasso-selected content, templates, and imported source material.
 
 ## Current behavior
 
-- The app opens to a dashboard with recent notes, imported material, templates, quick access, and folder-system access.
-- Notebook or Canvas is chosen when a note is created and remains fixed for that note.
+- The app opens to a dashboard with recent notes and canvases, imported material, templates, quick access, and folder-system access.
+- Notebook or Canvas is chosen when an item is created and remains fixed for that item.
 - The active file path is shown in a centered top capsule with a dedicated Back/Forward pill immediately to its left.
-- Notes, pages, and binary attachments save automatically to IndexedDB on the current device.
-- Back and Forward restore the note, page, selection, zoom, pan, and scroll journey.
-- Breadcrumbs show the workspace and folder location followed by the primary saved link chain that leads to the active note and page. The path is derived from durable connections regardless of how the note was opened; a count-bearing control exposes long paths, alternate routes, grouped parallel links, and explicitly marked cycle revisits in a bounded scrollable popover.
+- Notes, canvases, pages, and binary attachments save automatically to IndexedDB on the current device.
+- Back and Forward restore the item, page, selection, zoom, pan, and scroll journey.
+- Breadcrumbs show the workspace and folder location followed by the primary saved link chain that leads to the active item and page. The path is derived from durable connections regardless of how the item was opened; a count-bearing control exposes long paths, alternate routes, grouped parallel links, and explicitly marked cycle revisits in a bounded scrollable popover.
 - Links are blue and every link contributes an automatic incoming reference.
 - Lasso mode temporarily surrounds text, drawings, shapes, images, or PDFs, then makes the enclosed material itself the deep-link target; the lasso outline disappears.
 - Linked text is blue, linked drawing strokes are clickable along their painted path, and linked shapes, images, and PDFs use their own bounds with a compact link cue.

@@ -346,6 +346,27 @@ export function createEmptyPage(title = "Page 1", template: PageTemplate = "plai
   };
 }
 
+const ORDINAL_PAGE_TITLE = /^(Page |)\d+$/i;
+
+/** Keeps ordinal-only page labels aligned with their containing page order. */
+export function renumberOrdinalPageTitles(pages: Page[]): Page[] {
+  let changed = false;
+  const renumbered = pages.map((page, index) => {
+    const match = page.title.match(ORDINAL_PAGE_TITLE);
+    if (!match) return page;
+    const title = `${match[1] ? "Page " : ""}${index + 1}`;
+    if (title === page.title) return page;
+    changed = true;
+    return { ...page, title };
+  });
+  return changed ? renumbered : pages;
+}
+
+const renumberNotePages = (note: Note): Note => {
+  const pages = renumberOrdinalPageTitles(note.pages);
+  return pages === note.pages ? note : { ...note, pages };
+};
+
 export function createEmptyNote(
   folderId: string,
   title = UNTITLED_NOTE_LABEL,
@@ -560,14 +581,14 @@ export function ensureWorkspaceDefaults(workspace: WorkspaceDocument): Workspace
   }
   if (templateLayouts.length !== normalized.templateLayouts.length || templateLayouts.some((layout, index) => JSON.stringify(layout) !== JSON.stringify(normalized.templateLayouts[index]))) changed = true;
   const notes = normalized.notes.map((note) => {
-    const pages = note.pages.map((page) => {
+    const pages = renumberOrdinalPageTitles(note.pages.map((page) => {
       const isImportedTemplate = !!page.backgroundAssetId && (page.backgroundMime === "application/pdf" || page.backgroundMime === "image/png" || !!page.notebookTemplateId);
       const blocks = page.blocks.map((block) => normalizeTextBlockLayoutData(block));
       const hasNormalizedBlocks = blocks.some((block, index) => block !== page.blocks[index]);
       if (!isImportedTemplate || page.templateContentReset) return hasNormalizedBlocks ? { ...page, blocks } : page;
       changed = true;
       return { ...page, blocks: [], strokes: [], regions: [], attachments: [], templateContentReset: true };
-    });
+    }));
     const title = normalizeNoteTitle(note.title);
     const noteChanged = pages.some((page, index) => page !== note.pages[index]) || title !== note.title;
     if (noteChanged) changed = true;
@@ -669,7 +690,7 @@ export function applyNotebookTemplate(note: Note, template: NotebookTemplate, st
       templateContentReset: true,
     };
   }
-  return { ...note, pages, updatedAt: now() };
+  return { ...note, pages: renumberOrdinalPageTitles(pages), updatedAt: now() };
 }
 
 /**
@@ -679,7 +700,10 @@ export function applyNotebookTemplate(note: Note, template: NotebookTemplate, st
  * it may already contain reviewed layout fields or authored content.
  */
 export function expandNotebookTemplatePages(note: Note, template: NotebookTemplate, firstTemplatePageId?: string): { note: Note; addedPageIds: string[] } {
-  if (template.mime !== "application/pdf" || template.pageCount <= 1) return { note, addedPageIds: [] };
+  if (template.mime !== "application/pdf" || template.pageCount <= 1) {
+    const pages = renumberOrdinalPageTitles(note.pages);
+    return pages === note.pages ? { note, addedPageIds: [] } : { note: { ...note, pages, updatedAt: now() }, addedPageIds: [] };
+  }
   const pages = [...note.pages];
   const firstIndex = firstTemplatePageId ? pages.findIndex((page) => page.id === firstTemplatePageId) : pages.findIndex((page) => page.notebookTemplateId === template.id && (page.backgroundPageNumber ?? 1) === 1);
   if (firstIndex < 0) return { note, addedPageIds: [] };
@@ -708,7 +732,10 @@ export function expandNotebookTemplatePages(note: Note, template: NotebookTempla
     pages.splice(previousIndex + 1, 0, inserted);
     addedPageIds.push(inserted.id);
   }
-  return addedPageIds.length ? { note: { ...note, pages, updatedAt: now() }, addedPageIds } : { note, addedPageIds };
+  const renumberedPages = renumberOrdinalPageTitles(pages);
+  return addedPageIds.length || renumberedPages !== note.pages
+    ? { note: { ...note, pages: renumberedPages, updatedAt: now() }, addedPageIds }
+    : { note, addedPageIds };
 }
 
 export function folderPath(workspace: WorkspaceDocument, folderId: string): FolderRecord[] {
@@ -871,7 +898,8 @@ export function trashFolder(workspace: WorkspaceDocument, folderId: string): Wor
 
 export function createPage(note: Note, template: PageTemplate): { note: Note; page: Page } {
   const page = createEmptyPage(`Page ${note.pages.length + 1}`, template);
-  return { note: { ...note, pages: [...note.pages, page], updatedAt: now() }, page };
+  const pages = renumberOrdinalPageTitles([...note.pages, page]);
+  return { note: { ...note, pages, updatedAt: now() }, page: pages.find((candidate) => candidate.id === page.id)! };
 }
 
 const clonePageLayoutWithIds = (page: Page, title: string): Page => ({
@@ -903,12 +931,8 @@ export function duplicatePage(note: Note, pageId: string): { note: Note; page?: 
   const page = clonePageLayoutWithIds(note.pages[index], `Page ${index + 2}`);
   const pages = [...note.pages];
   pages.splice(index + 1, 0, page);
-  const renumberedPages = pages.map((candidate, pageIndex) => (
-    pageIndex > index + 1 && candidate.title === `Page ${pageIndex}`
-      ? { ...candidate, title: `Page ${pageIndex + 1}` }
-      : candidate
-  ));
-  return { note: { ...note, pages: renumberedPages, updatedAt: now() }, page };
+  const renumberedPages = renumberOrdinalPageTitles(pages);
+  return { note: { ...note, pages: renumberedPages, updatedAt: now() }, page: renumberedPages.find((candidate) => candidate.id === page.id)! };
 }
 
 export function reorderPage(note: Note, pageId: string, toIndex: number): Note {
@@ -917,7 +941,7 @@ export function reorderPage(note: Note, pageId: string, toIndex: number): Note {
   const pages = [...note.pages];
   const [page] = pages.splice(fromIndex, 1);
   pages.splice(Math.max(0, Math.min(toIndex, pages.length)), 0, page);
-  return { ...note, pages, updatedAt: now() };
+  return { ...note, pages: renumberOrdinalPageTitles(pages), updatedAt: now() };
 }
 
 export function trashPage(workspace: WorkspaceDocument, noteId: string, pageId: string): WorkspaceDocument {
@@ -926,9 +950,10 @@ export function trashPage(workspace: WorkspaceDocument, noteId: string, pageId: 
   const index = note.pages.findIndex((page) => page.id === pageId);
   if (index < 0) return workspace;
   const page = note.pages[index];
+  const remainingPages = renumberOrdinalPageTitles(note.pages.filter((item) => item.id !== pageId));
   return {
     ...workspace, updatedAt: now(),
-    notes: workspace.notes.map((candidate) => candidate.id === noteId ? { ...candidate, pages: candidate.pages.filter((item) => item.id !== pageId), updatedAt: now() } : candidate),
+    notes: workspace.notes.map((candidate) => candidate.id === noteId ? { ...candidate, pages: remainingPages, updatedAt: now() } : candidate),
     trash: [...workspace.trash, { id: createId("trash"), kind: "page", parentId: noteId, index, data: page, deletedAt: now() }],
     links: workspace.links.map((link) => link.source.id === pageId || link.target.id === pageId || link.source.pageId === pageId || link.target.pageId === pageId ? { ...link, broken: true } : link),
   };
@@ -952,13 +977,13 @@ export function restoreTrashItem(workspace: WorkspaceDocument, trashId: string):
   let folders = workspace.folders;
   if (item.kind === "note") {
     notes = [...notes];
-    notes.splice(Math.max(0, Math.min(item.index ?? notes.length, notes.length)), 0, item.data as Note);
+    notes.splice(Math.max(0, Math.min(item.index ?? notes.length, notes.length)), 0, renumberNotePages(item.data as Note));
   } else if (item.kind === "page") {
     notes = notes.map((note) => {
       if (note.id !== item.parentId) return note;
       const pages = [...note.pages];
       pages.splice(Math.max(0, Math.min(item.index ?? pages.length, pages.length)), 0, item.data as Page);
-      return { ...note, pages, updatedAt: now() };
+      return { ...note, pages: renumberOrdinalPageTitles(pages), updatedAt: now() };
     });
   }
   let files = workspace.files;
@@ -970,7 +995,7 @@ export function restoreTrashItem(workspace: WorkspaceDocument, trashId: string):
     const payload = item.data as FolderTrashPayload | FolderRecord;
     if ("folders" in payload) {
       folders = [...folders, ...payload.folders];
-      notes = [...notes, ...payload.notes];
+      notes = [...notes, ...payload.notes.map(renumberNotePages)];
       files = [...files, ...payload.files];
     } else folders = [...folders, payload];
   }

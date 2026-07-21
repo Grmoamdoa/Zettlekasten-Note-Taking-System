@@ -41,3 +41,6 @@ next-env.d.ts
 /.wrangler/
 /outputs/
 /work/
+
+# Local imported workspace fixtures can be very large and are not deployment source.
+/design-concepts/navigation-trace/*.lattice*

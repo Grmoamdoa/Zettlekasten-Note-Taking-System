@@ -10,22 +10,22 @@ export async function generateMetadata(): Promise<Metadata> {
   const requestHeaders = await headers();
   const host = requestHeaders.get("host") ?? "localhost:3000";
   const protocol = requestHeaders.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
-  const imageUrl = `${protocol}://${host}/og.png`;
+  const imageUrl = `${protocol}://${host}/og-canvases.png`;
 
   return {
-    title: "Lattice — Connected notes",
-    description: "A local-first workspace for connected notes, pages, drawings, and source material.",
+    title: "Lattice — Connected notes and canvases",
+    description: "A local-first workspace for connected notes, canvases, pages, drawings, and source material.",
     icons: { icon: "/favicon.svg", shortcut: "/favicon.svg" },
     openGraph: {
       title: "Lattice",
-      description: "Connected notes. Clear paths.",
+      description: "Connected notes and canvases. Clear paths.",
       type: "website",
-      images: [{ url: imageUrl, width: 1731, height: 909, alt: "Lattice connected note workspace" }],
+      images: [{ url: imageUrl, width: 1731, height: 909, alt: "Lattice connected notes and canvases workspace" }],
     },
     twitter: {
       card: "summary_large_image",
       title: "Lattice",
-      description: "Connected notes. Clear paths.",
+      description: "Connected notes and canvases. Clear paths.",
       images: [imageUrl],
     },
   };
