@@ -786,6 +786,7 @@ describe("workspace interactions", () => {
     expect(finalRow!).toHaveTextContent("Current");
     expect(finalRow!.querySelectorAll(".route-station")).toHaveLength(1);
     expect(finalRow!.querySelectorAll(".location-attachment")).toHaveLength(1);
+    expect(dialog.querySelectorAll(".location-copy small, .station-copy small, .weave-edge-label")).toHaveLength(0);
     const crossover = rows.find((row) => row.classList.contains("transfer-row"));
     expect(crossover).toHaveClass("to-saved", "lane-crossover");
     expect(crossover).toHaveAttribute("data-rail-to", "saved");
@@ -907,7 +908,7 @@ describe("workspace interactions", () => {
     expect(within(list).getAllByRole("listitem").at(-1)?.querySelector("[aria-current=location]")).not.toBeNull();
     expect(within(list).getAllByRole("listitem")[0]).toHaveClass("link-path-step");
     expect(within(trace).queryByRole("region", { name: "Filesystem path" })).not.toBeInTheDocument();
-    expect(within(list).getByRole("button", { name: "SourcesIn Sources" })).toHaveAttribute("title", "Research / Sources");
+    expect(within(list).getByRole("button", { name: "Sources" })).toHaveAttribute("title", "Research / Sources");
     await waitFor(() => expect(list.scrollTop).toBe(900));
     expect(list).toHaveClass("navigation-trace-list");
     await user.keyboard("{Escape}");
@@ -992,7 +993,8 @@ describe("workspace interactions", () => {
     const alternate = within(dialog).getByRole("list", { name: "Complete link path" });
     expect(within(alternate).getAllByRole("listitem")).toHaveLength(2);
     expect(alternate).not.toHaveTextContent("A system for connected thought");
-    expect(alternate).toHaveTextContent("2 parallel links");
+    expect(alternate).not.toHaveTextContent("2 parallel links");
+    expect(alternate.querySelectorAll(".location-copy small, .station-copy small, .weave-edge-label")).toHaveLength(0);
     expect(location).toHaveTextContent("A system for connected thought");
   });
 

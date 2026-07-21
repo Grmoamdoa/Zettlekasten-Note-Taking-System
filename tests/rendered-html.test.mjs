@@ -106,6 +106,9 @@ test("keeps the complete local-first V1 capabilities wired", async () => {
   assert.match(styles, /\.drawing-layer\.has-links \{[^}]*pointer-events:\s*none;/s);
   assert.match(styles, /\.mode-canvas \.drawing-layer \{[^}]*z-index:\s*13;/s);
   assert.match(styles, /\.mode-canvas \.note-block \{[^}]*z-index:\s*14;/s);
+  assert.match(styles, /\.mode-canvas \.note-block \{[^}]*background:\s*transparent;[^}]*box-shadow:\s*none;/s);
+  assert.match(styles, /\.mode-canvas \.note-block\[data-text-box-state="selected"\], \.mode-canvas \.note-block\[data-text-box-state="editing"\] \{[^}]*background:\s*transparent;/s);
+  assert.doesNotMatch(styles, /\.path-dialog \.route-station::before \{[^}]*border:\s*2px solid currentColor/s);
   assert.match(styles, /\.tool-lasso \.note-object, \.tool-draw \.note-object, \.tool-text \.note-object, \.tool-shape \.note-object \{[^}]*pointer-events:\s*none;/s);
   assert.match(styles, /\.tool-delete \.drawing-layer \{[^}]*pointer-events:\s*none;/s);
   assert.match(styles, /\.drawing-layer \.delete-stroke-target \{[^}]*pointer-events:\s*stroke;/s);

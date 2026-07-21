@@ -1,5 +1,15 @@
 # Lattice V1 project plan
 
+## Current work: simplify path trace stations and transparent canvas text
+
+- [x] Remove secondary folder/page and route-via labels from every path-trace station
+- [x] Remove the blue station rings and blue hover/focus outlines while preserving a restrained keyboard focus cue
+- [x] Keep canvas text blocks transparent over imported material in resting, selected, and editing states
+- [x] Run automated verification
+- [ ] Publish the corrected public build
+
+The path trace now uses each station's primary label as the only persistent station copy. The redundant folder/page metadata, parallel-link wording, and inline `via`/transition capsule are no longer rendered inside station rows; the existing route selector, current marker, transfer connector, and footer still provide navigation context. Saved-link icons remain blue, but the unnecessary blue circular treatment and blue click/focus outlines are removed. Canvas text retains its foreground z-index over imported images and PDFs without applying a white fill or card shadow. On 2026-07-21, the production build, rendered-server checks, TypeScript, and all 195 Vitest tests across 15 files passed. ESLint reported zero errors and the same six pre-existing unused-variable warnings in the navigation-trace prototype.
+
 ## Current work: correct page creation and overlapping canvas/navigation interactions
 
 - [x] Make Add/New page create a fresh page while keeping duplication exclusive to Copy page
