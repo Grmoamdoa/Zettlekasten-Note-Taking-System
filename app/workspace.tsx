@@ -2198,15 +2198,10 @@ export function Workspace() {
 
   const addPage = () => {
     const result = createModelPage(activeNote, activePage.template);
-    const surface = activePage.notebookTemplateId ? {
-      ...result.page,
-      backgroundAssetId: activePage.backgroundAssetId,
-      backgroundMime: activePage.backgroundMime,
-      backgroundPageNumber: activePage.backgroundPageNumber,
-      notebookTemplateId: activePage.notebookTemplateId,
-      templateContentReset: activePage.templateContentReset,
-    } : result.page;
-    const instantiated = instantiateLayoutsForNewPage(workspace, surface);
+    // New page is deliberately distinct from Duplicate: it starts with the
+    // current built-in template but never inherits imported page media or
+    // other source-page surface metadata.
+    const instantiated = instantiateLayoutsForNewPage(workspace, result.page);
     updateNote(activeNote.id, () => ({ ...result.note, pages: result.note.pages.map((page) => page.id === result.page.id ? instantiated : page) }));
     setActivePageId(instantiated.id);
     setSidebarTab("pages");
@@ -3756,7 +3751,7 @@ export function Workspace() {
         </aside>}
       </div>
 
-      {!fileSystemOpen && <footer className={`bottom-navigation ${navigationTraceOpen ? "trace-open" : ""}`} aria-label="File path and navigation">
+      {!fileSystemOpen && <footer className={`bottom-navigation ${navigationTraceOpen ? "trace-open" : ""} ${sidebarOpen && (sidebarNear || (!dashboardOpen && activeNote.mode === "canvas")) ? "workspace-sheet-open" : ""}`} aria-label="File path and navigation">
         <div className="navigation-cluster">
         <div className="bottom-history" aria-label="Navigation history">
           <button data-testid="back-button" className="history-bauble" aria-label="Back" title="Back" disabled={historyIndex === 0} onClick={() => moveNavigationHistory(-1)}><ArrowLeft size={16} /><span>Back</span></button>

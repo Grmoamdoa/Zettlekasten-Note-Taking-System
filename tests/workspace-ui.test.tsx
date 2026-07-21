@@ -70,6 +70,28 @@ describe("workspace interactions", () => {
     expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
   });
 
+  it("keeps Add page fresh while Duplicate retains an imported page surface", async () => {
+    const workspace = structuredClone(starterWorkspace);
+    const source = workspace.notes.find((note) => note.id === "systems-note")!.pages[0];
+    source.backgroundAssetId = "paper-template";
+    source.backgroundMime = "application/pdf";
+    source.backgroundPageNumber = 3;
+    source.notebookTemplateId = "template-paper";
+    source.templateContentReset = true;
+    await workspaceStorage.saveWorkspace(workspace);
+
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await openSystemNote(user);
+    await user.click(screen.getByRole("button", { name: "Add page" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Open Page 4" })).toHaveAttribute("aria-current", "page"));
+    await user.click(screen.getByRole("tab", { name: "Properties" }));
+    expect(screen.queryByRole("button", { name: "Remove custom template" })).not.toBeInTheDocument();
+
+    await user.click(screen.getAllByRole("button", { name: "Duplicate Working premise" })[0]);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Remove custom template" })).toBeInTheDocument());
+  });
+
   it("keeps the workspace file tree without redundant surface and shortcut controls", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
@@ -82,6 +104,33 @@ describe("workspace interactions", () => {
     expect(within(sidebar).queryByText("Notebooks")).not.toBeInTheDocument();
     expect(within(sidebar).queryByText("Canvases")).not.toBeInTheDocument();
     expect(within(sidebar).queryByText("Folders")).not.toBeInTheDocument();
+  });
+
+  it("reserves the directory bar's desktop space while the Workspace sheet is visible", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+
+    await openSystemNote(user);
+    await openSidebar(user);
+    fireEvent.pointerMove(document, { clientX: 700, clientY: 240 });
+    expect(document.querySelector(".bottom-navigation")).not.toHaveClass("workspace-sheet-open");
+
+    fireEvent.pointerMove(document, { clientX: 48, clientY: 240 });
+    expect(document.querySelector(".bottom-navigation")).toHaveClass("workspace-sheet-open");
+
+    await user.click(screen.getByRole("button", { name: "Close workspace" }));
+    expect(document.querySelector(".bottom-navigation")).not.toHaveClass("workspace-sheet-open");
+  });
+
+  it("reserves the directory bar only while the Dashboard Workspace sheet is edge-revealed", async () => {
+    render(<Workspace />);
+    await screen.findByRole("heading", { name: "Welcome back.", level: 1 });
+
+    expect(document.querySelector(".bottom-navigation")).not.toHaveClass("workspace-sheet-open");
+    fireEvent.pointerMove(document, { clientX: 48, clientY: 240 });
+    expect(document.querySelector(".bottom-navigation")).toHaveClass("workspace-sheet-open");
+    fireEvent.pointerMove(document, { clientX: 700, clientY: 240 });
+    expect(document.querySelector(".bottom-navigation")).not.toHaveClass("workspace-sheet-open");
   });
 
   it("applies a saved layout safely to current, selected, and all matching pages without duplicating or replacing authored fields", async () => {

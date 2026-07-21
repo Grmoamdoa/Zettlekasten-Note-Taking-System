@@ -105,6 +105,8 @@ test("keeps the complete local-first V1 capabilities wired", async () => {
   assert.match(styles, /\.rich-editor \{[^}]*overflow:\s*clip;/s);
   assert.match(styles, /\.drawing-layer\.has-links \{[^}]*pointer-events:\s*none;/s);
   assert.match(styles, /\.mode-canvas \.drawing-layer \{[^}]*z-index:\s*13;/s);
+  assert.match(styles, /\.mode-canvas \.note-block \{[^}]*z-index:\s*14;/s);
+  assert.match(styles, /\.tool-lasso \.note-object, \.tool-draw \.note-object, \.tool-text \.note-object, \.tool-shape \.note-object \{[^}]*pointer-events:\s*none;/s);
   assert.match(styles, /\.tool-delete \.drawing-layer \{[^}]*pointer-events:\s*none;/s);
   assert.match(styles, /\.drawing-layer \.delete-stroke-target \{[^}]*pointer-events:\s*stroke;/s);
   assert.match(styles, /\.filmstrip-pages \{[^}]*overflow-x:\s*auto;/s);

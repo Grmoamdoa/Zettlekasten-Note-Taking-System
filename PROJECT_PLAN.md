@@ -1,5 +1,31 @@
 # Lattice V1 project plan
 
+## Current work: correct page creation and overlapping canvas/navigation interactions
+
+- [x] Make Add/New page create a fresh page while keeping duplication exclusive to Copy page
+- [x] Prevent the directory bar from overlapping the workspace sheet across responsive widths
+- [x] Allow canvas text creation and editing over imported image/PDF media
+- [x] Remove persistent gray fills from clickable path-trace stations and metadata while retaining clear hover/focus states
+- [x] Add focused regressions and review all Terra/medium changes in the shared checkout
+- [x] Complete the full automated suite and live browser verification
+
+Work began on 2026-07-21 from the public version 14 testing build. Three user-visible Terra tasks at medium reasoning are handling the page-model/UI, canvas text/media interaction, and responsive/path-trace styling slices in the shared project under root supervision; root owns integration, review, live verification, and publication decisions.
+
+The directory bar now reserves the desktop Workspace sheet's footprint only while that sheet is actually visible: canvas sheets reserve immediately, while auto-hidden notebook and Dashboard sheets reserve only after their edge-proximity reveal. Path-trace controls use transparent resting and hover surfaces with outline/ring feedback for hover and keyboard focus.
+
+Canvas tool modes already make ordinary canvas objects pointer-transparent, so a text gesture beginning on an imported image or PDF reaches the surface handler. The missing foreground plane was after creation: canvas text blocks used the base z-index of 4 while imported attachment cards used 7, leaving the new editor hidden below the media. Canvas text now uses z-index 14, above imported media and the existing foreground drawing plane. Select-mode attachment movement, links, and controls remain on their existing interaction path; Draw mode still makes objects pointer-transparent. Focused coverage creates a text block from an imported image hit, focuses and edits the new rich-text editor, and locks the CSS interaction/stacking contract that applies to all `.note-object` media, including PDFs. Focused Vitest, TypeScript, production build, and rendered-server checks passed on 2026-07-21.
+
+Completed on 2026-07-21. The combined production build, both rendered-server checks, and all 195 Vitest tests across 15 files pass; TypeScript passes; ESLint reports zero errors and the same six pre-existing unused-variable warnings in the navigation-trace prototype. Live browser measurements at the active desktop viewport showed an 18px gap between the visible Workspace sheet and the directory bar in both notebook and Dashboard states, with the reservation class clearing when the auto-hidden sheet retracts. All rendered path-trace station buttons reported transparent backgrounds, matching the requested removal of gray clickable surfaces.
+
+## Current work: separate new-page creation from page duplication
+
+- [x] Trace the New page and Duplicate page flows through the workspace and page model
+- [x] Keep the selected built-in page template for a new page while excluding imported backgrounds and media
+- [x] Add a page-model regression for creating a page from a PDF-backed source surface
+- [x] Run focused model and UI verification (90 tests)
+
+The New page control called the empty-page model factory but then reattached the active PDF/PNG notebook-template metadata before layout instantiation. This made it visually resemble a copied page even though only the dedicated Duplicate controls should retain a source page's imported surface. New pages now remain fresh; duplication continues to use its dedicated clone path.
+
 ## Current work: remove global PDF viewing insets and fit complete pages
 
 - [x] Inspect the running notebook PDF element and full file viewer visually

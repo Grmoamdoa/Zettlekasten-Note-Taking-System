@@ -137,6 +137,34 @@ describe("canvas geometry recovery and reflow", () => {
     expect(stroke.closest(".drawing-layer")).toBeInTheDocument();
   });
 
+  it("creates and edits canvas text above an imported image", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openCaptureCanvas(user);
+    const stage = screen.getByTestId("note-stage");
+    vi.spyOn(stage, "getBoundingClientRect").mockReturnValue(stageRect);
+    stage.setPointerCapture = vi.fn();
+
+    await user.upload(screen.getByLabelText("Material file input"), new File(["image"], "canvas-reference.png", { type: "image/png" }));
+    const image = await screen.findByRole("img", { name: "canvas-reference.png" });
+    await user.click(screen.getByRole("button", { name: "Text" }));
+
+    const before = document.querySelectorAll('[data-testid^="object-"]').length;
+    fireEvent.pointerDown(image, { pointerId: 22, clientX: 260, clientY: 340 });
+    fireEvent.pointerUp(stage, { pointerId: 22, clientX: 260, clientY: 340 });
+
+    await waitFor(() => expect(document.querySelectorAll('[data-testid^="object-"]')).toHaveLength(before + 1));
+    const field = [...document.querySelectorAll<HTMLElement>('[data-testid^="object-"]')].at(-1)!;
+    const editor = field.querySelector<HTMLElement>("[contenteditable=true]")!;
+    fireEvent.pointerDown(editor, { pointerId: 23, clientX: 280, clientY: 360 });
+    editor.focus();
+    expect(editor).toHaveFocus();
+    editor.innerHTML = "<div>Notes over media</div>";
+    fireEvent.input(editor);
+    await waitFor(() => expect(editor).toHaveTextContent("Notes over media"));
+  });
+
   it("uses an explicit text-box interaction state so passive reading has no editing outline", async () => {
     const user = userEvent.setup();
     render(<Workspace />);

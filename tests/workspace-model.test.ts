@@ -103,6 +103,28 @@ describe("workspace model", () => {
     expect(restored.notes.find((candidate) => candidate.id === note.id)?.pages.map((page) => page.title)).toEqual(["Page 1", "Page 2", "Page 3", "Read this first", "Page 5"]);
   });
 
+  it("creates a fresh page without copying an imported page surface", () => {
+    const note = structuredClone(starterWorkspace.notes[0]);
+    const source = note.pages[0];
+    source.backgroundAssetId = "paper-template";
+    source.backgroundMime = "application/pdf";
+    source.backgroundPageNumber = 3;
+    source.notebookTemplateId = "template-paper";
+    source.templateContentReset = true;
+    source.attachments.push({ id: "attachment-1", assetId: "asset-1", name: "source.pdf", mime: "application/pdf", size: 10, x: 12, y: 14, width: 100, height: 120, rotation: 0 });
+
+    const created = createPage(note, source.template).page;
+
+    expect(created).toMatchObject({ template: source.template, title: "Page 4" });
+    expect(created.blocks).toHaveLength(1);
+    expect(created.attachments).toEqual([]);
+    expect(created.backgroundAssetId).toBeUndefined();
+    expect(created.backgroundMime).toBeUndefined();
+    expect(created.backgroundPageNumber).toBeUndefined();
+    expect(created.notebookTemplateId).toBeUndefined();
+    expect(created.templateContentReset).toBeUndefined();
+  });
+
   it("renumbers bare ordinal labels while leaving custom page names untouched", () => {
     const pages = structuredClone(starterWorkspace.notes[0].pages);
     pages[0].title = "99";
