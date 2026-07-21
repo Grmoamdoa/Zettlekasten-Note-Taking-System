@@ -480,7 +480,19 @@ describe("workspace interactions", () => {
     expect(sheet).toHaveClass("is-proximity-visible");
   });
 
-  it("pins an auto-hidden Workspace sheet when Show is chosen and keeps it open until explicitly hidden", async () => {
+  it("reveals the Workspace sheet through the left-edge sensor", async () => {
+    render(<Workspace />);
+    await screen.findByRole("heading", { name: "Welcome back.", level: 1 });
+    const sheet = screen.getByRole("complementary", { name: "Workspace" });
+    fireEvent.pointerDown(screen.getByTestId("workspace-sheet-reveal-zone"));
+    expect(sheet).toHaveClass("is-proximity-visible");
+    expect(screen.queryByTestId("workspace-sheet-reveal-zone")).not.toBeInTheDocument();
+    fireEvent.pointerLeave(sheet);
+    expect(sheet).not.toHaveClass("is-proximity-visible");
+    expect(screen.getByTestId("workspace-sheet-reveal-zone")).toBeInTheDocument();
+  });
+
+  it("reveals an auto-hidden Workspace sheet from Show and hides it again when work resumes", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
     await screen.findByRole("heading", { name: "Welcome back.", level: 1 });
@@ -489,15 +501,28 @@ describe("workspace interactions", () => {
 
     await user.click(screen.getByRole("button", { name: "Workspace menu" }));
     await user.click(screen.getByRole("menuitem", { name: "Show workspace sheet" }));
-    await waitFor(() => expect(sheet).not.toHaveClass("is-autohide"));
+    await waitFor(() => expect(sheet).toHaveClass("is-proximity-visible"));
     fireEvent.pointerMove(document, { clientX: 700, clientY: 240 });
     fireEvent.click(document.body);
     expect(sheet).toBeInTheDocument();
-    expect(sheet).not.toHaveClass("is-autohide");
+    expect(sheet).toHaveClass("is-autohide");
+    expect(sheet).not.toHaveClass("is-proximity-visible");
 
     await user.click(screen.getByRole("button", { name: "Workspace menu" }));
-    await user.click(screen.getByRole("menuitem", { name: "Hide workspace sheet" }));
-    expect(screen.queryByRole("complementary", { name: "Workspace" })).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Show workspace sheet" })).toBeInTheDocument();
+  });
+
+  it("auto-hides and edge-reveals the Workspace sheet on canvases too", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await openSidebar(user);
+    await user.dblClick(screen.getByTestId("note-capture-note"));
+    const sheet = screen.getByRole("complementary", { name: "Workspace" });
+    expect(sheet).toHaveClass("is-autohide");
+    fireEvent.pointerMove(document, { clientX: 700, clientY: 240 });
+    expect(sheet).not.toHaveClass("is-proximity-visible");
+    fireEvent.pointerMove(document, { clientX: 48, clientY: 240 });
+    expect(sheet).toHaveClass("is-proximity-visible");
   });
 
   it("applies a whole-selection font size without restructuring the editor and updates the indicator", async () => {

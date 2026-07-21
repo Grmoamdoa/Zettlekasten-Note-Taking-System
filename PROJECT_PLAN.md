@@ -5,12 +5,13 @@
 - [x] Reproduce the notebook Workspace sheet behavior in the user's running browser tab
 - [x] Remove the stale-state race when moving quickly from the edge into the revealed sheet
 - [x] Add a regression for a same-frame edge-to-sheet pointer movement
-- [x] Make the menu report Show while the sheet is auto-hidden and pin explicit Show mode
-- [x] Stop ordinary canvas clicks from closing a sheet the user explicitly left open
+- [x] Make the menu report Show while the sheet is auto-hidden without turning Show into a pin
+- [x] Auto-hide and edge-reveal the sheet on canvases as well as notebooks and Dashboard
+- [x] Add a dedicated invisible left-edge sensor plus panel enter/leave handling
 - [x] Complete automated and live Safari verification
 - [ ] Publish the corrected public build
 
-The sheet's proximity listener previously closed over the last rendered `sidebarNear` value and was reinstalled every time that value changed. A quick pointer move from the 48px edge sensor into the sheet could therefore be processed by the old listener before React committed the revealed state, immediately hiding the sheet again. Each pointer event now derives visibility through the current functional state, so the sheet remains revealed while the pointer enters it and still hides when the pointer leaves both the edge and panel. Published Safari testing also exposed that the visually hidden sheet was reported as “Hide workspace sheet,” and explicit Show mode could be undone by ordinary outside clicks. Auto-hidden and pinned-visible states are now separate: edge reveal stays temporary, while Show remains pinned until Hide or Close is chosen. Live Safari verification on the local corrected build confirmed the hidden state offers Show, the sheet pins visibly, and it remains open through outside clicks and notebook navigation. The production build, rendered-server checks, TypeScript, and all 196 Vitest tests across 15 files pass; ESLint reports zero errors and the same six pre-existing prototype warnings.
+The sheet's proximity listener previously closed over the last rendered `sidebarNear` value and was reinstalled every time that value changed. A quick pointer move from the 48px edge sensor into the sheet could therefore be processed by the old listener before React committed the revealed state, immediately hiding the sheet again. Each pointer event now derives visibility through the current functional state, so the sheet remains revealed while the pointer enters it and hides when the pointer leaves both the edge and panel. Published Safari testing also exposed that the visually hidden sheet was reported as “Hide workspace sheet.” The menu now reports Show while hidden, but Show remains a temporary reveal rather than a pinned mode: returning to the note or canvas workspace hides the sheet again. The same auto-hide and edge-reveal behavior now applies on canvases, backed by a dedicated invisible 48px edge sensor and panel enter/leave handling. Live Safari verification confirmed Show reveals the sheet and clicking back into the workspace hides it. The production build, rendered-server checks, TypeScript, and all 198 Vitest tests across 15 files pass; ESLint reports zero errors and the same six pre-existing prototype warnings.
 
 ## Current work: simplify path trace stations and transparent canvas text
 
