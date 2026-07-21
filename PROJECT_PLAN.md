@@ -17,6 +17,8 @@ Canvas tool modes already make ordinary canvas objects pointer-transparent, so a
 
 Completed on 2026-07-21. The combined production build, both rendered-server checks, and all 195 Vitest tests across 15 files pass; TypeScript passes; ESLint reports zero errors and the same six pre-existing unused-variable warnings in the navigation-trace prototype. Live browser measurements at the active desktop viewport showed an 18px gap between the visible Workspace sheet and the directory bar in both notebook and Dashboard states, with the reservation class clearing when the auto-hidden sheet retracts. All rendered path-trace station buttons reported transparent backgrounds, matching the requested removal of gray clickable surfaces.
 
+Published as public Sites version 15 on 2026-07-21 at `https://lattice-connected-notes.jetbooster91.chatgpt.site`. This release includes the workspace-sheet behavior, fresh-page creation, canvas text-over-media, and path-trace surface corrections.
+
 ## Current work: separate new-page creation from page duplication
 
 - [x] Trace the New page and Duplicate page flows through the workspace and page model
