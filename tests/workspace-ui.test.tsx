@@ -469,11 +469,35 @@ describe("workspace interactions", () => {
     const sheet = screen.getByRole("complementary", { name: "Workspace" });
     expect(sheet).toHaveClass("is-autohide");
     expect(sheet).not.toHaveClass("is-proximity-visible");
+    vi.spyOn(sheet, "getBoundingClientRect").mockReturnValue({ left: 18, right: 318, top: 20, bottom: 760, width: 300, height: 740, x: 18, y: 20, toJSON: () => ({}) });
 
     fireEvent.pointerMove(document, { clientX: 700, clientY: 240 });
     expect(sheet).not.toHaveClass("is-proximity-visible");
-    fireEvent.pointerMove(document, { clientX: 48, clientY: 240 });
+    act(() => {
+      fireEvent.pointerMove(document, { clientX: 48, clientY: 240 });
+      fireEvent.pointerMove(document, { clientX: 120, clientY: 240 });
+    });
     expect(sheet).toHaveClass("is-proximity-visible");
+  });
+
+  it("pins an auto-hidden Workspace sheet when Show is chosen and keeps it open until explicitly hidden", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("heading", { name: "Welcome back.", level: 1 });
+    const sheet = screen.getByRole("complementary", { name: "Workspace" });
+    expect(sheet).toHaveClass("is-autohide");
+
+    await user.click(screen.getByRole("button", { name: "Workspace menu" }));
+    await user.click(screen.getByRole("menuitem", { name: "Show workspace sheet" }));
+    await waitFor(() => expect(sheet).not.toHaveClass("is-autohide"));
+    fireEvent.pointerMove(document, { clientX: 700, clientY: 240 });
+    fireEvent.click(document.body);
+    expect(sheet).toBeInTheDocument();
+    expect(sheet).not.toHaveClass("is-autohide");
+
+    await user.click(screen.getByRole("button", { name: "Workspace menu" }));
+    await user.click(screen.getByRole("menuitem", { name: "Hide workspace sheet" }));
+    expect(screen.queryByRole("complementary", { name: "Workspace" })).not.toBeInTheDocument();
   });
 
   it("applies a whole-selection font size without restructuring the editor and updates the indicator", async () => {

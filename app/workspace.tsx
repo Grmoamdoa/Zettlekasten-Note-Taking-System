@@ -511,6 +511,7 @@ export function Workspace() {
   // Keep the Workspace Sheet mounted so its dashboard/notebook proximity
   // reveal works immediately after a reload. CSS supplies its hidden state.
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarPinned, setSidebarPinned] = useState(false);
   const [rightOpen, setRightOpen] = useState(true);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>("references");
   const [tool, setTool] = useState<Tool>("select");
@@ -647,6 +648,9 @@ export function Workspace() {
 
   const activeNote = workspace.notes.find((note) => note.id === activeNoteId) ?? workspace.notes[0];
   const activePage = activeNote.pages.find((page) => page.id === activePageId) ?? activeNote.pages[0];
+  const sidebarAutoHide = dashboardOpen || activeNote.mode === "notebook";
+  const sidebarExplicitlyOpen = sidebarOpen && (!sidebarAutoHide || sidebarPinned);
+  const sidebarShown = sidebarOpen && (!sidebarAutoHide || sidebarPinned || sidebarNear);
 
   const applyWorkspace = useCallback((updater: (current: WorkspaceDocument) => WorkspaceDocument, record = true) => {
     setSaveState("saving");
@@ -838,33 +842,29 @@ export function Workspace() {
       if (target && sidebarRef.current?.contains(target)) return;
       if (target instanceof Element && target.closest('[aria-label="Toggle sidebar"]')) return;
       if (target instanceof Element && target.closest(".dashboard-search")) return;
-      if (dashboardOpen || activeNote.mode === "notebook") {
+      if (sidebarAutoHide && !sidebarPinned) {
         setSidebarNear(false);
-        return;
       }
-      setSidebarOpen(false);
     };
     document.addEventListener("click", closeOutsideSidebar);
     return () => document.removeEventListener("click", closeOutsideSidebar);
-  }, [activeNote.mode, dashboardOpen, fileSystemOpen, sidebarOpen]);
+  }, [fileSystemOpen, sidebarAutoHide, sidebarOpen, sidebarPinned]);
 
   useEffect(() => {
-    if (!sidebarOpen || fileSystemOpen || (!dashboardOpen && activeNote.mode !== "notebook")) return;
+    if (!sidebarOpen || fileSystemOpen || !sidebarAutoHide || sidebarPinned) return;
     const updateSidebarProximity = (event: PointerEvent) => {
       const rect = sidebarRef.current?.getBoundingClientRect();
       const inRevealZone = event.clientX <= 48;
-      const insideVisiblePanel = sidebarNear && !!rect
-        && event.clientX >= rect.left - 10 && event.clientX <= rect.right + 10
-        && event.clientY >= rect.top - 10 && event.clientY <= rect.bottom + 10;
-      if (inRevealZone || insideVisiblePanel) {
-        setSidebarNear(true);
-        return;
-      }
-      setSidebarNear(false);
+      setSidebarNear((wasNear) => {
+        const insideVisiblePanel = wasNear && !!rect
+          && event.clientX >= rect.left - 10 && event.clientX <= rect.right + 10
+          && event.clientY >= rect.top - 10 && event.clientY <= rect.bottom + 10;
+        return inRevealZone || insideVisiblePanel;
+      });
     };
     document.addEventListener("pointermove", updateSidebarProximity);
     return () => document.removeEventListener("pointermove", updateSidebarProximity);
-  }, [activeNote.mode, dashboardOpen, fileSystemOpen, sidebarNear, sidebarOpen]);
+  }, [fileSystemOpen, sidebarAutoHide, sidebarOpen, sidebarPinned]);
 
   useEffect(() => {
     if (!explorerActionMenu) return;
@@ -3377,9 +3377,15 @@ export function Workspace() {
   };
 
   const toggleSidebar = () => {
-    const next = !sidebarOpen;
-    setSidebarOpen(next);
-    setSidebarNear(next);
+    if (!sidebarExplicitlyOpen) {
+      setSidebarOpen(true);
+      setSidebarPinned(true);
+      setSidebarNear(true);
+      return;
+    }
+    setSidebarOpen(false);
+    setSidebarPinned(false);
+    setSidebarNear(false);
   };
 
   const showSidebar = (tab: SidebarTab = sidebarTab) => {
@@ -3486,7 +3492,7 @@ export function Workspace() {
       {workspaceMenuOpen && <div id="workspace-menu" ref={workspaceMenuRef} className="workspace-menu" role="menu" aria-label="Workspace menu">
         <button role="menuitem" onClick={() => runMenuAction(openDashboard)}><LayoutDashboard size={15} />Dashboard</button>
         <button role="menuitem" onClick={() => runMenuAction(() => openFileSystem())}><FolderOpen size={15} />File system</button>
-        <button role="menuitem" onClick={() => runMenuAction(toggleSidebar)}><ListTree size={15} />{sidebarOpen ? "Hide workspace sheet" : "Show workspace sheet"}</button>
+        <button role="menuitem" onClick={() => runMenuAction(toggleSidebar)}><ListTree size={15} />{sidebarExplicitlyOpen ? "Hide workspace sheet" : "Show workspace sheet"}</button>
         <button role="menuitem" onClick={() => runMenuAction(() => addNote())}><FilePlus2 size={15} />New note or canvas</button>
         <button role="menuitem" onClick={() => runMenuAction(addFolder)}><FolderPlus size={15} />New folder</button>
         <button className="wrap-preference" role="menuitemcheckbox" aria-checked={rectangularTextWrap} onClick={() => setRectangularTextWrap((enabled) => !enabled)}><span className="menu-check" aria-hidden="true">{rectangularTextWrap ? "✓" : ""}</span><span><strong>Wrap text around overlaps</strong><small>Visible text pixels</small></span></button>
@@ -3502,7 +3508,7 @@ export function Workspace() {
         <button className="command-drag-handle" aria-label="Move formatting toolbar" title="Drag to move formatting toolbar" onPointerDown={beginFormatToolbarDrag}><GripVertical size={16} /></button>
         <button className="command-collapse" aria-label={formatToolbarCollapsed ? "Expand formatting toolbar" : "Collapse formatting toolbar"} aria-expanded={!formatToolbarCollapsed} onClick={() => setFormatToolbarCollapsed((collapsed) => !collapsed)}>{formatToolbarCollapsed ? <Type size={16} /> : <Minimize2 size={15} />}</button>
         <div className="commandbar-content">
-        {!fileSystemOpen && <button className="icon-button sidebar-toggle" aria-label="Toggle sidebar" onClick={toggleSidebar}>{sidebarOpen ? <PanelLeftClose size={18} /> : <ListTree size={18} />}</button>}
+        {!fileSystemOpen && <button className="icon-button sidebar-toggle" aria-label="Toggle sidebar" onClick={toggleSidebar}>{sidebarExplicitlyOpen ? <PanelLeftClose size={18} /> : <ListTree size={18} />}</button>}
         <div className="global-search"><Search size={17} /><input aria-label="Search workspace" value={searchQuery} onFocus={() => { if (!fileSystemOpen) showSidebar("search"); }} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search notes, canvases, pages, and material…" /></div>
         <div className="command-divider" />
         <button className="command-icon" aria-label="Undo" disabled={!history.past.length && !hasPendingUndo} onClick={undo}><Undo2 size={17} /></button>
@@ -3529,8 +3535,8 @@ export function Workspace() {
 
       <input ref={explorerFileInput} aria-label="Explorer file input" hidden multiple type="file" onChange={(event) => { if (event.target.files?.length) void importExplorerFiles(event.target.files); event.currentTarget.value = ""; }} />
       <div className={`workspace-grid ${sidebarOpen && !fileSystemOpen ? "with-sidebar" : ""} ${!dashboardOpen && !fileSystemOpen && rightOpen ? "with-inspector" : ""} ${fileSystemOpen ? "file-system-mode" : ""}`}>
-        {!fileSystemOpen && sidebarOpen && <aside ref={sidebarRef} className={`left-panel ${dashboardOpen || activeNote.mode === "notebook" ? "is-autohide" : ""} ${sidebarNear ? "is-proximity-visible" : ""}`} aria-label="Workspace">
-          <div className="workspace-sheet-header"><strong>Workspace</strong><button aria-label="Close workspace" onClick={() => setSidebarOpen(false)}><X size={16} /></button></div>
+        {!fileSystemOpen && sidebarOpen && <aside ref={sidebarRef} className={`left-panel ${sidebarAutoHide && !sidebarPinned ? "is-autohide" : ""} ${sidebarNear ? "is-proximity-visible" : ""}`} aria-label="Workspace">
+          <div className="workspace-sheet-header"><strong>Workspace</strong><button aria-label="Close workspace" onClick={() => { setSidebarOpen(false); setSidebarPinned(false); setSidebarNear(false); }}><X size={16} /></button></div>
           <label className="workspace-sheet-search"><Search size={14} /><input aria-label="Search notes, canvases, pages, and files" value={searchQuery} onFocus={() => setSidebarTab("search")} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search notes, canvases, pages, files…" /><kbd>⌘ K</kbd></label>
           <div className="side-tabs" role="tablist" aria-label="Workspace panels">
             {(["files", "pages", "search"] as SidebarTab[]).map((tab) => <button key={tab} role="tab" aria-selected={sidebarTab === tab} className={sidebarTab === tab ? "active" : ""} onClick={() => setSidebarTab(tab)}>{tab === "files" ? <Folder size={15} /> : tab === "pages" ? <StickyNote size={15} /> : <Search size={15} />}{tab[0].toUpperCase() + tab.slice(1)}</button>)}
@@ -3751,7 +3757,7 @@ export function Workspace() {
         </aside>}
       </div>
 
-      {!fileSystemOpen && <footer className={`bottom-navigation ${navigationTraceOpen ? "trace-open" : ""} ${sidebarOpen && (sidebarNear || (!dashboardOpen && activeNote.mode === "canvas")) ? "workspace-sheet-open" : ""}`} aria-label="File path and navigation">
+      {!fileSystemOpen && <footer className={`bottom-navigation ${navigationTraceOpen ? "trace-open" : ""} ${sidebarShown ? "workspace-sheet-open" : ""}`} aria-label="File path and navigation">
         <div className="navigation-cluster">
         <div className="bottom-history" aria-label="Navigation history">
           <button data-testid="back-button" className="history-bauble" aria-label="Back" title="Back" disabled={historyIndex === 0} onClick={() => moveNavigationHistory(-1)}><ArrowLeft size={16} /><span>Back</span></button>
