@@ -14,6 +14,8 @@ Live diagnosis on 2026-07-21 found two global causes. The broad `.attachment-car
 
 Completed on 2026-07-21. Live verification measured the corrected embedded PDF canvas and viewport at the same 294.84×337.74 rendered pixels, with the full-width pager placed below and a white background throughout. The full-file dialog fits the complete page at 100% with no gray inset, while 120% remains scrollable. The shared absolute-fill canvas rule applies the same containment behavior to note elements and PDF backgrounds; full-bleed page templates and cover-style link peeks retain their explicit presentation overrides. `npm run test` passed the production build, both rendered-server checks, and all 190 Vitest tests across 15 files. TypeScript passed, and ESLint completed with zero errors and six pre-existing unused-variable warnings in the navigation-trace prototype.
 
+Published as Sites version 14 on 2026-07-21 at `https://lattice-connected-notes.jetbooster91.chatgpt.site`. Access is public so external testers can open the release directly. The 191 MB local navigation-trace workspace fixture remains on disk but is ignored by Git and excluded from deployment source.
+
 ## Current work: reliable PDFs, responsive page controls, ordinal naming, and multi-file imports
 
 - [x] Pair the PDF.js legacy API with its emitted legacy worker asset under Vite/vinext
