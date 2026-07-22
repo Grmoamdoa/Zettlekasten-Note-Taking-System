@@ -1,5 +1,153 @@
 # Lattice V1 project plan
 
+## Current work: isolated block-and-socket path assembly
+
+- [x] Keep the experiment in the dedicated worktree and a developer-only `/dev/path-rail-assembly` route
+- [x] Define typed saved-note, folder, departure-switch, and return-switch blocks with compatible stencil sockets
+- [x] Generate active, passive, and association tracks from the hooked assembly rather than fragmented UI borders
+- [x] Add direct dragging, magnetic snapping, note swapping, pull-loose/reset controls, and a serialized live recipe
+- [x] Skin the assembly with the selected rail-switching reference panel chrome, station nodes, folder nodes, transfer pills, typography, and current treatment
+- [x] Add mechanical diagnostics for hooked blocks, typed ports, unique occupancy, switch pairing, and shared network anchors
+- [x] Add live structural/content template rules for off-rail saved segments, passive context, dotted associations, and per-block secondary text
+- [x] Add separate Cragmaw and Town Index presets with compatible station-3/station-4 departure sockets
+- [x] Add a rounded filesystem-return elbow, collision-safe station-3 switch spacing, copy-safe association exit ports, and reference-proportioned saved-link nodes
+- [x] Close the folder-icon/name crossover mask seam, align both transfer pills on one column, and tighten saved-link stops to the approved 48px/20px proportion
+- [x] Center filesystem copy closer to its icon and make Current a first-class note/folder/file station role with a live selector and file-current regression
+- [x] Make Current compile the visible route prefix, suppress all downstream stations/switches/rails, recompute counts, and highlight an entire current file block without copy cutouts
+- [x] Restore the compact file-icon Current halo without a white backing and keep every filesystem vertical segment passive gray while blue is reserved for link crossings
+- [x] Generate the file-to-saved-link return as one continuous blue double-elbow while terminating the passive gray filesystem rail at the file node
+- [x] Generate a rounded saved-rail departure from Phandalin into Continue in folder, mask the filesystem icon/copy seam, and reduce saved-link stops to 44px/18px
+- [x] Replace folder/file masking backgrounds with generated filesystem-rail gaps and post-label connection ports
+- [x] Bind saved-node size, socket center, dotted-association endpoint, and passive-folder center to shared geometry constants with a live zero-delta audit
+- [x] Replace estimated association starts with flexing name-to-node tracks that enforce a measured 12px label gap and 0px saved-circle edge gap
+- [x] Restore the terminal saved note's containing-folder association and pin saved-circle geometry so metadata/Current content cannot displace the node
+- [x] Measure the CIF label port from rendered copy for equal 12px icon/name and name/line spacing
+- [x] Anchor CIF centering to the visible folder glyph rather than its larger layout wrapper
+- [x] Remove saved-note secondary metadata and suppress terminal folder context specifically after Opened-in-folder returns
+- [x] Center ordinary saved-stop names on the circle/dotted-line axis while preserving the earlier stacked Current treatment
+- [x] Apply a 2px optical lift to the Current title/badge stack without moving its rail node
+- [x] Capture the complete seven-case topology catalog exposed by the current five-station assembly grammar (within the requested six-level ceiling)
+- [x] Run focused type/tests/build and complete live browser interaction review
+- [x] Extract the approved assembly rules into a dynamic production rail compiler
+- [x] Replace the production `PathWeaveDialog` body with the generated two-rail renderer
+- [x] Add a six-station saved-link regression with its containing-folder association
+- [x] Recreate and visually verify the exact Lost Mine → Part 1 → Phandalin → DnD → Cragmaw journey in the worktree app
+- [x] Make directory compaction conditional on a measured collision with the expanded workspace controls
+- [x] Make CIF/OIF abbreviation conditional on the rendered station-name space, preserving full labels when they fit
+- [ ] Receive user test feedback on the production-wired worktree
+
+Implementation checkpoint on 2026-07-18: the isolated assembly remains in `app/path-rail-assembly-model.ts` and `app/dev/path-rail-assembly/`, while its approved rules now feed production through `app/path-rail-production-model.ts` and `app/path-weave-dialog.tsx`. Production compiles arbitrary station/transition arrays into explicit SVG saved rails, passive filesystem segments with generated node gaps, measured dotted associations, and rounded saved↔filesystem crossovers. It preserves route selection, navigation, keyboard focus, unavailable/cycle/parallel qualifiers, Current semantics, and the approved Opened-in-folder terminal-context suppression. A six-station regression proves that another saved-linked note extends the blue rail and displays its containing folder with a dotted association. The production frame removes retired single-spine pseudo-track leakage and keeps the exact five-stop Cragmaw route fully visible. Both station-number gutters are compressed, and the panel now renders at roughly 476×525px without clipping its longest fixture title. Transfer ports are normalized from transformed screen pixels back into local rail coordinates before compilation. The compiler calculates the usable span between each rendered station name and the saved rail: `Continue in folder` and `Opened in folder` remain fully spelled out when that span fits the 140px pill, and switch to accessible 62px `CIF`/`OIF` capsules only under genuine pressure. The desktop directory capsule sizes to its breadcrumb content, with the trace control immediately after the page entry, while the combined Back/Forward plus directory cluster stays horizontally centered. Its natural full width is retained as a geometry measurement; while the burger controls are expanded, earlier folder/link crumbs collapse only if the centered cluster plus clearance would cross the controls' live left edge. Live browser checks prove both branches: the long Cragmaw path compacts on collision, while a shorter open-menu path keeps all crumbs visible. The successful save state is a status dot with screen-reader text instead of visible “Saved locally” copy. The live worktree fixture renders Lost Mine → Part 1 → Phandalin → DnD → Cragmaw with three saved-link segments, one Continue-in-folder departure, one Opened-in-folder return, passive gray filesystem continuity, and no opaque folder/file backings. User test feedback is the remaining step.
+
+## Current work: isolated mechanical path rail lab
+
+- [x] Add the directly openable `/dev/path-rail-lab` route without changing the production current-path renderer
+- [x] Compile the exact five-station Lost Mine → Part 1 → Phandalin → DnD → Cragmaw fixture from shared rail axes and anchors
+- [x] Model the active geometry as a connected saved-spine/filesystem-excursion network with shared crossover nodes
+- [x] Emit measured passive filesystem segments with uniform folder-node mask gaps and opaque icon backings
+- [x] Add instant mechanical controls, debug axes/anchors, fixture selection, and PASS/FAIL topology diagnostics
+- [x] Add focused compiler, connectivity, crossover, passive-gap, and route-isolation tests
+- [x] Verify TypeScript, focused Vitest, diff-check, and HTTP 200 for the live local route
+- [ ] Root thread performs the exact-fixture visual review and reports any final lab-only corrections
+
+Implementation checkpoint on 2026-07-18: the isolated lab lives in `app/path-rail-lab-model.ts`, `app/dev/path-rail-lab/path-rail-lab.tsx`, `app/dev/path-rail-lab/page.tsx`, and namespaced lab rules appended to `app/globals.css`. The model renders an uninterrupted strong-blue saved spine plus a filesystem excursion that starts at `(savedX, continueY)`, turns down only at `filesystemX`, and returns at `(savedX, transferY)`; its endpoint graph is traversed for connectivity. Passive filesystem output is split around folder centers using generated endpoint distances, opaque folder backings mask the node crossings, and topology/color attributes are present on every rail path, crossover, and weld. The stage switches to a full-width layout below 1180px so the 850px SVG is readable at the root's ~1112px review viewport. The route responds at `http://localhost:3001/dev/path-rail-lab`; browser/live visual review remains with the root thread.
+
+## Current work: make the mixed-journey topology explicit
+
+- [x] Replace row-local rail pseudo-elements with explicit passive/active filesystem and saved segment elements
+- [x] Remove redundant station-5 filesystem association and left filesystem subtitles from markup
+- [x] Normalize station rhythm and keep the active route uniformly strong blue through the folder return
+- [x] Give Continue in folder a real measured `.handoff-elbow` child and keep its label separate
+- [x] Give Opened in folder a real measured `.transfer-weld` with a subtle bulging-T shape
+- [x] Extend the geometry collector/auditor for segment state/color, elbow endpoint, weld shape/color, and redundant associations
+- [x] Add focused topology assertions and update interaction expectations for subtitle removal
+- [x] Run focused Vitest (60/60) and TypeScript checks
+- [x] Run production build, lint, and diff-check gate
+- [x] Preserve passive filesystem arrival above saved→location folder handoffs while suppressing location→saved return destinations
+- [x] Center the measured return-weld bulge on the horizontal transfer centerline and anchor its right edge to the saved rail
+- [ ] Root thread performs the exact imported five-station live fixture review on port 3001
+
+Implementation checkpoint on 2026-07-18: `PathWeaveDialog` now emits explicit rail segment spans with `data-segment-state`/`data-rail-color`, bridge topology attributes, a real `.handoff-elbow[data-topology="elbow"][data-elbow="continue-in-folder"]`, and a real `.transfer-weld[data-weld="opened-in-folder"][data-weld-shape="bulging-t"]` with a measurable `.transfer-weld-bulge[data-weld-shape="left-facing-rounded"]`. Station 4 preserves a passive filesystem segment above the saved→location Continue-in-folder elbow and switches its lower segment to active blue; station 5 suppresses both filesystem segments for the location→saved return and emits no dotted association element. Left filesystem subtitles are no longer authored. CSS is consolidated so explicit rails, the handoff elbow, and the return weld are the sole active-path authorities. The auditor measures the elbow bounds/end point, the return bulge centerline, its saved-axis right anchor, and strong-blue semantics. Focused verification passes 61/61 tests plus `npx tsc --noEmit`; production build, lint (six pre-existing prototype warnings, no errors), and diff-check pass. Live review remains with the root thread because the browser policy blocks this thread from the port-local fixture.
+
+## Current work: enforce the path weave as a measured geometry contract
+
+- [x] Preserve the accepted rail repair in a dedicated worktree and branch
+- [x] Extract DOM geometry into an inspectable path-weave snapshot
+- [x] Audit station slots, rail axes, node centers, transfer welds, sequence continuity, and horizontal containment
+- [x] Re-run the audit after render and resize and expose deterministic pass/fail diagnostics on the panel
+- [x] Replace the pseudo-element return weld with a measurable DOM element
+- [x] Add pure regression fixtures for valid geometry, row-local gaps, axis drift, discontinuities, overlap, and overflow
+- [x] Run the exact Lost Mine → Part 1 → Phandalin → DnD → Cragmaw fixture against the worktree build
+- [x] Capture the worktree panel with a live `data-geometry-status="pass"` result
+- [ ] Receive user visual approval or apply the next requested correction
+
+Worktree checkpoint on 2026-07-18: the accepted pre-contract state remains preserved in the original project directory, while the geometry-system work lives in `/Users/gregggeorge/Downloads/Zettlekasten Note Taking System-rail-geometry` on `codex/path-weave-geometry`. `PathWeaveDialog` now measures its rendered stations, full-row rail slots, station nodes, transfer welds, and ordered sequence after paint and on resize. It reports deterministic diagnostics through `data-geometry-status` and `data-geometry-violations`; the pure auditor has focused failure fixtures for the regressions that previously required manual screenshot spotting. The exact five-station Cragmaw journey was loaded through the original port-local fixture while serving the worktree code and returned `mode: two-rail`, `status: pass`, and no violations. The progress capture is `/tmp/cragmaw-path-geometry-contract.png`. Focused verification passes 59/59 tests plus TypeScript; the production build and `git diff --check` pass; ESLint completes with no errors and the same six pre-existing unused-variable warnings in the isolated prototype.
+
+## Current work: restore continuous location rail and final saved-note lane
+
+- [x] Keep the filesystem rail rendered continuously through saved-note rows
+- [x] Render a folder-opened final note as one dual-lane row with its folder attachment and saved-note station
+- [x] Preserve the single `Continue in folder` handoff and dotted associations
+- [x] Color lane crossovers by rail direction and add the rounded saved-axis return weld
+- [x] Remove duplicate filesystem-arrival labels while preserving the single crossover explanation
+- [x] Add focused coverage for continuous location-rail semantics and final Cragmaw lane placement
+- [x] Root thread performs final live verification against the imported Cragmaw fixture
+- [ ] User approves the latest clean screenshot or provides another visual correction
+
+Live verification checkpoint on 2026-07-18: `PathWeaveDialog` now maps filesystem-opened note destinations to the saved rail without changing their real transition mode or footer counts; authored saved-link files retain their existing saved-rail behavior. The exact imported five-station Cragmaw journey renders one DnD folder junction, one blue filesystem-to-saved crossover, one rounded return weld, and one Cragmaw station with its DnD attachment. A temporary semantic overlay confirmed every filesystem icon and saved-link glyph is centered on its rail with a 0px delta; the five station rows have no overlap, the panel has no horizontal overflow, and the clean screenshot shows `Opened in folder` once on the crossover. Focused Vitest coverage passes 55/55; TypeScript, production build, and `git diff --check` pass; ESLint reports no errors and the same six pre-existing prototype warnings. The overlay was removed after capture, and the live clean panel remains open for user approval.
+
+## Current work: repair mixed-journey rail handoff and compact breadcrumb
+
+- [x] Restore dotted filesystem-to-saved-node associations for every saved-link station
+- [x] Align saved-link circles, chain glyph wrappers, and blue rail segments on one optical center
+- [x] Keep the Phandalin → DnD folder transition as one `Continue in folder` junction handoff
+- [x] Prevent the junction connector from crossing the folder icon-to-copy gap
+- [x] Keep the neutral Cragmaw endpoint on the gray rail with visible title, folder/page metadata, `Opened in folder`, and `Current` treatment
+- [x] Give the neutral current endpoint an explicit circular icon wrapper/halo and preserve non-overlapping rows 4/5
+- [x] Scale the directory breadcrumb to the compact reference proportions while retaining its circular trace control
+- [x] Add focused assertions for the single folder handoff and authored-label preservation
+- [x] Run focused navigation-trace and workspace interaction tests
+- [x] Root thread performs final live verification against the imported Cragmaw fixture after HMR/reload settles
+
+Final verification on 2026-07-18: production `PathWeaveDialog` marks saved stations with dotted filesystem associations, uses explicit centered 20px Link2 wrappers with matching SVG dimensions, and exposes the folder junction as one canonical `Continue in folder` handoff. The junction masks its solid connector through the folder station cell, so the connector begins after the folder copy; the final neutral Cragmaw station uses the available bridge/right space and its current icon uses a 25px circular wrapper with a restrained blue ring. The breadcrumb bar is 38px high with the existing compact 29×26 trace-control ratio. Root-thread live verification in the imported Lost Mine → Part 1 → Phandalin → DnD → Cragmaw fixture measured three dotted associations, one handoff, zero-pixel saved-rail/icon center deltas, zero row overlap, and zero horizontal overflow. The settled render preserved the full Cragmaw title, `DnD · Page 1`, `Opened in folder`, and `Current` treatment while matching the selected rail-switching concept and compact breadcrumb proportions. Focused Vitest coverage passed 53/53; TypeScript, the production build, and `git diff --check` passed; ESLint completed with no errors and six pre-existing unused-variable warnings in the isolated prototype.
+
+## Current work: restored directory breadcrumb and woven current-path explanation
+
+- [x] Audit the current directory capsule, saved-link path model, visit-history state, responsive rules, and regression coverage
+- [x] Define the semantic split between current location, authored saved-link routes, and the user's Back/Forward journey
+- [x] Document the compact locator and two-lane path-weave interaction contract
+- [x] Generate three reference-informed concept directions: two-lane weave, stacked journey cards, and braided map
+- [x] Define mixed-journey continuity across saved links, linked folders, explorer descent, direct opens, and later saved-link segments
+- [x] Generate mixed-journey concepts for rail switching, transfer stations, and chaptered long traces
+- [x] Select rail switching as the conceptual direction without treating generated artifacts as implementation details
+- [x] Explore explicit reset and chronological journey-instance semantics; superseded by the per-project active-trace decision
+- [x] Define dashboard suspension, exact per-project restoration, and loop-free route-stack behavior
+- [x] Define direct-entry bootstrapping from the complete graph-derived saved route so authored ancestry remains visible
+- [x] Produce a deterministic code-native component specification and fixture for the selected rail-switching concept
+- [x] Refine the review prototype against a same-window concept overlay, with special attention to the step 3 lane switch and step 4 Town Index elbow
+- [x] Verify the complete mixed trace at desktop and narrow widths, plus alternate, direct-entry, unlinked, cycle, long-scroll, chapter-focus, Escape, and reverse-Tab states
+- [x] Record the final deterministic panel, rail-axis, transfer-label, elbow, and narrow-spine geometry for user review
+- [x] Restore the `current-breadcrumb-reference` directory bar anatomy and connect its circular path control to the new current-path panel
+- [x] Make the route expansion available for notes with and without inbound saved links
+- [x] Build woven rows that join each blue saved-link node to its neutral, clickable filesystem location
+- [x] Surface followed-route status, edge labels, endpoint kinds, alternate routes, grouped parallel links, cycles, and truncation without conflating their meanings
+- [x] Add desktop, narrow-layout, overflow, keyboard, empty-state, cross-folder, same-folder, Back/Forward, alternate-route, and graph-edge regressions
+- [x] Make direct explorer file activation append a first-class file station on the neutral location rail while preserving authored-link file stations on the saved rail
+- [x] Prove transition IDs are deterministic for identical reconstructions and differ when the authored viaLinkIds differ
+- [x] Bound the Vitest worker pool so the full JSDOM suite remains reliable under host-wide parallel load
+- [x] Verify the production panel in Safari at desktop and responsive/narrow viewport states, then run type, lint, build, and the complete test suite
+- [x] Remove the legacy nested 320px ordered-list scroller so the woven route has one authoritative scroll viewport and long chains remain reachable
+- [x] Restore the selected concept's compact centered directory pill and proportionally compact path-weave panel
+- [x] Reproduce note → authored folder link → folder file navigation live and remove the duplicated saved-to-location handoff
+- [x] Append newly created folder files to the active trace so the final file, rather than its containing folder, is current
+
+Final verification checkpoint on 2026-07-17: the production Workspace owns a stable-ID, loop-free active trace separate from graph-derived saved-route candidates. Authored links preserve their LinkRecord metadata through canvas, inline, incoming-reference, and link-peek activation; direct explorer folder/file opens now append neutral filesystem stations; authored-link file targets remain saved-link stations with their containing folder on the location rail; dashboard navigation suspends the trace; Back/Forward restores the exact historical trace and cursor; and workspace mutations repair or invalidate affected stations. Transition rails use the spec vocabulary (`saved` / `location`) and derive the source rail from the rendered prefix. Repeated Safari and built-in-browser comparisons covered desktop and narrow states. The selected `mixed-journey-option-a-rail-switching.png` concept is again the sizing and rail authority: production now uses its compact centered pill and a compact 580px weave panel instead of letting both surfaces dominate a constrained viewport. Live note → folder link → file testing exposed and fixed two production defects: saved-to-location transitions were drawn twice, and creating a file inside the linked folder opened that file without appending its station. The junction now owns one labelled handoff with its rail masked behind the copy, and the final file is appended as the current neutral station. The superseded generic ordered-list cap remains neutralized so `.path-scroll` is the sole vertical viewport and long chains remain reachable. The single selector band, fixed rhythm, desktop rails, narrow spine, current halo, footer, focus, Escape, and overflow behavior remain intact. The production server remains open on 4179 for review.
+
+Planning decision on 2026-07-16: the followed trace remains a loop-free route stack owned by the active project: the dashboard suspends it, another project activates an independent trace, and returning restores the earlier project exactly without adding dashboard or duplicate-return steps. The earlier proposal to replace the established directory breadcrumb with a compact locator was rejected during visual review. The bar now restores `current-breadcrumb-reference.png`; the new work is the rail-switching current-path extension opened from its circular end control.
+
+Design-review checkpoint on 2026-07-16: [`design-concepts/navigation-trace/COMPONENT_SPEC.md`](./design-concepts/navigation-trace/COMPONENT_SPEC.md) and the isolated [`design-concepts/navigation-trace/prototype/index.html`](./design-concepts/navigation-trace/prototype/index.html) now encode the user-directed combination. The directory surface matches the old full-width breadcrumb with workspace, folder, blue linked ancestors, current note/page, and circular path count. The 728px extension closely follows the selected rail-switching concept: five numbered steps, filesystem and saved-link rails, large Link nodes with arrowheads, a folder junction, labelled transfers on one optical column, current halo, alternatives row, and step/link/folder footer. A same-window 50% overlay was used to tune the panel anchor, fixed bands, rail centers, step spacing, and especially the Sword Coast → Town Index → Phandalin handoff. Every filesystem icon and segment now shares one deterministic axis; gray arrival ends at the Town Index node center, the outgoing saved transition turns cobalt and stays cobalt through the uniform 2px rounded elbow, and the lower `Follow saved link` pill aligns with `Continue in folder`. Direct-entry, unlinked, alternate, cycle, long-scroll, chapter-focus, and whole-UI narrow states were exercised live in Safari. Escape restores the trigger, Shift+Tab from the selector reaches Close, and chapter expansion retains focus. Production integration now follows this approved artifact in the real Workspace and remains running for final verifier review.
+
+The detailed UX, responsive, accessibility, data, and empty-state contract is maintained in `design-concepts/navigation-trace/README.md`. Production integration is in `app/navigation-trace-model.ts`, `app/path-weave-dialog.tsx`, `app/workspace.tsx`, and `app/globals.css`, with focused model and workspace interaction coverage in `tests/navigation-trace-model.test.ts` and `tests/workspace-ui.test.tsx`. The deterministic prototype structures map to the production `PathWeaveDialog`'s `lane-headings`, `weave-list`, station slots, and transfer rows; its grid custom properties and narrow-container rules map to the production path-weave CSS, with the single-spine treatment applied at the 620px whole-window boundary; and its fixture transition identity/keyboard dismissal logic map to `appendProjectTrace`/`traceNavigationForFile` and the Workspace route-control handlers. The live 4179 review state is left running for final inspection.
+
 ## Current work: graph-derived link paths and leaner workspace sheet
 
 - [x] Remove the redundant Notebooks, Canvases, Folders label, and file shortcut buttons from the workspace sheet

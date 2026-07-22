@@ -76,6 +76,8 @@ test("keeps the complete local-first V1 capabilities wired", async () => {
   assert.match(styles, /--link:\s*#2463d4/);
   assert.match(styles, /\.pdf-peek-preview \.pdf-canvas-wrap canvas \{[^}]*width:\s*100%;[^}]*height:\s*100%;[^}]*object-fit:\s*cover/s);
   assert.match(styles, /\.link-peek-media \{[^}]*overflow:\s*auto;[^}]*overscroll-behavior:\s*contain/s);
+  assert.match(styles, /\.path-dialog \.path-scroll \{[^}]*overflow-y:\s*auto;[^}]*overflow-x:\s*hidden/s);
+  assert.match(styles, /\.path-dialog \.weave-list \{[^}]*max-height:\s*none;[^}]*overflow:\s*visible/s);
   assert.match(styles, /\.focus-preview-scroll-extent \{[^}]*display:\s*block;[^}]*pointer-events:\s*none/s);
   assert.match(styles, /\.focus-preview-page \{[^}]*position:\s*absolute;[^}]*top:\s*0;[^}]*left:\s*0/s);
   assert.match(styles, /\.pdf-full-view \.pdf-canvas-wrap \{[^}]*padding:\s*12px;[^}]*place-items:\s*start;[^}]*overscroll-behavior:\s*contain/s);

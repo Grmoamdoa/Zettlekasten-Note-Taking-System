@@ -34,6 +34,9 @@ import { builtInTemplateGuides, deleteTemplateLayout, detachOrRemoveMissingLayou
 import { applyTemplateLayout, instantiateLayoutsForNewPage, saveTemplateLayout, TemplateLayout } from "./template-layout-model";
 import { TemplateLayoutDesigner, TemplateLayoutDraft } from "./template-layout-designer";
 import { analyzeImageTemplate, analyzePdfTemplate, FieldSuggestion } from "./template-analysis";
+import { PathWeaveDialog, WeaveRoute } from "./path-weave-dialog";
+import { ActiveProjectTrace, appendProjectTrace, repairProjectTrace, routeFromSavedPath, seedTraceFromSavedPath, TraceNavigation, traceNavigationForFile } from "./navigation-trace-model";
+import { centeredNavigationCollides } from "./navigation-chrome-geometry";
 
 const shortDateFormatter = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "numeric", day: "numeric", timeZone: "UTC" });
 const dateTimeFormatter = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC" });
@@ -52,9 +55,9 @@ type LassoSelection = {
   selection?: LinkRecord["selection"];
 };
 type LinkDraft = { source: ObjectRef; selections?: LassoSelection[]; inlineBlockId?: string; repairLinkId?: string; sourceText?: string };
-type LinkTraceStep = { noteId: string; pageId: string };
-type NoteNavEntry = { kind: "note"; noteId: string; pageId: string; selected?: SelectedObject; fileId?: string; canvas: Note["canvas"]; notebookZoom: number; scrollX: number; scrollY: number; linkTrace: LinkTraceStep[] };
-type DirectoryNavEntry = { kind: "directory"; folderId: string | null; selection: ExplorerRef | null; scope: ExplorerScope };
+type LinkTraceStep = { noteId: string; pageId: string; linkId?: string; label?: string; sourceKind?: string; targetKind?: string };
+type NoteNavEntry = { kind: "note"; noteId: string; pageId: string; selected?: SelectedObject; fileId?: string; canvas: Note["canvas"]; notebookZoom: number; scrollX: number; scrollY: number; linkTrace: LinkTraceStep[]; activeTrace?: ActiveProjectTrace };
+type DirectoryNavEntry = { kind: "directory"; folderId: string | null; selection: ExplorerRef | null; scope: ExplorerScope; activeTrace?: ActiveProjectTrace };
 type DashboardNavEntry = { kind: "dashboard" };
 type NavEntry = NoteNavEntry | DirectoryNavEntry | DashboardNavEntry;
 type TransformGesture = {
@@ -83,7 +86,7 @@ type TemplateImportOptions = { asTemplate?: boolean; savedLayoutId?: string; lay
 type PdfViewerState = { assetId: string; name: string; page: number; fileId?: string };
 type ImageViewerState = { assetId: string; name: string; fileId?: string };
 type PdfLinkDestination = { ref: ObjectRef; label: string; assetId: string; page: number; pageCount?: number };
-type LinkPeekState = { target: ObjectRef; pinned: boolean; x: number; y: number };
+type LinkPeekState = { target: ObjectRef; authoredLink?: LinkRecord; pinned: boolean; x: number; y: number };
 type LinkPeekFrame = { width: number; height: number; right: number; bottom: number };
 type LinkPeekResize = LinkPeekFrame & { startX: number; startY: number };
 type FormatToolbarPosition = { x: number; y: number };
@@ -98,13 +101,13 @@ function ExplorerConnectionsMenu({ name, connections, onClose, onRepair, onOpen,
   connections: LinkRecord[];
   onClose: () => void;
   onRepair: (link: LinkRecord) => void;
-  onOpen: (target: ObjectRef) => void;
+  onOpen: (target: ObjectRef, link?: LinkRecord) => void;
   onUnlink: (linkId: string) => void;
 }) {
   return <section className="explorer-menu-connections" aria-label={`Connections for ${name}`}>
     <header><span>Connections</span><small>{connections.length}</small></header>
     {connections.length ? connections.map((link) => <div className={`explorer-menu-connection ${link.broken ? "broken" : ""}`} key={link.id}>
-      <button role="menuitem" aria-label={`${link.broken ? "Repair" : "Open"} connection to ${link.label}`} onClick={(event) => { event.stopPropagation(); onClose(); if (link.broken) onRepair(link); else onOpen(link.target); }}><Link2 size={13} /><span>{link.label}</span></button>
+      <button role="menuitem" aria-label={`${link.broken ? "Repair" : "Open"} connection to ${link.label}`} onClick={(event) => { event.stopPropagation(); onClose(); if (link.broken) onRepair(link); else onOpen(link.target, link); }}><Link2 size={13} /><span>{link.label}</span></button>
       <button className="explorer-menu-unlink" role="menuitem" aria-label={`Remove connection to ${link.label}`} onClick={(event) => { event.stopPropagation(); onUnlink(link.id); }}><X size={12} /></button>
     </div>) : <span className="explorer-menu-empty">No connections yet</span>}
   </section>;
@@ -351,7 +354,7 @@ function DrawingLayer({ strokes, links, highlightedId, deleteMode, onDelete, onL
   highlightedId?: string;
   deleteMode?: boolean;
   onDelete?: (id: string) => void;
-  onLinkActivate: (target: ObjectRef) => void;
+  onLinkActivate: (target: ObjectRef, link?: LinkRecord) => void;
   onLinkPressStart?: (target: ObjectRef, position: { x: number; y: number }) => void;
   onLinkPressEnd?: () => void;
   onLinkPreview?: (target: ObjectRef) => void;
@@ -386,10 +389,10 @@ function DrawingLayer({ strokes, links, highlightedId, deleteMode, onDelete, onL
               onPointerDown={(event) => { event.stopPropagation(); onLinkPressStart?.(link.target, { x: event.clientX, y: event.clientY }); }}
               onPointerUp={onLinkPressEnd}
               onPointerCancel={onLinkPressEnd}
-              onClick={(event) => { event.stopPropagation(); onLinkActivate(link.target); }}
+              onClick={(event) => { event.stopPropagation(); onLinkActivate(link.target, link); }}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && event.shiftKey) { event.preventDefault(); onLinkPreview?.(link.target); }
-                else if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onLinkActivate(link.target); }
+                else if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onLinkActivate(link.target, link); }
               }}
             >
               {link.selection?.kind === "stroke-polygon" && <defs><clipPath id={clipId} clipPathUnits="userSpaceOnUse"><polygon points={link.selection.points.map((point) => `${point.x},${point.y}`).join(" ")} /></clipPath></defs>}
@@ -526,8 +529,10 @@ export function Workspace() {
   const [navHistory, setNavHistory] = useState<NavEntry[]>([{ kind: "dashboard" }]);
   const [historyIndex, setHistoryIndex] = useState(0);
   const [linkTrace, setLinkTrace] = useState<LinkTraceStep[]>([]);
+  const [activeProjectTrace, setActiveProjectTrace] = useState<ActiveProjectTrace | undefined>();
   const [linkPathSelection, setLinkPathSelection] = useState({ key: "", index: 0 });
   const [navigationTraceOpen, setNavigationTraceOpen] = useState(false);
+  const [navigationTraceOpenedByKeyboard, setNavigationTraceOpenedByKeyboard] = useState(false);
   const [transformGesture, setTransformGesture] = useState<TransformGesture | null>(null);
   const transformGestureRef = useRef<TransformGesture | null>(null);
   const [textCreationGesture, setTextCreationGesture] = useState<TextCreationGesture | null>(null);
@@ -541,6 +546,7 @@ export function Workspace() {
   const [assetUrls, setAssetUrls] = useState<Record<string, string>>({});
   const assetUrlsRef = useRef<Record<string, string>>({});
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
+  const [directoryMenuCollision, setDirectoryMenuCollision] = useState(false);
   const [rectangularTextWrap, setRectangularTextWrap] = useState(readRectangularWrapPreference);
   const [noteDraft, setNoteDraft] = useState<NoteDraft | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -596,9 +602,12 @@ export function Workspace() {
   const linkDialogRef = useRef<HTMLDivElement>(null);
   const workspaceMenuButtonRef = useRef<HTMLButtonElement>(null);
   const workspaceMenuRef = useRef<HTMLDivElement>(null);
+  const topbarRef = useRef<HTMLElement>(null);
+  const navigationClusterRef = useRef<HTMLDivElement>(null);
+  const naturalNavigationWidthRef = useRef(0);
   const navigationTraceButtonRef = useRef<HTMLButtonElement>(null);
   const navigationTracePopoverRef = useRef<HTMLDivElement>(null);
-  const navigationTraceListRef = useRef<HTMLOListElement>(null);
+  const navigationTraceListRef = useRef<HTMLDivElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const linkPeekTimerRef = useRef<number | null>(null);
@@ -812,6 +821,38 @@ export function Workspace() {
   }, [workspaceMenuOpen]);
 
   useEffect(() => {
+    const cluster = navigationClusterRef.current;
+    const topbar = topbarRef.current;
+    if (!cluster || !topbar) return;
+    let frame = 0;
+    const measure = () => {
+      const clusterRect = cluster.getBoundingClientRect();
+      if (!workspaceMenuOpen && clusterRect.width > 0) naturalNavigationWidthRef.current = clusterRect.width;
+      const naturalClusterWidth = naturalNavigationWidthRef.current || clusterRect.width;
+      const nextCollision = workspaceMenuOpen && centeredNavigationCollides({
+        viewportWidth: window.innerWidth,
+        naturalClusterWidth,
+        obstacleLeft: topbar.getBoundingClientRect().left,
+      });
+      setDirectoryMenuCollision((current) => current === nextCollision ? current : nextCollision);
+    };
+    const scheduleMeasure = () => {
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(measure);
+    };
+    scheduleMeasure();
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(scheduleMeasure);
+    observer?.observe(cluster);
+    observer?.observe(topbar);
+    window.addEventListener("resize", scheduleMeasure);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer?.disconnect();
+      window.removeEventListener("resize", scheduleMeasure);
+    };
+  }, [workspaceMenuOpen]);
+
+  useEffect(() => {
     if (!sidebarOpen || fileSystemOpen) return;
     const closeOutsideSidebar = (event: MouseEvent) => {
       const target = event.target as Node | null;
@@ -876,6 +917,30 @@ export function Workspace() {
     });
   }, [activeNoteId, activePageId, linkTrace, navigationTraceOpen]);
 
+  useEffect(() => {
+    let disposed = false;
+    queueMicrotask(() => {
+      if (disposed) return;
+      setActiveProjectTrace((current) => {
+        if (!current || current.projectId !== workspace.id) return current;
+        const repaired = repairProjectTrace(workspace, current);
+        return JSON.stringify(repaired) === JSON.stringify(current) ? current : repaired;
+      });
+      setNavHistory((current) => {
+        let changed = false;
+        const repaired = current.map((entry) => {
+          if (!("activeTrace" in entry) || !entry.activeTrace || entry.activeTrace.projectId !== workspace.id) return entry;
+          const nextTrace = repairProjectTrace(workspace, entry.activeTrace);
+          if (JSON.stringify(nextTrace) === JSON.stringify(entry.activeTrace)) return entry;
+          changed = true;
+          return { ...entry, activeTrace: nextTrace };
+        });
+        return changed ? repaired : current;
+      });
+    });
+    return () => { disposed = true; };
+  }, [workspace]);
+
   useEffect(() => () => {
     if (linkPeekTimerRef.current !== null) window.clearTimeout(linkPeekTimerRef.current);
     Object.values(assetUrlsRef.current).forEach((url) => URL.revokeObjectURL(url));
@@ -883,15 +948,16 @@ export function Workspace() {
     workspaceStorage.close();
   }, []);
 
-  const currentNavEntry = useCallback((): NavEntry => {
-    if (fileSystemOpen) return { kind: "directory", folderId: fileSystemFolderId, selection: selectedExplorer, scope: fileSystemScope };
+  const currentNavEntry = useCallback((traceOverride?: ActiveProjectTrace): NavEntry => {
+    const trace = traceOverride ?? activeProjectTrace;
+    if (fileSystemOpen) return { kind: "directory", folderId: fileSystemFolderId, selection: selectedExplorer, scope: fileSystemScope, activeTrace: trace };
     if (dashboardOpen) return { kind: "dashboard" };
     return {
         kind: "note", noteId: activeNote.id, pageId: activePage.id, selected, fileId: openedFileId ?? undefined, canvas: { ...activeNote.canvas },
         notebookZoom, scrollX: notebookScrollRef.current?.scrollLeft ?? 0, scrollY: notebookScrollRef.current?.scrollTop ?? 0,
-        linkTrace: [...linkTrace],
+        linkTrace: [...linkTrace], activeTrace: trace,
       };
-  }, [activeNote, activePage.id, dashboardOpen, fileSystemFolderId, fileSystemOpen, fileSystemScope, linkTrace, notebookZoom, openedFileId, selected, selectedExplorer]);
+  }, [activeNote, activePage.id, activeProjectTrace, dashboardOpen, fileSystemFolderId, fileSystemOpen, fileSystemScope, linkTrace, notebookZoom, openedFileId, selected, selectedExplorer]);
 
   const navigateTo = useCallback((noteId: string, pageId?: string, object?: ObjectRef, options?: { record?: boolean; viaLinkFrom?: LinkTraceStep; linkTrace?: LinkTraceStep[]; fileId?: string }) => {
     const note = historyRef.current.present.notes.find((item) => item.id === noteId);
@@ -902,10 +968,29 @@ export function Workspace() {
       : options?.viaLinkFrom && options.viaLinkFrom.noteId !== note.id
         ? [...linkTrace, options.viaLinkFrom]
         : note.id === activeNote.id ? [...linkTrace] : [];
+    const destinationPage = note.pages.find((page) => page.id === pageId) ?? note.pages[0];
+    const isSavedContinuation = Boolean(options?.viaLinkFrom);
+    const isSuspendedEntry = dashboardOpen || !activeProjectTrace?.stations.length;
+    const nextProjectTrace = isSuspendedEntry
+      ? seedTraceFromSavedPath(historyRef.current.present, historyRef.current.present.id, note, destinationPage)
+      : appendProjectTrace(activeProjectTrace, {
+        canonicalId: `note:${note.id}`,
+        kind: "note",
+        label: note.title,
+        pageId: destinationPage.id,
+        pageLabel: destinationPage.title,
+        location: folderPath(historyRef.current.present, note.folderId),
+        mode: isSavedContinuation ? "saved-link" : "filesystem",
+        action: isSavedContinuation ? "followed-link" : fileSystemOpen ? "opened-from-folder" : "direct-open",
+        labelForTransition: isSavedContinuation ? (options?.viaLinkFrom?.label ? `via “${options.viaLinkFrom.label}”` : `via “${note.title}”`) : fileSystemOpen ? "Opened in folder" : "Opened directly",
+        viaLinkIds: isSavedContinuation ? (options?.viaLinkFrom?.linkId ? [options.viaLinkFrom.linkId] : undefined) : undefined,
+        sourceKind: options?.viaLinkFrom?.sourceKind,
+        targetKind: options?.viaLinkFrom?.targetKind,
+      }, historyRef.current.present.id);
+    setActiveProjectTrace(nextProjectTrace);
     setDashboardOpen(false);
     setFileSystemOpen(false);
     setOpenedFileId(options?.fileId ?? null);
-    const destinationPage = note.pages.find((page) => page.id === pageId) ?? note.pages[0];
     setActiveNoteId(note.id);
     setActivePageId(destinationPage.id);
     const selectableKinds: TransformableKind[] = ["text", "shape", "image", "pdf", "region"];
@@ -917,24 +1002,41 @@ export function Workspace() {
     if (record) {
       const base = navHistory.slice(0, historyIndex + 1);
       base[historyIndex] = currentNavEntry();
-      const next: NavEntry = { kind: "note", noteId: note.id, pageId: destinationPage.id, selected: nextSelection, canvas: { ...note.canvas }, notebookZoom: 78, scrollX: 0, scrollY: 0, linkTrace: nextLinkTrace };
+      const next: NavEntry = { kind: "note", noteId: note.id, pageId: destinationPage.id, selected: nextSelection, canvas: { ...note.canvas }, notebookZoom: 78, scrollX: 0, scrollY: 0, linkTrace: nextLinkTrace, activeTrace: nextProjectTrace };
       setNavHistory([...base, next]);
       setHistoryIndex(base.length);
     }
     window.setTimeout(() => setHighlightedId(undefined), 1600);
-  }, [activeNote.id, currentNavEntry, historyIndex, linkTrace, navHistory]);
+  }, [activeNote.id, activeProjectTrace, currentNavEntry, dashboardOpen, fileSystemOpen, historyIndex, linkTrace, navHistory]);
 
-  const openFileSystem = useCallback((folderId?: string | null, selection?: ExplorerRef | null, record = true, scope: ExplorerScope = "all") => {
+  const openFileSystem = useCallback((folderId?: string | null, selection?: ExplorerRef | null, record = true, scope: ExplorerScope = "all", continueTrace = false, traceNavigation?: TraceNavigation) => {
     const current = historyRef.current.present;
     const validFolder = folderId && current.folders.some((folder) => folder.id === folderId) ? folderId : null;
     const nextSelection = selection ?? null;
+    const folder = validFolder ? current.folders.find((item) => item.id === validFolder) : undefined;
+    const shouldContinueTrace = continueTrace || (record && !dashboardOpen && !!activeProjectTrace?.stations.length);
+    const nextProjectTrace = traceNavigation
+      ? appendProjectTrace(dashboardOpen || !activeProjectTrace?.stations.length ? undefined : activeProjectTrace, traceNavigation, current.id)
+      : shouldContinueTrace && folder
+      ? appendProjectTrace(activeProjectTrace, {
+        canonicalId: `folder:${folder.id}`,
+        kind: "folder",
+        label: folder.name,
+        pageLabel: "Folder",
+        location: folderPath(current, folder.id),
+        mode: "filesystem",
+        action: "opened-from-folder",
+        labelForTransition: "Opened in folder",
+      }, current.id)
+      : activeProjectTrace;
     if (record) {
       const base = navHistory.slice(0, historyIndex + 1);
       base[historyIndex] = currentNavEntry();
-      const next: DirectoryNavEntry = { kind: "directory", folderId: validFolder, selection: nextSelection, scope };
+      const next: DirectoryNavEntry = { kind: "directory", folderId: validFolder, selection: nextSelection, scope, activeTrace: nextProjectTrace };
       setNavHistory([...base, next]);
       setHistoryIndex(base.length);
     }
+    setActiveProjectTrace(nextProjectTrace);
     setFileSystemOpen(true);
     setDashboardOpen(false);
     setOpenedFileId(null);
@@ -951,7 +1053,7 @@ export function Workspace() {
     if (validFolder) {
       setExpandedFolderIds((expanded) => new Set([...expanded, ...folderPath(current, validFolder).map((folder) => folder.id)]));
     }
-  }, [currentNavEntry, historyIndex, navHistory]);
+  }, [activeProjectTrace, currentNavEntry, dashboardOpen, historyIndex, navHistory]);
 
   const openPdfViewer = useCallback((assetId: string, name: string, page = 1, fileId?: string) => {
     if (!assetUrlsRef.current[assetId]) {
@@ -961,7 +1063,7 @@ export function Workspace() {
     setPdfViewer({ assetId, name, page: Math.max(1, page), fileId });
   }, [setPdfViewer]);
 
-  const followRef = useCallback((target: ObjectRef) => {
+  const followRef = useCallback((target: ObjectRef, authoredLink?: LinkRecord) => {
     if (target.kind === "web") {
       const href = normalizeWebLink(target.id);
       if (!href) { setToast("That web link is invalid or uses an unsupported scheme."); return; }
@@ -971,7 +1073,9 @@ export function Workspace() {
     }
     if (target.kind === "folder") {
       const folder = historyRef.current.present.folders.find((item) => item.id === target.id);
-      if (folder) openFileSystem(folder.id);
+      if (folder) openFileSystem(folder.id, null, true, "all", true, authoredLink ? {
+        canonicalId: `folder:${folder.id}`, kind: "folder", label: folder.name, pageLabel: "Folder", location: folderPath(historyRef.current.present, folder.id), mode: "saved-link", action: "followed-link", labelForTransition: authoredLink.label, viaLinkIds: [authoredLink.id], sourceKind: authoredLink.source.kind, targetKind: authoredLink.target.kind,
+      } : undefined);
       else setToast("That folder no longer exists");
       return;
     }
@@ -979,10 +1083,15 @@ export function Workspace() {
       const file = historyRef.current.present.files.find((item) => item.id === target.id);
       if (!file) { setToast("That file no longer exists"); return; }
       if (file.mime === "application/pdf") {
+        if (authoredLink) setActiveProjectTrace(appendProjectTrace(dashboardOpen || !activeProjectTrace?.stations.length ? undefined : activeProjectTrace, {
+          canonicalId: `file:${file.id}`, kind: "file", label: file.name, pageLabel: file.mime === "application/pdf" ? "PDF" : "File", location: folderPath(historyRef.current.present, file.folderId), mode: "saved-link", action: "followed-link", labelForTransition: authoredLink.label, viaLinkIds: [authoredLink.id], sourceKind: authoredLink.source.kind, targetKind: authoredLink.target.kind,
+        }, historyRef.current.present.id));
         openPdfViewer(file.assetId, file.name, target.pdfPage ?? 1, file.id);
         return;
       }
-      openFileSystem(file.folderId, { kind: "file", id: file.id });
+      openFileSystem(file.folderId, { kind: "file", id: file.id }, true, "files", true, authoredLink ? {
+        canonicalId: `file:${file.id}`, kind: "file", label: file.name, pageLabel: "File", location: folderPath(historyRef.current.present, file.folderId), mode: "saved-link", action: "followed-link", labelForTransition: authoredLink.label, viaLinkIds: [authoredLink.id], sourceKind: authoredLink.source.kind, targetKind: authoredLink.target.kind,
+      } : undefined);
       setToast(`Shown in file system: ${file.name}`);
       return;
     }
@@ -996,8 +1105,8 @@ export function Workspace() {
     }
     const noteId = target.noteId ?? (target.kind === "note" ? target.id : undefined);
     if (!noteId) return;
-    navigateTo(noteId, target.pageId ?? (target.kind === "page" ? target.id : undefined), target, { viaLinkFrom: { noteId: activeNote.id, pageId: activePage.id } });
-  }, [activeNote.id, activePage.id, navigateTo, openFileSystem, openPdfViewer]);
+    navigateTo(noteId, target.pageId ?? (target.kind === "page" ? target.id : undefined), target, { viaLinkFrom: { noteId: activeNote.id, pageId: activePage.id, linkId: authoredLink?.id, label: authoredLink?.label, sourceKind: authoredLink?.source.kind, targetKind: authoredLink?.target.kind } });
+  }, [activeNote.id, activePage.id, activeProjectTrace, dashboardOpen, navigateTo, openFileSystem, openPdfViewer]);
 
   const positionLinkPeek = useCallback((position?: { x: number; y: number }) => ({
     x: Math.max(16, Math.min((typeof window === "undefined" ? 1200 : window.innerWidth) - 376, (position?.x ?? (typeof window === "undefined" ? 800 : window.innerWidth - 390)) + 14)),
@@ -1034,7 +1143,7 @@ export function Workspace() {
     if (!formatToolbarPosition) setFormatToolbarPosition({ x: rect.left, y: rect.top });
   };
 
-  const beginLinkPress = useCallback((target: ObjectRef, position: { x: number; y: number }) => {
+  const beginLinkPress = useCallback((target: ObjectRef, position: { x: number; y: number }, authoredLink?: LinkRecord) => {
     if (linkPeekTimerRef.current !== null) window.clearTimeout(linkPeekTimerRef.current);
     peekWasShownRef.current = false;
     suppressNextLinkActivationRef.current = false;
@@ -1044,7 +1153,7 @@ export function Workspace() {
       setLinkPeekExpanded(false);
       setLinkPeekViewport({ zoom: 1 });
       setLinkPeekFrame(null);
-      setLinkPeek({ target, pinned: false, ...positionLinkPeek(position) });
+      setLinkPeek({ target, authoredLink, pinned: false, ...positionLinkPeek(position) });
       linkPeekTimerRef.current = null;
     }, 420);
   }, [positionLinkPeek]);
@@ -1057,20 +1166,20 @@ export function Workspace() {
     if (peekWasShownRef.current) setLinkPeek((current) => current?.pinned ? current : null);
   }, []);
 
-  const previewLink = useCallback((target: ObjectRef) => {
+  const previewLink = useCallback((target: ObjectRef, authoredLink?: LinkRecord) => {
     setLinkPeekExpanded(false);
     setLinkPeekViewport({ zoom: 1 });
     setLinkPeekFrame(null);
-    setLinkPeek({ target, pinned: true, ...positionLinkPeek() });
+    setLinkPeek({ target, authoredLink, pinned: true, ...positionLinkPeek() });
   }, [positionLinkPeek]);
 
-  const activateLink = useCallback((target: ObjectRef) => {
+  const activateLink = useCallback((target: ObjectRef, authoredLink?: LinkRecord) => {
     if (suppressNextLinkActivationRef.current) {
       suppressNextLinkActivationRef.current = false;
       return;
     }
     setLinkPeek(null);
-    followRef(target);
+    followRef(target, authoredLink);
   }, [followRef]);
 
   const moveNavigationHistory = useCallback((direction: -1 | 1) => {
@@ -1080,8 +1189,10 @@ export function Workspace() {
     setHistoryIndex(index);
     if (entry.kind === "directory") {
       setLinkTrace([]);
+      setActiveProjectTrace(entry.activeTrace);
       setNavigationTraceOpen(false);
       openFileSystem(entry.folderId, entry.selection, false, entry.scope);
+      setActiveProjectTrace(entry.activeTrace);
       return;
     }
     if (entry.kind === "dashboard") {
@@ -1101,6 +1212,7 @@ export function Workspace() {
     setActivePageId(entry.pageId);
     setSelected(entry.selected);
     setLinkTrace(entry.linkTrace ?? []);
+    setActiveProjectTrace(entry.activeTrace);
     setNavigationTraceOpen(false);
     setNotebookZoom(entry.notebookZoom);
     updateNote(entry.noteId, (note) => ({ ...note, canvas: entry.canvas }), false);
@@ -1647,10 +1759,15 @@ export function Workspace() {
     return inlineLinkRef(target);
   };
 
+  const authoredLinkForInlineTarget = (target: InlineLinkTarget, ref: ObjectRef) => target.sourceId
+    ? workspace.links.find((link) => !link.broken && link.source.id === target.sourceId && link.target.id === ref.id)
+    : undefined;
+
   const activateInlineLink = (target: InlineLinkTarget) => {
     const ref = resolveInlineLink(target);
     if (!ref) { setToast("That link destination is unavailable. Open References to repair it."); return; }
-    activateLink(ref);
+    const authoredLink = authoredLinkForInlineTarget(target, ref);
+    activateLink(ref, authoredLink);
   };
 
   const runFormat = useCallback((command: string, value?: string) => {
@@ -2043,7 +2160,22 @@ export function Workspace() {
 
   const createNote = (draft: NoteDraft) => {
     const note = createEmptyNote(draft.folderId, draft.title.trim() || "Untitled note", draft.mode, draft.template);
-    applyWorkspace((current) => ({ ...current, notes: [note, ...current.notes] }));
+    const workspaceWithNote = { ...workspace, notes: [note, ...workspace.notes] };
+    const nextProjectTrace = fileSystemOpen && activeProjectTrace?.stations.length
+      ? appendProjectTrace(activeProjectTrace, {
+        canonicalId: `note:${note.id}`,
+        kind: "note",
+        label: note.title,
+        pageId: note.pages[0].id,
+        pageLabel: note.pages[0].title,
+        location: folderPath(workspaceWithNote, note.folderId),
+        mode: "filesystem",
+        action: "opened-from-folder",
+        labelForTransition: "Opened in folder",
+      }, workspace.id)
+      : seedTraceFromSavedPath(workspaceWithNote, workspace.id, note, note.pages[0]);
+    applyWorkspace(() => workspaceWithNote);
+    setActiveProjectTrace(nextProjectTrace);
     setActiveNoteId(note.id); setActivePageId(note.pages[0].id); setSidebarTab("files"); setDashboardOpen(false); setFileSystemOpen(false);
     setNoteDraft(null);
     return note;
@@ -2323,20 +2455,47 @@ export function Workspace() {
   const path = folderPath(workspace, activeNote.folderId);
   const linkedNotePaths = useMemo(() => linkedNotePathsFor(workspace, activeNote.id, activePage.id), [activeNote.id, activePage.id, workspace]);
   const availableLinkPaths = [linkedNotePaths.primary, ...linkedNotePaths.alternatives];
-  const linkPathSelectionKey = `${activeNote.id}:${activePage.id}:${availableLinkPaths.map((candidate) => candidate.id).join("|")}`;
-  const activeLinkPathIndex = linkPathSelection.key === linkPathSelectionKey ? Math.min(linkPathSelection.index, Math.max(0, availableLinkPaths.length - 1)) : 0;
-  const activeLinkPath = availableLinkPaths[activeLinkPathIndex] ?? linkedNotePaths.primary;
-  const hydrateLinkPath = (steps: typeof activeLinkPath.steps) => steps.map((step, index) => {
+  const hydrateLinkPath = (steps: typeof linkedNotePaths.primary.steps) => steps.map((step, index) => {
     const note = workspace.notes.find((candidate) => candidate.id === step.noteId);
     const page = note?.pages.find((candidate) => candidate.id === step.pageId);
     return { ...step, index, note, page, current: index === steps.length - 1 };
   });
   const compactLinkPathSteps = hydrateLinkPath(linkedNotePaths.primary.steps);
-  const navigationTraceSteps = hydrateLinkPath(activeLinkPath.steps);
-  const hasLinkedNotePath = compactLinkPathSteps.length > 1;
-  const linkPathTriggerLabel = linkedNotePaths.candidateCount > 1
-    ? `Open link paths, ${linkedNotePaths.candidateCount}${linkedNotePaths.alternativesTruncated ? " or more" : ""} routes, ${compactLinkPathSteps.length} steps in the primary path`
-    : `Open link path, ${compactLinkPathSteps.length} steps`;
+  const activeTraceForView = activeProjectTrace?.projectId === workspace.id
+    ? { ...activeProjectTrace, stations: activeProjectTrace.stations.map((station, index) => ({ ...station, current: index === activeProjectTrace.cursor })) }
+    : seedTraceFromSavedPath(workspace, workspace.id, activeNote, activePage);
+  const hasSavedRoute = linkedNotePaths.primary.steps.length > 1;
+  const activeTraceRoute: WeaveRoute = {
+    id: "active-project-trace",
+    source: activeTraceForView.seed === "saved-route" ? "seeded" : "current",
+    targetMatch: hasSavedRoute ? "exact-page" : "none",
+    stations: activeTraceForView.stations,
+    transitions: activeTraceForView.transitions,
+    noSavedPath: !hasSavedRoute,
+  };
+  const activeTraceSignature = activeTraceForView.stations.map((station) => `${station.canonicalId}:${station.pageId ?? ""}`).join("|");
+  const savedTraceRoutes: WeaveRoute[] = hasSavedRoute ? availableLinkPaths.map((candidate, index): WeaveRoute => {
+    const route = routeFromSavedPath(workspace, candidate, activeNote.id, activePage.id);
+    return {
+      id: `saved-route-${candidate.id || index}`,
+      source: "saved",
+      targetMatch: candidate.targetMatch === "none" ? "connected-note" : candidate.targetMatch,
+      stations: route.stations,
+      transitions: route.transitions,
+      cycleQualified: candidate.repeatedNoteIds.length > 0,
+      truncated: candidate.cycleCut || linkedNotePaths.alternativesTruncated,
+    };
+  }).filter((route) => route.stations.map((station) => `${station.canonicalId}:${station.pageId ?? ""}`).join("|") !== activeTraceSignature) : [];
+  const explanationRoutes = [activeTraceRoute, ...savedTraceRoutes];
+  const explanationKey = `${workspace.id}:${activeNote.id}:${activePage.id}:${activeTraceForView.cursor}:${explanationRoutes.map((route) => route.id).join("|")}`;
+  const activeExplanationIndex = linkPathSelection.key === explanationKey ? Math.min(linkPathSelection.index, explanationRoutes.length - 1) : 0;
+  const selectedExplanationRoute = explanationRoutes[activeExplanationIndex] ?? activeTraceRoute;
+  const traceHasFilesystemStep = activeTraceForView.transitions.some((transition) => transition.mode === "filesystem") || activeTraceForView.stations.some((station) => station.kind !== "note");
+  const linkPathTriggerLabel = traceHasFilesystemStep
+    ? `Open current path, ${activeTraceForView.stations.length} ${activeTraceForView.stations.length === 1 ? "station" : "stations"}, ${activeTraceForView.transitions.length} ${activeTraceForView.transitions.length === 1 ? "transition" : "transitions"}, ${savedTraceRoutes.length} saved routes`
+    : explanationRoutes.length > 1
+      ? `Open link paths, ${explanationRoutes.length} routes, ${activeTraceForView.stations.length} steps in the primary path`
+      : `Open link path, ${activeTraceForView.stations.length} steps`;
 
   const searchResults = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -2510,7 +2669,7 @@ export function Workspace() {
               { label: `Move ${note.title} to Trash`, text: "Move to Trash", icon: <Trash2 size={14} />, run: () => removeNote(note.id) },
             ])}
           </div>; })}
-          {files.map((file) => { const ref: ExplorerRef = { kind: "file", id: file.id }; const isSelected = isExplorerSelected(ref); return <div role="treeitem" aria-selected={isSelected} className={`file-row-shell explorer-row ${isSelected ? "selected" : ""}`} key={file.id} style={{ paddingLeft: 25 + depth * 12 }} tabIndex={isSelected ? 0 : -1} draggable onDragStart={(event) => startExplorerDrag(event, ref)} onDragEnd={() => { setDraggedExplorer(null); setDraggedExplorerItems([]); }} onClick={(event) => { if (event.metaKey || event.ctrlKey) selectExplorerItem(ref, true); else openFileSystem(file.folderId, ref); }} onKeyDown={(event) => { explorerKeyDown(event, ref, file.name); if (event.key === "Enter") openFileSystem(file.folderId, ref); }}>
+          {files.map((file) => { const ref: ExplorerRef = { kind: "file", id: file.id }; const isSelected = isExplorerSelected(ref); const traceNavigation = traceNavigationForFile(workspace, file); return <div role="treeitem" aria-selected={isSelected} className={`file-row-shell explorer-row ${isSelected ? "selected" : ""}`} key={file.id} style={{ paddingLeft: 25 + depth * 12 }} tabIndex={isSelected ? 0 : -1} draggable onDragStart={(event) => startExplorerDrag(event, ref)} onDragEnd={() => { setDraggedExplorer(null); setDraggedExplorerItems([]); }} onClick={(event) => { if (event.metaKey || event.ctrlKey) selectExplorerItem(ref, true); else openFileSystem(file.folderId, ref, true, "all", true, traceNavigation); }} onKeyDown={(event) => { explorerKeyDown(event, ref, file.name); if (event.key === "Enter") openFileSystem(file.folderId, ref, true, "all", true, traceNavigation); }}>
             {file.mime === "application/pdf" ? <FileText className="file-icon" size={14} /> : <ImageIcon className="file-icon" size={14} />}<span className="explorer-name">{explorerName(ref, file.name)}<small>{Math.max(1, Math.round(file.size / 1024))} KB · {file.mime.split("/")[1]?.toUpperCase() || "FILE"}</small></span>{explorerActions(ref, file.name, [
               { label: `Link from ${file.name}`, text: "Create link", icon: <Link2 size={14} />, run: () => setLinkDraft({ source: { kind: "file", id: file.id } }) },
               { label: `Rename ${file.name}`, text: "Rename", icon: <Type size={14} />, run: () => beginExplorerRename(ref, file.name) },
@@ -2713,12 +2872,12 @@ export function Workspace() {
               const target = event.target as HTMLElement;
               if (isTextBlockFrameHit(event)) { startTransform(event, ref, "move"); return; }
               selectTextBlock(ref, event.metaKey || event.ctrlKey);
-              if (sourceLink && !target.closest(".block-drag-handle, .resize-handle, .rotate-handle")) beginLinkPress(sourceLink.target, { x: event.clientX, y: event.clientY });
+              if (sourceLink && !target.closest(".block-drag-handle, .resize-handle, .rotate-handle")) beginLinkPress(sourceLink.target, { x: event.clientX, y: event.clientY }, sourceLink);
             }}
             onPointerUp={(event) => { endPointerGesture(event); if (sourceLink) endLinkPress(); }}
             onPointerCancel={(event) => { endPointerGesture(event); if (sourceLink) endLinkPress(); }}
             onLostPointerCapture={endPointerGesture}
-            onClick={(event) => { if (sourceLink && !(event.target as HTMLElement).closest(".block-drag-handle, .resize-handle, .rotate-handle")) { event.stopPropagation(); activateLink(sourceLink.target); } }}
+            onClick={(event) => { if (sourceLink && !(event.target as HTMLElement).closest(".block-drag-handle, .resize-handle, .rotate-handle")) { event.stopPropagation(); activateLink(sourceLink.target, sourceLink); } }}
           >
             <i className="first-line-baseline-marker" aria-hidden="true" data-first-line-baseline={block.y + baselineOffset} style={{ top: baselineOffset }} />
             {textBoxState !== "passive" && <div className="text-block-frame" aria-hidden="true">
@@ -2739,9 +2898,9 @@ export function Workspace() {
               onFocus={(element) => { activeEditorRef.current = element; setActiveEditorId(block.id); setFocusedEditorId(block.id); formattingRangeRef.current = null; lastNonEmptyTextRangeRef.current = null; setSelected(ref); beginInteraction(); }}
               onBlur={() => { setFocusedEditorId((current) => current === block.id ? null : current); finishInteraction(); }}
               onLinkActivate={activateInlineLink}
-              onLinkPressStart={(target, position) => { const ref = resolveInlineLink(target); if (ref) beginLinkPress(ref, position); }}
+              onLinkPressStart={(target, position) => { const ref = resolveInlineLink(target); if (ref) beginLinkPress(ref, position, authoredLinkForInlineTarget(target, ref)); }}
               onLinkPressEnd={endLinkPress}
-              onLinkPreview={(target) => { const ref = resolveInlineLink(target); if (ref) previewLink(ref); }}
+              onLinkPreview={(target) => { const ref = resolveInlineLink(target); if (ref) previewLink(ref, authoredLinkForInlineTarget(target, ref)); }}
               selectionRestore={editorSelectionRestore?.id === block.id ? editorSelectionRestore : undefined}
               onSelectionRestored={() => setEditorSelectionRestore((current) => current?.id === block.id ? null : current)}
               wrapExclusions={rectangularTextWrap ? rectangularTextWrapExclusions(activePage, block) : []}
@@ -2753,7 +2912,7 @@ export function Workspace() {
                 return { ...page, blocks: page.blocks.map((item) => item.id === block.id ? { ...item, height } : item) };
               }, false)}
             />
-            {sourceLink && <button className="link-cue" aria-label={`Open linked object: ${sourceLink.label}`} title={`Linked to ${sourceLink.label}`} onPointerDown={(event) => { event.stopPropagation(); beginLinkPress(sourceLink.target, { x: event.clientX, y: event.clientY }); }} onPointerUp={endLinkPress} onPointerCancel={endLinkPress} onClick={(event) => { event.stopPropagation(); activateLink(sourceLink.target); }} onKeyDown={(event) => { if (event.key === "Enter" && event.shiftKey) { event.preventDefault(); previewLink(sourceLink.target); } }}><Link2 size={11} /></button>}
+            {sourceLink && <button className="link-cue" aria-label={`Open linked object: ${sourceLink.label}`} title={`Linked to ${sourceLink.label}`} onPointerDown={(event) => { event.stopPropagation(); beginLinkPress(sourceLink.target, { x: event.clientX, y: event.clientY }, sourceLink); }} onPointerUp={endLinkPress} onPointerCancel={endLinkPress} onClick={(event) => { event.stopPropagation(); activateLink(sourceLink.target, sourceLink); }} onKeyDown={(event) => { if (event.key === "Enter" && event.shiftKey) { event.preventDefault(); previewLink(sourceLink.target, sourceLink); } }}><Link2 size={11} /></button>}
             {renderObjectHandles(ref)}
           </div>
         );
@@ -2770,11 +2929,11 @@ export function Workspace() {
             key={attachment.id}
             style={{ left: attachment.x, top: attachment.y, width: attachment.width, height: attachment.height, transform: `rotate(${attachment.rotation}deg)`, ...controlStyle } as CSSProperties}
             onPointerDownCapture={(event) => { if (tool === "delete") { event.preventDefault(); event.stopPropagation(); deleteObject(ref); } }}
-            onPointerDown={(event) => { if (["lasso", "draw", "text", "shape"].includes(tool)) return; event.stopPropagation(); setSelected(ref); if (sourceLink && !(event.target as HTMLElement).closest(".attachment-drag, .resize-handle, .rotate-handle, .pdf-pager")) beginLinkPress(sourceLink.target, { x: event.clientX, y: event.clientY }); }}
+            onPointerDown={(event) => { if (["lasso", "draw", "text", "shape"].includes(tool)) return; event.stopPropagation(); setSelected(ref); if (sourceLink && !(event.target as HTMLElement).closest(".attachment-drag, .resize-handle, .rotate-handle, .pdf-pager")) beginLinkPress(sourceLink.target, { x: event.clientX, y: event.clientY }, sourceLink); }}
             onPointerUp={(event) => { endPointerGesture(event); if (sourceLink) endLinkPress(); }}
             onPointerCancel={(event) => { endPointerGesture(event); if (sourceLink) endLinkPress(); }}
             onLostPointerCapture={endPointerGesture}
-            onClick={(event) => { if (sourceLink && !(event.target as HTMLElement).closest(".attachment-drag, .resize-handle, .rotate-handle, .pdf-pager")) { event.stopPropagation(); activateLink(sourceLink.target); } }}
+            onClick={(event) => { if (sourceLink && !(event.target as HTMLElement).closest(".attachment-drag, .resize-handle, .rotate-handle, .pdf-pager")) { event.stopPropagation(); activateLink(sourceLink.target, sourceLink); } }}
           >
             <button className="attachment-drag" aria-label={`Move ${attachment.name}`} onPointerDown={(event) => startTransform(event, ref, "move")}><GripVertical size={13} />{attachment.name}</button>
             {kind === "pdf" && url ? (
@@ -2790,7 +2949,7 @@ export function Workspace() {
               // eslint-disable-next-line @next/next/no-img-element
               <img src={url} alt={attachment.name} />
             ) : <div className="asset-loading">Loading material…</div>}
-            {sourceLink && <button className="link-cue" aria-label={`Open linked object: ${sourceLink.label}`} title={`Linked to ${sourceLink.label}`} onPointerDown={(event) => { event.stopPropagation(); beginLinkPress(sourceLink.target, { x: event.clientX, y: event.clientY }); }} onPointerUp={endLinkPress} onPointerCancel={endLinkPress} onClick={(event) => { event.stopPropagation(); activateLink(sourceLink.target); }} onKeyDown={(event) => { if (event.key === "Enter" && event.shiftKey) { event.preventDefault(); previewLink(sourceLink.target); } }}><Link2 size={11} /></button>}
+            {sourceLink && <button className="link-cue" aria-label={`Open linked object: ${sourceLink.label}`} title={`Linked to ${sourceLink.label}`} onPointerDown={(event) => { event.stopPropagation(); beginLinkPress(sourceLink.target, { x: event.clientX, y: event.clientY }, sourceLink); }} onPointerUp={endLinkPress} onPointerCancel={endLinkPress} onClick={(event) => { event.stopPropagation(); activateLink(sourceLink.target, sourceLink); }} onKeyDown={(event) => { if (event.key === "Enter" && event.shiftKey) { event.preventDefault(); previewLink(sourceLink.target, sourceLink); } }}><Link2 size={11} /></button>}
             {renderObjectHandles(ref)}
           </div>
         );
@@ -2814,11 +2973,11 @@ export function Workspace() {
             <button
               className="region-link-target"
               style={{ clipPath: `polygon(${polygon})` }}
-              onPointerDown={(event) => { if (link && !link.broken) beginLinkPress(link.target, { x: event.clientX, y: event.clientY }); }}
+              onPointerDown={(event) => { if (link && !link.broken) beginLinkPress(link.target, { x: event.clientX, y: event.clientY }, link); }}
               onPointerUp={endLinkPress}
               onPointerCancel={endLinkPress}
-              onClick={(event) => { event.stopPropagation(); if (link && !link.broken) activateLink(link.target); else setSelected(ref); }}
-              onKeyDown={(event) => { if (link && !link.broken && event.key === "Enter" && event.shiftKey) { event.preventDefault(); previewLink(link.target); } }}
+              onClick={(event) => { event.stopPropagation(); if (link && !link.broken) activateLink(link.target, link); else setSelected(ref); }}
+              onKeyDown={(event) => { if (link && !link.broken && event.key === "Enter" && event.shiftKey) { event.preventDefault(); previewLink(link.target, link); } }}
               aria-label={`${link?.broken ? "Broken link" : "Open linked material"}: ${region.label}`}
             />
             <span><Link2 size={13} />{region.label}</span>
@@ -3208,6 +3367,7 @@ export function Workspace() {
     setSidebarNear(false);
     setSelected(undefined);
     setLinkTrace([]);
+    setActiveProjectTrace(undefined);
     setNavigationTraceOpen(false);
     setSidebarTab("files");
   };
@@ -3266,7 +3426,7 @@ export function Workspace() {
   };
 
   const renderOutgoingConnection = (link: LinkRecord) => <div className={`connection-row outgoing-connection ${link.broken ? "broken" : ""}`} key={link.id}>
-    <button className={`outgoing-row ${link.broken ? "broken" : ""}`} onPointerDown={link.broken ? undefined : (event) => beginLinkPress(link.target, { x: event.clientX, y: event.clientY })} onPointerUp={endLinkPress} onPointerCancel={endLinkPress} onKeyDown={(event) => { if (!link.broken && event.key === "Enter" && event.shiftKey) { event.preventDefault(); previewLink(link.target); } }} onClick={() => link.broken ? setLinkDraft({ source: link.source, repairLinkId: link.id }) : activateLink(link.target)}><Link2 size={14} /><span><strong>{link.label}</strong><small>{link.broken ? "Destination missing · click to repair" : link.context}</small></span><ChevronRight size={14} /></button>
+    <button className={`outgoing-row ${link.broken ? "broken" : ""}`} onPointerDown={link.broken ? undefined : (event) => beginLinkPress(link.target, { x: event.clientX, y: event.clientY }, link)} onPointerUp={endLinkPress} onPointerCancel={endLinkPress} onKeyDown={(event) => { if (!link.broken && event.key === "Enter" && event.shiftKey) { event.preventDefault(); previewLink(link.target, link); } }} onClick={() => link.broken ? setLinkDraft({ source: link.source, repairLinkId: link.id }) : activateLink(link.target, link)}><Link2 size={14} /><span><strong>{link.label}</strong><small>{link.broken ? "Destination missing · click to repair" : link.context}</small></span><ChevronRight size={14} /></button>
     <button className="connection-unlink" aria-label={`Remove link to ${link.label}`} title="Remove link only" onClick={() => unlink(link.id)}><X size={13} /></button>
   </div>;
 
@@ -3277,7 +3437,7 @@ export function Workspace() {
     const direction = startsHere ? "To" : "From";
     const label = startsHere ? link.label : connectionReferenceLabel(link.source);
     return <div className={`connection-row outgoing-connection notebook-connection-row ${link.broken ? "broken" : ""}`} key={link.id}>
-      <button className={`outgoing-row ${link.broken ? "broken" : ""}`} aria-label={`${link.broken ? "Repair" : "Open"} notebook connection ${direction.toLowerCase()} ${label}`} onPointerDown={link.broken ? undefined : (event) => beginLinkPress(destination, { x: event.clientX, y: event.clientY })} onPointerUp={endLinkPress} onPointerCancel={endLinkPress} onClick={() => link.broken ? setLinkDraft({ source: link.source, repairLinkId: link.id }) : activateLink(destination)}><Link2 size={14} /><span><strong>{label}</strong><small>{link.broken ? "Destination missing · click to repair" : `${direction} · ${connectionScopeLabel(localRef)} · ${connectionReferenceLabel(localRef)}`}</small></span><ChevronRight size={14} /></button>
+      <button className={`outgoing-row ${link.broken ? "broken" : ""}`} aria-label={`${link.broken ? "Repair" : "Open"} notebook connection ${direction.toLowerCase()} ${label}`} onPointerDown={link.broken ? undefined : (event) => beginLinkPress(destination, { x: event.clientX, y: event.clientY }, link)} onPointerUp={endLinkPress} onPointerCancel={endLinkPress} onClick={() => link.broken ? setLinkDraft({ source: link.source, repairLinkId: link.id }) : activateLink(destination, link)}><Link2 size={14} /><span><strong>{label}</strong><small>{link.broken ? "Destination missing · click to repair" : `${direction} · ${connectionScopeLabel(localRef)} · ${connectionReferenceLabel(localRef)}`}</small></span><ChevronRight size={14} /></button>
       <button className="connection-unlink" aria-label={`Remove notebook connection ${label}`} title="Remove link only" onClick={() => unlink(link.id)}><X size={13} /></button>
     </div>;
   };
@@ -3294,13 +3454,13 @@ export function Workspace() {
 
   return (
     <main className="app-shell" dir="ltr">
-      <header className={`topbar ${fileSystemOpen ? "is-file-system" : ""}`} aria-label="Workspace utilities">
+      <header ref={topbarRef} className={`topbar ${fileSystemOpen ? "is-file-system" : ""}`} aria-label="Workspace utilities">
         {!fileSystemOpen && <button ref={workspaceMenuButtonRef} className="icon-button menu-button" aria-label="Workspace menu" aria-haspopup="menu" aria-controls="workspace-menu" aria-expanded={workspaceMenuOpen} onPointerDown={(event) => { event.stopPropagation(); setWorkspaceMenuOpen((open) => !open); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setWorkspaceMenuOpen((open) => !open); } }}><Menu size={18} /></button>}
         <div className="brand-lockup">
           <div className="brand-mark"><span /><span /><span /></div><strong>Lattice</strong><span className="version-pill">V1</span>
         </div>
         <div className="top-actions">
-          <div className={`save-state is-${saveState}`} role="status"><span />{saveState === "saved" ? "Saved locally" : saveState === "saving" ? "Saving…" : "Save failed"}</div>
+          <div className={`save-state is-${saveState}`} role="status" aria-label={saveState === "saved" ? "Saved locally" : saveState === "saving" ? "Saving" : "Save failed"}><i aria-hidden="true" />{saveState === "saved" ? <span className="sr-only">Saved locally</span> : saveState === "saving" ? "Saving…" : "Save failed"}</div>
           <button className="icon-button" aria-label="Help" onClick={() => setHelpOpen(true)}><CircleHelp size={18} /></button><button type="button" className="icon-button" aria-label="Page settings" aria-controls="page-settings-panel" aria-expanded={!dashboardOpen && !fileSystemOpen && rightOpen} onPointerDown={(event) => event.stopPropagation()} onClick={openPageSettings}><Settings2 size={18} /></button><div className="avatar" aria-label="Local profile">GG</div>
         </div>
       </header>
@@ -3556,7 +3716,7 @@ export function Workspace() {
           <div className="inspector-scroll">
             {inspectorTab === "references" && <>
               {openedFile && <section className="inspector-section file-connection-context" aria-label={`Connections for ${openedFile.name}`}><div className="inspector-heading"><span>File</span></div><strong>{openedFile.name}</strong><small>Connections created from this file</small></section>}
-              <section className="inspector-section"><div className="inspector-heading"><span>Linked from</span><small>{incomingLinks.length}</small></div>{incomingLinks.length ? incomingLinks.map((link) => { const source = workspace.notes.find((note) => note.id === link.source.noteId); return <div className="connection-row reference-connection" key={link.id}><button className="reference-card" onPointerDown={(event) => beginLinkPress(link.source, { x: event.clientX, y: event.clientY })} onPointerUp={endLinkPress} onPointerCancel={endLinkPress} onKeyDown={(event) => { if (event.key === "Enter" && event.shiftKey) { event.preventDefault(); previewLink(link.source); } }} onClick={() => activateLink(link.source)}><div><FileText size={15} /><span>{source?.title ?? "Missing source"}</span></div><p>{link.context}</p><small>{link.source.kind}<ArrowRight size={12} /></small></button><button className="connection-unlink" aria-label={`Remove incoming link from ${source?.title ?? "missing source"}`} title="Remove link only" onClick={() => unlink(link.id)}><X size={13} /></button></div>; }) : <div className="empty-references"><Link2 size={19} /><p>No material points here yet.</p><span>Select an object or text and press ⌘K.</span></div>}</section>
+              <section className="inspector-section"><div className="inspector-heading"><span>Linked from</span><small>{incomingLinks.length}</small></div>{incomingLinks.length ? incomingLinks.map((link) => { const source = workspace.notes.find((note) => note.id === link.source.noteId); return <div className="connection-row reference-connection" key={link.id}><button className="reference-card" onPointerDown={(event) => beginLinkPress(link.source, { x: event.clientX, y: event.clientY }, link)} onPointerUp={endLinkPress} onPointerCancel={endLinkPress} onKeyDown={(event) => { if (event.key === "Enter" && event.shiftKey) { event.preventDefault(); previewLink(link.source, link); } }} onClick={() => activateLink(link.source, link)}><div><FileText size={15} /><span>{source?.title ?? "Missing source"}</span></div><p>{link.context}</p><small>{link.source.kind}<ArrowRight size={12} /></small></button><button className="connection-unlink" aria-label={`Remove incoming link from ${source?.title ?? "missing source"}`} title="Remove link only" onClick={() => unlink(link.id)}><X size={13} /></button></div>; }) : <div className="empty-references"><Link2 size={19} /><p>No material points here yet.</p><span>Select an object or text and press ⌘K.</span></div>}</section>
               {!openedFile && noteOutgoingLinks.length > 0 && <section className="inspector-section" aria-label={`Links from note ${activeNote.title}`}><div className="inspector-heading"><span>Links from this note</span><small>{noteOutgoingLinks.length}</small></div>{noteOutgoingLinks.map(renderOutgoingConnection)}</section>}
               <section className="inspector-section"><div className="inspector-heading"><span>{openedFile ? "Links from this file" : "Links on this page"}</span><small>{outgoingLinks.length}</small></div>{outgoingLinks.map(renderOutgoingConnection)}</section>
               {!openedFile && <section className="inspector-section" aria-label={`Connections across notebook ${activeNote.title}`}><div className="inspector-heading"><span>Connections across this notebook</span><small>{otherNotebookConnections.length}</small></div>{otherNotebookConnections.length ? otherNotebookConnections.map(renderNotebookConnection) : <div className="empty-references"><Link2 size={19} /><p>No connections on other pages yet.</p><span>Current page and direct-note links remain above so each connection is listed once.</span></div>}</section>}
@@ -3572,37 +3732,43 @@ export function Workspace() {
         </aside>}
       </div>
 
-      {!fileSystemOpen && <footer className={`bottom-navigation ${navigationTraceOpen ? "trace-open" : ""}`} aria-label="File path and navigation">
-        <div className="navigation-cluster">
+      {!fileSystemOpen && <footer className={`bottom-navigation ${navigationTraceOpen ? "trace-open" : ""} ${workspaceMenuOpen ? "menu-open" : ""} ${directoryMenuCollision ? "menu-collision" : ""}`} aria-label="File path and navigation">
+        <div ref={navigationClusterRef} className="navigation-cluster">
         <div className="bottom-history" aria-label="Navigation history">
           <button data-testid="back-button" className="history-bauble" aria-label="Back" title="Back" disabled={historyIndex === 0} onClick={() => moveNavigationHistory(-1)}><ArrowLeft size={16} /><span>Back</span></button>
           <button data-testid="forward-button" className="history-bauble" aria-label="Forward" title="Forward" disabled={historyIndex >= navHistory.length - 1} onClick={() => moveNavigationHistory(1)}><span>Forward</span><ArrowRight size={16} /></button>
         </div>
-        <nav className={`breadcrumbs ${hasLinkedNotePath ? "has-navigation-trace" : ""}`} aria-label="Current location">
+        <nav className="breadcrumbs has-navigation-trace" aria-label="Current location">
           <button onClick={() => openDashboard()}>{workspace.title}</button><ChevronRight size={14} />
           {dashboardOpen ? <button className="current-crumb" onClick={() => openDashboard()}>Dashboard</button> : <>
             {path.map((folder) => <span className="crumb-part" key={folder.id}><button onClick={() => { showSidebar("files"); setFocusedFolderId(folder.id); }}>{folder.name}</button><ChevronRight size={14} /></span>)}
             {compactLinkPathSteps.slice(0, -1).map((step) => step.note && <span className="crumb-part linked-path-crumb" data-testid={`linked-path-crumb-${step.noteId}`} key={`${step.noteId}-${step.viaLinkId ?? "root"}`}><button className="linked-path-button" title={`Open ${step.note.title} in the saved link path`} onClick={() => navigateTo(step.noteId, step.pageId)}><Link2 size={11} /><span>{step.note.title}</span></button><ChevronRight size={14} /></span>)}
             <span className="current-crumb">{activeNote.title}</span><ChevronRight size={14} /><span className="page-crumb">{activePage.title}</span>
-            {hasLinkedNotePath && <button ref={navigationTraceButtonRef} className="navigation-trace-trigger" aria-label={linkPathTriggerLabel} aria-haspopup="dialog" aria-expanded={navigationTraceOpen} aria-controls="navigation-trace-popover" title="Show saved link paths and alternatives" onClick={() => setNavigationTraceOpen((open) => !open)}><ListTree size={13} /><small>{compactLinkPathSteps.length}</small>{linkedNotePaths.candidateCount > 1 && <i>{linkedNotePaths.alternativesTruncated ? `${linkedNotePaths.candidateCount}+` : linkedNotePaths.candidateCount}</i>}</button>}
+            <button ref={navigationTraceButtonRef} className="navigation-trace-trigger" aria-label={linkPathTriggerLabel} aria-haspopup="dialog" aria-expanded={navigationTraceOpen} aria-controls="navigation-trace-popover" title="Show current path and saved routes" onClick={(event) => { setNavigationTraceOpenedByKeyboard(event.detail === 0); setNavigationTraceOpen((open) => !open); }}><ListTree size={13} /><small>{activeTraceForView.transitions.filter((transition) => transition.mode === "saved-link").length}</small>{savedTraceRoutes.length > 1 && <i>{linkedNotePaths.alternativesTruncated ? `${savedTraceRoutes.length}+` : savedTraceRoutes.length}</i>}</button>
           </>}
         </nav>
-        {navigationTraceOpen && hasLinkedNotePath && <div ref={navigationTracePopoverRef} id="navigation-trace-popover" className="navigation-trace-popover" role="dialog" aria-modal="false" aria-labelledby="navigation-trace-title">
-          <header><div><span>{linkedNotePaths.candidateCount > 1 ? "Saved link paths" : "Saved connections"}</span><strong id="navigation-trace-title">Full link path</strong></div><button aria-label="Close link path" onClick={() => { setNavigationTraceOpen(false); navigationTraceButtonRef.current?.focus(); }}><X size={14} /></button></header>
-          {linkedNotePaths.candidateCount > 1 && <div className="link-path-route-picker" role="group" aria-label="Available link paths">
-            <button aria-label="Previous link path" onClick={() => setLinkPathSelection({ key: linkPathSelectionKey, index: (activeLinkPathIndex - 1 + availableLinkPaths.length) % availableLinkPaths.length })}><ChevronLeft size={14} /></button>
-            <span><strong>Path {activeLinkPathIndex + 1} of {linkedNotePaths.candidateCount}{linkedNotePaths.alternativesTruncated ? "+" : ""}</strong><small>{activeLinkPath.targetMatch === "exact-page" ? "Exact page route" : activeLinkPath.targetMatch === "note-generic" ? "Note-wide route" : "Connected note route"}{activeLinkPath.repeatedNoteIds.length ? " · includes cycle revisit" : ""}</small></span>
-            <button aria-label="Next link path" onClick={() => setLinkPathSelection({ key: linkPathSelectionKey, index: (activeLinkPathIndex + 1) % availableLinkPaths.length })}><ChevronRight size={14} /></button>
-          </div>}
-          <ol ref={navigationTraceListRef} className="navigation-trace-list" aria-label="Complete link path">
-            {navigationTraceSteps.map((step) => <li className={`${step.current ? "current" : ""} ${step.current ? "" : "link-path-step"} ${step.repeated ? "cycle-revisit" : ""}`} key={`${step.noteId}-${step.pageId}-${step.index}-${step.occurrence}`}>
-              <span className="trace-node" aria-hidden="true" />
-              {step.current ? <span className="trace-current" aria-current="location"><strong>{activeNote.title}</strong><small>{getFolderName(workspace, activeNote.folderId)} · {activePage.title}{step.repeated ? " · Cycle revisit" : ""}{(step.viaLinkIds?.length ?? 0) > 1 ? ` · ${step.viaLinkIds!.length} parallel links` : ""}</small></span> : step.note ? <button onClick={() => navigateTo(step.noteId, step.pageId)}><strong>{step.note.title}{step.repeated ? " · Cycle revisit" : ""}</strong><small>{getFolderName(workspace, step.note.folderId)} · {step.page?.title ?? "Page unavailable"}{(step.viaLinkIds?.length ?? 0) > 1 ? ` · ${step.viaLinkIds!.length} parallel links` : ""}</small></button> : null}
-            </li>)}
-          </ol>
-          <section className="navigation-trace-filesystem" aria-label="Filesystem path"><span>Filesystem path</span><div><button onClick={() => openFileSystem(null, null)}>{workspace.title}</button>{path.map((folder) => <span key={folder.id}><ChevronRight size={11} /><button onClick={() => openFileSystem(folder.id)}>{folder.name}</button></span>)}</div></section>
-          <footer><span>{navigationTraceSteps.length} saved-link steps{activeLinkPath.cycleCut ? " · cycle-safe" : ""}</span><span>{linkedNotePaths.alternativesTruncated ? "More routes omitted at safety limit" : activeLinkPath.repeatedNoteIds.length ? "Repeated notes are explicitly marked" : "Derived from connections"}</span></footer>
-        </div>}
+        {navigationTraceOpen && <PathWeaveDialog
+          open
+          currentLabel={activeNote.title}
+          activeTrace={activeTraceForView}
+          routes={explanationRoutes}
+          selectedRouteId={selectedExplanationRoute.id}
+          openedByKeyboard={navigationTraceOpenedByKeyboard}
+          alternativesTruncated={linkedNotePaths.alternativesTruncated}
+          onSelectRoute={(routeId) => { const index = explanationRoutes.findIndex((route) => route.id === routeId); setLinkPathSelection({ key: explanationKey, index: Math.max(0, index) }); setToast(`Showing ${routeId.startsWith("saved-") ? "saved route" : "current path"}; project path unchanged.`); }}
+          onNavigateStation={(station) => {
+            if (station.canonicalId.startsWith("note:")) navigateTo(station.canonicalId.replace(/^note:/, ""), station.pageId);
+            else if (station.kind === "folder") openFileSystem(station.canonicalId.replace(/^folder:/, ""), null, true, "all", true);
+            else if (station.kind === "file") openFileSystem(station.location.at(-1)?.id ?? null, { kind: "file", id: station.canonicalId.replace(/^file:/, "") }, true, "files", true);
+          }}
+          onNavigateLocation={(station) => {
+            const folderId = station.location.at(-1)?.id ?? null;
+            if (folderId) openFileSystem(folderId, null, true, "all", true);
+          }}
+          onClose={() => { setNavigationTraceOpen(false); setNavigationTraceOpenedByKeyboard(false); navigationTraceButtonRef.current?.focus(); }}
+          popoverRef={navigationTracePopoverRef}
+          listRef={navigationTraceListRef}
+        />}
         </div>
       </footer>}
 
@@ -3669,7 +3835,7 @@ export function Workspace() {
         <div className="link-peek-copy"><strong>{linkPeekContent.title}</strong><span>{linkPeekContent.detail}</span></div>
         <footer>
           <button onClick={() => setLinkPeek((current) => current ? { ...current, pinned: !current.pinned } : current)} aria-label={linkPeek.pinned ? "Unpin link preview" : "Pin link preview"}><Pin size={14} />{linkPeek.pinned ? "Unpin" : "Pin"}</button>
-          <button onClick={() => { suppressNextLinkActivationRef.current = false; activateLink(linkPeek.target); }}>Open <ArrowUpRight size={14} /></button>
+          <button onClick={() => { suppressNextLinkActivationRef.current = false; activateLink(linkPeek.target, linkPeek.authoredLink); }}>Open <ArrowUpRight size={14} /></button>
           <button aria-label="Close link preview" onClick={() => setLinkPeek(null)}><X size={14} /></button>
         </footer>
       </aside>}

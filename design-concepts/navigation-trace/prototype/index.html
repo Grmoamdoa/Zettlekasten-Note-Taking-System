@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lattice path weave review prototype</title>
+  <link rel="stylesheet" href="./prototype.css" />
+</head>
+<body>
+  <svg class="icon-sprite" aria-hidden="true">
+    <symbol id="icon-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z" /></symbol>
+    <symbol id="icon-folder" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" /></symbol>
+    <symbol id="icon-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" /><path d="M14 2v6h6M8 13h8M8 17h6" /></symbol>
+    <symbol id="icon-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.1.1l2-2a5 5 0 0 0-7.1-7.1l-1.1 1.1" /><path d="M14 11a5 5 0 0 0-7.1-.1l-2 2A5 5 0 0 0 12 20l1.1-1.1" /></symbol>
+    <symbol id="icon-list-tree" viewBox="0 0 24 24"><path d="M21 12H9M21 6H9M21 18H9M5 6v.01M5 12v.01M5 18v.01" /></symbol>
+    <symbol id="icon-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></symbol>
+    <symbol id="icon-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol>
+    <symbol id="icon-arrow-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6M9 12h10" /></symbol>
+    <symbol id="icon-arrow-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6M5 12h10" /></symbol>
+    <symbol id="icon-transfer" viewBox="0 0 24 24"><path d="M7 7h12l-3-3M17 17H5l3 3M19 7l-3 3M5 17l3-3" /></symbol>
+    <symbol id="icon-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" /></symbol>
+  </svg>
+
+  <aside class="review-controls" aria-label="Prototype review controls">
+    <label>Fixture
+      <select id="fixture-picker">
+        <option value="mixed">Mixed rail switching</option>
+        <option value="seeded">Direct entry, seeded ancestry</option>
+        <option value="unlinked">Unlinked current note</option>
+        <option value="long">Long chaptered route</option>
+      </select>
+    </label>
+    <label class="review-check"><input id="narrow-toggle" type="checkbox" /> Narrow frame</label>
+    <output id="prototype-status" aria-live="polite">Review fixture only; no workspace actions are performed.</output>
+  </aside>
+
+  <main id="preview" class="preview" aria-label="Code-native Lattice path weave prototype">
+    <div class="app-frame">
+      <section class="stage" aria-hidden="true">
+        <div class="paper">
+          <h1 id="stage-title">Phandalin</h1>
+          <div class="text-box">
+            <p><strong>Phandalin</strong> was a village in the <a>Sword Coast North</a> that enjoyed much prosperity in the late 15th century.</p>
+            <h2>Description</h2>
+            <p>The town quickly grew into a frontier settlement. Saved connections and file locations remain distinct while reading.</p>
+          </div>
+        </div>
+      </section>
+
+      <div id="navigation-root"></div>
+    </div>
+  </main>
+
+  <script src="./prototype.js"></script>
+</body>
+</html>

@@ -664,6 +664,145 @@ describe("workspace interactions", () => {
     expect(location).toHaveTextContent("Source material & excerpts");
   });
 
+  it("records an authored owned-folder link through the real activation handler", async () => {
+    const workspace = structuredClone(starterWorkspace);
+    workspace.links.push({ id: "authored-owned-folder", source: { kind: "page", id: "systems-1", noteId: "systems-note", pageId: "systems-1" }, target: { kind: "folder", id: "folder-sources" }, label: "Research source", context: "Owned source folder", createdAt: "2026-07-16T00:00:00.000Z" });
+    await workspaceStorage.saveWorkspace(workspace);
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await openSystemNote(user);
+    await user.click(screen.getByRole("button", { name: /Research sourceOwned source folder/ }));
+    await user.click(within(screen.getByRole("complementary", { name: "File locations" })).getByRole("button", { name: "All notes" }));
+    await user.dblClick(await screen.findByRole("gridcell", { name: "Source material & excerpts" }));
+    await waitFor(() => expect(screen.getByRole("navigation", { name: "Current location" })).toHaveTextContent("Source material & excerpts"));
+    const trigger = await screen.findByRole("button", { name: /Open current path/ });
+    await user.click(trigger);
+    const dialog = await screen.findByRole("dialog", { name: /Journey to Source material/ });
+    const folderStation = dialog.querySelector<HTMLElement>('[data-via-link-ids="authored-owned-folder"]');
+    expect(folderStation).not.toBeNull();
+    expect(folderStation).toHaveAttribute("data-via-link-ids", "authored-owned-folder");
+    expect(folderStation).toHaveTextContent("Research source");
+    expect(within(folderStation!).getAllByText("Research source")).toHaveLength(1);
+    expect(dialog.querySelectorAll('[data-handoff-label="Continue in folder"]')).toHaveLength(1);
+    expect(folderStation!.querySelector(".attachment-bridge")).toHaveClass("is-transfer");
+    expect(folderStation!.querySelector(".location-station")).toHaveTextContent("Sources");
+  });
+
+  it("keeps the filesystem rail continuous while showing a folder-opened final note on the saved rail", async () => {
+    const workspace = structuredClone(starterWorkspace);
+    const folder = workspace.folders.find((item) => item.id === "folder-sources")!;
+    folder.name = "DnD";
+    const finalNote = workspace.notes.find((note) => note.id === "source-note")!;
+    finalNote.title = "Cragmaw tribe";
+    finalNote.pages[0].title = "Page 1";
+    workspace.links.push({ id: "authored-days-folder", source: { kind: "page", id: "systems-1", noteId: "systems-note", pageId: "systems-1" }, target: { kind: "folder", id: folder.id }, label: "days", context: "Continue to DnD", createdAt: "2026-07-18T00:00:00.000Z" });
+    await workspaceStorage.saveWorkspace(workspace);
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await openSystemNote(user);
+    await user.click(screen.getByRole("button", { name: /daysContinue to DnD/ }));
+    await user.click(within(screen.getByRole("complementary", { name: "File locations" })).getByRole("button", { name: "All notes" }));
+    await user.dblClick(await screen.findByRole("gridcell", { name: "Cragmaw tribe" }));
+    await waitFor(() => expect(screen.getByRole("navigation", { name: "Current location" })).toHaveTextContent("Cragmaw tribe"));
+    await user.click(await screen.findByRole("button", { name: /Open current path/ }));
+    const dialog = await screen.findByRole("dialog", { name: /Journey to Cragmaw tribe/ });
+    const rows = within(dialog).getAllByRole("listitem");
+    const stationRows = rows.filter((row) => row.hasAttribute("data-station-id"));
+    expect(stationRows).toHaveLength(4);
+    expect(rows.filter((row) => row.classList.contains("transfer-row"))).toHaveLength(1);
+    expect(within(dialog).getAllByText("Opened in folder")).toHaveLength(1);
+    expect(stationRows.every((row) => row.getAttribute("data-location-rail") === "continuous")).toBe(true);
+    expect(dialog.querySelectorAll('[data-handoff-label="Continue in folder"]')).toHaveLength(1);
+    expect(stationRows.filter((row) => row.getAttribute("data-station-id") === "note:source-note")).toHaveLength(1);
+    const finalRow = stationRows.find((row) => row.getAttribute("data-station-id") === "note:source-note");
+    expect(finalRow).not.toBeUndefined();
+    expect(finalRow!).toHaveAttribute("data-lane", "route");
+    expect(finalRow!).not.toHaveTextContent("DnD");
+    expect(finalRow!).toHaveTextContent("Cragmaw tribe");
+    expect(finalRow!).toHaveTextContent("Page 1");
+    expect(finalRow!).toHaveTextContent("Current");
+    expect(finalRow!.querySelectorAll(".route-station")).toHaveLength(1);
+    expect(finalRow!.querySelectorAll(".location-attachment")).toHaveLength(0);
+    expect(finalRow!.querySelector(".attachment-bridge.is-association")).toBeNull();
+    expect(finalRow!).toHaveAttribute("data-bridge", "none");
+    expect(finalRow!).toHaveAttribute("data-filesystem-segment-top", "suppressed");
+    expect(finalRow!).toHaveAttribute("data-filesystem-segment-bottom", "suppressed");
+    const crossover = rows.find((row) => row.classList.contains("transfer-row"));
+    expect(crossover).toHaveClass("to-saved", "lane-crossover");
+    expect(crossover).toHaveAttribute("data-rail-to", "saved");
+    expect(crossover).toHaveAttribute("data-topology", "return-weld");
+    expect(crossover?.querySelector(".transfer-weld")).toHaveAttribute("data-weld", "opened-in-folder");
+    expect(crossover?.querySelector(".transfer-weld")).toHaveAttribute("data-weld-shape", "bulging-t");
+    expect(crossover?.querySelector(".transfer-weld-bulge")).toHaveAttribute("data-weld-shape", "left-facing-rounded");
+    expect(crossover?.querySelector(".transfer-weld-bulge")).toHaveAttribute("data-rail-color", "strong-blue");
+    const folderStation = stationRows.find((row) => row.getAttribute("data-lane") === "location");
+    expect(folderStation).toHaveAttribute("data-filesystem-segment-top", "passive");
+    expect(folderStation).toHaveAttribute("data-filesystem-segment-bottom", "passive");
+    expect(folderStation?.querySelector("[data-topology=elbow][data-elbow='continue-in-folder']")).not.toBeNull();
+    expect(within(dialog).queryByText("In DnD")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("Folder", { exact: true })).not.toBeInTheDocument();
+  });
+
+  it("suspends the project trace across Dashboard and starts a fresh file-system entry", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await openSystemNote(user);
+    await openSidebar(user);
+    await user.click(within(screen.getByRole("tree", { name: "Files and folders" })).getByRole("button", { name: "Open Research folder" }));
+    await user.click(within(screen.getByRole("complementary", { name: "File locations" })).getByRole("button", { name: "Dashboard" }));
+    await user.click(screen.getByRole("button", { name: "Open files" }));
+    await user.click(within(screen.getByRole("complementary", { name: "File locations" })).getByRole("button", { name: "All notes" }));
+    await user.dblClick(await screen.findByRole("gridcell", { name: "Source material & excerpts" }));
+    await waitFor(() => expect(screen.getByRole("navigation", { name: "Current location" })).toHaveTextContent("Source material & excerpts"));
+    const trigger = await screen.findByRole("button", { name: /Open link path/ });
+    await user.click(trigger);
+    const dialog = await screen.findByRole("dialog", { name: /Journey to Source material/ });
+    const freshStations = within(dialog).getByRole("list", { name: "Complete link path" }).querySelectorAll(".weave-station");
+    expect([...freshStations].some((station) => station.textContent?.includes("Research"))).toBe(false);
+    await user.keyboard("{Escape}");
+    for (let step = 0; step < 5 && !screen.queryByRole("heading", { name: "Research" }); step += 1) {
+      const backFromFileSystem = screen.queryByRole("button", { name: "Back from file system" });
+      const back = screen.queryByRole("button", { name: "Back" });
+      if (backFromFileSystem && !backFromFileSystem.hasAttribute("disabled")) await user.click(backFromFileSystem);
+      else if (back && !back.hasAttribute("disabled")) await user.click(back);
+      else break;
+    }
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Research" })).toBeInTheDocument());
+    await user.dblClick(await screen.findByRole("gridcell", { name: "Sources" }));
+    await user.dblClick(await screen.findByRole("gridcell", { name: "Source material & excerpts" }));
+    await waitFor(() => expect(screen.getByRole("navigation", { name: "Current location" })).toHaveTextContent("Source material & excerpts"));
+    const restoredTrigger = await screen.findByRole("button", { name: /Open current path|Open link path/ });
+    expect(restoredTrigger).toHaveAttribute("aria-expanded", "false");
+    await user.click(restoredTrigger);
+    const restoredDialog = screen.getByRole("dialog", { name: /Journey to Source material/ });
+    expect(within(restoredDialog).getByRole("list", { name: "Complete link path" })).toHaveTextContent("Research");
+  });
+
+  it("opens a direct explorer file as the selected file-system entry by click and Enter", async () => {
+    const workspace = structuredClone(starterWorkspace);
+    workspace.files.push({ id: "direct-file", folderId: "folder-sources", assetId: "asset-direct-file", name: "direct-source.txt", mime: "text/plain", size: 128, updatedAt: "2026-07-17T00:00:00.000Z" });
+    await workspaceStorage.saveWorkspace(workspace);
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await openSystemNote(user);
+
+    const tree = screen.getByRole("tree", { name: "Files and folders" });
+    const fileRow = within(tree).getByText("direct-source.txt").closest<HTMLElement>("[role=treeitem]");
+    expect(fileRow).not.toBeNull();
+    await user.click(fileRow!);
+    const explorer = await screen.findByRole("region", { name: "File system" });
+    expect(within(explorer).getByRole("gridcell", { name: "direct-source.txt" })).toHaveClass("selected");
+
+    await user.click(within(explorer).getByRole("button", { name: "Back from file system" }));
+    await waitFor(() => expect(screen.getByRole("navigation", { name: "Current location" })).toHaveTextContent("A system for connected thought"));
+    const restoredRow = within(screen.getByRole("tree", { name: "Files and folders" })).getByText("direct-source.txt").closest<HTMLElement>("[role=treeitem]");
+    expect(restoredRow).not.toBeNull();
+    restoredRow!.focus();
+    await user.keyboard("{Enter}");
+    const keyboardExplorer = await screen.findByRole("region", { name: "File system" });
+    expect(within(keyboardExplorer).getByRole("gridcell", { name: "direct-source.txt" })).toHaveClass("selected");
+  });
+
 
   it("keeps page links visible while objects are selected and unlinks without deleting embedded text", async () => {
     const user = userEvent.setup();
@@ -711,7 +850,7 @@ describe("workspace interactions", () => {
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     const scrollHeight = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
     await user.click(trigger);
-    const trace = screen.getByRole("dialog", { name: "Full link path" });
+    const trace = screen.getByRole("dialog", { name: /Journey to Source material/ });
     const list = within(trace).getByRole("list", { name: "Complete link path" });
     expect(trigger).toHaveAttribute("aria-expanded", "true");
     expect(within(list).getAllByRole("listitem")).toHaveLength(3);
@@ -719,13 +858,47 @@ describe("workspace interactions", () => {
     expect(within(list).getAllByRole("listitem").at(-1)).toHaveTextContent("Source material & excerpts");
     expect(within(list).getAllByRole("listitem").at(-1)?.querySelector("[aria-current=location]")).not.toBeNull();
     expect(within(list).getAllByRole("listitem")[0]).toHaveClass("link-path-step");
-    expect(within(trace).getByRole("region", { name: "Filesystem path" })).toHaveTextContent("ResearchSources");
+    expect(within(trace).queryByRole("region", { name: "Filesystem path" })).not.toBeInTheDocument();
+    expect(within(list).getByRole("button", { name: "Sources" })).toHaveAttribute("title", "Research / Sources");
     await waitFor(() => expect(list.scrollTop).toBe(900));
     expect(list).toHaveClass("navigation-trace-list");
     await user.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog", { name: "Full link path" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: /Journey to Source material/ })).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
     scrollHeight.mockRestore();
+  });
+
+  it("shows an explicit unlinked current-path state and restores keyboard focus", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await openSidebar(user);
+    await user.dblClick(screen.getByTestId("note-capture-note"));
+    const trigger = await screen.findByRole("button", { name: "Open link path, 1 steps" });
+    trigger.focus();
+    await user.keyboard("{Enter}");
+
+    const dialog = await screen.findByRole("dialog", { name: /Journey to Quick capture/ });
+    expect(within(dialog).getByText("No saved connection path leads here yet.")).toBeInTheDocument();
+    const close = within(dialog).getByRole("button", { name: "Close current path" });
+    const selector = within(dialog).getByRole("combobox", { name: "Explanation route" });
+    await waitFor(() => expect(selector).toHaveFocus());
+    await user.keyboard("{Shift>}{Tab}{/Shift}");
+    expect(close).toHaveFocus();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
+  it("dismisses the current-path panel on an outside pointer", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await openSystemNote(user);
+    const trigger = await screen.findByRole("button", { name: /Open (?:current|link) path/ });
+    await user.click(trigger);
+    expect(screen.getByRole("dialog", { name: /Journey to / })).toBeInTheDocument();
+
+    fireEvent.pointerDown(document.body);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /Journey to / })).not.toBeInTheDocument());
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
   });
 
   it("exposes alternate saved paths and grouped parallel links without changing the primary breadcrumb", async () => {
@@ -760,13 +933,14 @@ describe("workspace interactions", () => {
 
     const trigger = await screen.findByRole("button", { name: "Open link paths, 2 routes, 3 steps in the primary path" });
     await user.click(trigger);
-    const dialog = screen.getByRole("dialog", { name: "Full link path" });
-    const routePicker = within(dialog).getByRole("group", { name: "Available link paths" });
-    expect(routePicker).toHaveTextContent("Path 1 of 2");
+    const dialog = screen.getByRole("dialog", { name: /Journey to Source material/ });
+    const routePicker = within(dialog).getByRole("combobox", { name: "Explanation route" });
+    expect(routePicker).toHaveValue("active-project-trace");
+    expect(routePicker.querySelectorAll("option")).toHaveLength(2);
     expect(within(dialog).getByRole("list", { name: "Complete link path" })).toHaveTextContent("A system for connected thought");
 
-    await user.click(within(routePicker).getByRole("button", { name: "Next link path" }));
-    expect(routePicker).toHaveTextContent("Path 2 of 2");
+    await user.selectOptions(routePicker, routePicker.querySelectorAll("option")[1].getAttribute("value")!);
+    expect(routePicker).toHaveValue(routePicker.querySelectorAll("option")[1].getAttribute("value"));
     const alternate = within(dialog).getByRole("list", { name: "Complete link path" });
     expect(within(alternate).getAllByRole("listitem")).toHaveLength(2);
     expect(alternate).not.toHaveTextContent("A system for connected thought");
@@ -792,13 +966,15 @@ describe("workspace interactions", () => {
     await user.dblClick(await screen.findByTestId("note-capture-note"));
     const trigger = await screen.findByRole("button", { name: /Open link paths, \d+ routes, \d+ steps in the primary path/ });
     await user.click(trigger);
-    const dialog = screen.getByRole("dialog", { name: "Full link path" });
-    const routePicker = within(dialog).getByRole("group", { name: "Available link paths" });
+    const dialog = screen.getByRole("dialog", { name: /Journey to Quick capture/ });
+    const routePicker = within(dialog).getByRole("combobox", { name: "Explanation route" });
 
-    await user.click(within(routePicker).getByRole("button", { name: "Next link path" }));
-    expect(routePicker).toHaveTextContent("includes cycle revisit");
-    expect(within(dialog).getByRole("list", { name: "Complete link path" })).toHaveTextContent("Cycle revisit");
-    expect(within(dialog).getAllByText("Quick capture").length).toBeLessThanOrEqual(2);
+    await user.selectOptions(routePicker, routePicker.querySelectorAll("option")[1].getAttribute("value")!);
+    expect(routePicker).toHaveValue(routePicker.querySelectorAll("option")[1].getAttribute("value"));
+    expect(routePicker.querySelectorAll("option")[1]).toHaveTextContent("cycle revisit");
+    const cyclePath = within(dialog).getByRole("list", { name: "Complete link path" });
+    expect(cyclePath).toHaveTextContent("Cycle revisit");
+    expect(within(cyclePath).getAllByText(/Quick capture/).length).toBeLessThanOrEqual(2);
   });
 
   it("previews a held inline link without navigating and supports a pinned keyboard peek", async () => {
@@ -922,7 +1098,14 @@ describe("workspace interactions", () => {
     const cluster = document.querySelector(".navigation-cluster");
     expect(cluster).toContainElement(screen.getByTestId("back-button"));
     expect(cluster).toContainElement(screen.getByTestId("forward-button"));
-    expect(cluster).toContainElement(screen.getByRole("navigation", { name: "Current location" }));
+    const directory = screen.getByRole("navigation", { name: "Current location" });
+    const traceButton = directory.querySelector<HTMLButtonElement>(".navigation-trace-trigger");
+    expect(cluster).toContainElement(directory);
+    expect(directory.lastElementChild).toBe(traceButton);
+    await user.click(screen.getByRole("button", { name: "Workspace menu" }));
+    expect(document.querySelector(".bottom-navigation")).toHaveClass("menu-open");
+    expect(directory).toContainElement(traceButton);
+    await user.click(screen.getByRole("button", { name: "Workspace menu" }));
     expect(document.querySelector(".surface-actions")).not.toBeInTheDocument();
 
     const toolbar = screen.getByRole("region", { name: "Formatting toolbar" });
