@@ -797,7 +797,8 @@ describe("workspace interactions", () => {
     expect(within(folderStation!).getAllByText("Research source")).toHaveLength(1);
     expect(dialog.querySelectorAll('[data-handoff-label="Continue in folder"]')).toHaveLength(1);
     expect(folderStation!.querySelector(".attachment-bridge")).toHaveClass("is-transfer");
-    expect(folderStation!.querySelector(".location-station")).toHaveTextContent("Sources · Folder");
+    expect(folderStation!.querySelector(".location-station")).toHaveTextContent("Sources");
+    expect(folderStation!.querySelector(".location-station")).not.toHaveTextContent("Folder");
   });
 
   it("keeps the filesystem rail continuous while showing a folder-opened final note on the saved rail", async () => {
@@ -829,12 +830,12 @@ describe("workspace interactions", () => {
     const finalRow = stationRows.find((row) => row.getAttribute("data-station-id") === "note:source-note");
     expect(finalRow).not.toBeUndefined();
     expect(finalRow!).toHaveAttribute("data-lane", "route");
-    expect(finalRow!).toHaveTextContent("DnD");
+    expect(finalRow!).not.toHaveTextContent("DnD");
     expect(finalRow!).toHaveTextContent("Cragmaw tribe");
-    expect(finalRow!).toHaveTextContent("Page 1");
+    expect(finalRow!).not.toHaveTextContent("Page 1");
     expect(finalRow!).toHaveTextContent("Current");
     expect(finalRow!.querySelectorAll(".route-station")).toHaveLength(1);
-    expect(finalRow!.querySelectorAll(".location-attachment")).toHaveLength(1);
+    expect(finalRow!.querySelectorAll(".location-attachment")).toHaveLength(0);
     expect(dialog.querySelectorAll(".location-copy small, .station-copy small, .weave-edge-label")).toHaveLength(0);
     const crossover = rows.find((row) => row.classList.contains("transfer-row"));
     expect(crossover).toHaveClass("to-saved", "lane-crossover");
@@ -1196,7 +1197,14 @@ describe("workspace interactions", () => {
     const cluster = document.querySelector(".navigation-cluster");
     expect(cluster).toContainElement(screen.getByTestId("back-button"));
     expect(cluster).toContainElement(screen.getByTestId("forward-button"));
-    expect(cluster).toContainElement(screen.getByRole("navigation", { name: "Current location" }));
+    const directory = screen.getByRole("navigation", { name: "Current location" });
+    const traceButton = directory.querySelector<HTMLButtonElement>(".navigation-trace-trigger");
+    expect(cluster).toContainElement(directory);
+    expect(directory.lastElementChild).toBe(traceButton);
+    await user.click(screen.getByRole("button", { name: "Workspace menu" }));
+    expect(document.querySelector(".bottom-navigation")).toHaveClass("menu-open");
+    expect(directory).toContainElement(traceButton);
+    await user.click(screen.getByRole("button", { name: "Workspace menu" }));
     expect(document.querySelector(".surface-actions")).not.toBeInTheDocument();
 
     const toolbar = screen.getByRole("region", { name: "Formatting toolbar" });

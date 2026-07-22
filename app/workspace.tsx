@@ -36,6 +36,7 @@ import { TemplateLayoutDesigner, TemplateLayoutDraft } from "./template-layout-d
 import { analyzeImageTemplate, analyzePdfTemplate, FieldSuggestion } from "./template-analysis";
 import { PathWeaveDialog, WeaveRoute } from "./path-weave-dialog";
 import { ActiveProjectTrace, appendProjectTrace, repairProjectTrace, routeFromSavedPath, seedTraceFromSavedPath, TraceNavigation, traceNavigationForFile } from "./navigation-trace-model";
+import { centeredNavigationCollides } from "./navigation-chrome-geometry";
 
 const shortDateFormatter = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "numeric", day: "numeric", timeZone: "UTC" });
 const dateTimeFormatter = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC" });
@@ -549,6 +550,7 @@ export function Workspace() {
   const assetUrlsRef = useRef<Record<string, string>>({});
   const assetRefreshGenerationRef = useRef(0);
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
+  const [directoryMenuCollision, setDirectoryMenuCollision] = useState(false);
   const [rectangularTextWrap, setRectangularTextWrap] = useState(readRectangularWrapPreference);
   const [noteDraft, setNoteDraft] = useState<NoteDraft | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -604,6 +606,9 @@ export function Workspace() {
   const linkDialogRef = useRef<HTMLDivElement>(null);
   const workspaceMenuButtonRef = useRef<HTMLButtonElement>(null);
   const workspaceMenuRef = useRef<HTMLDivElement>(null);
+  const topbarRef = useRef<HTMLElement>(null);
+  const navigationClusterRef = useRef<HTMLDivElement>(null);
+  const naturalNavigationWidthRef = useRef(0);
   const navigationTraceButtonRef = useRef<HTMLButtonElement>(null);
   const navigationTracePopoverRef = useRef<HTMLDivElement>(null);
   const navigationTraceListRef = useRef<HTMLDivElement>(null);
@@ -830,6 +835,38 @@ export function Workspace() {
     };
     document.addEventListener("pointerdown", closeOutsideMenu);
     return () => document.removeEventListener("pointerdown", closeOutsideMenu);
+  }, [workspaceMenuOpen]);
+
+  useEffect(() => {
+    const cluster = navigationClusterRef.current;
+    const topbar = topbarRef.current;
+    if (!cluster || !topbar) return;
+    let frame = 0;
+    const measure = () => {
+      const clusterRect = cluster.getBoundingClientRect();
+      if (!workspaceMenuOpen && clusterRect.width > 0) naturalNavigationWidthRef.current = clusterRect.width;
+      const naturalClusterWidth = naturalNavigationWidthRef.current || clusterRect.width;
+      const nextCollision = workspaceMenuOpen && centeredNavigationCollides({
+        viewportWidth: window.innerWidth,
+        naturalClusterWidth,
+        obstacleLeft: topbar.getBoundingClientRect().left,
+      });
+      setDirectoryMenuCollision((current) => current === nextCollision ? current : nextCollision);
+    };
+    const scheduleMeasure = () => {
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(measure);
+    };
+    scheduleMeasure();
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(scheduleMeasure);
+    observer?.observe(cluster);
+    observer?.observe(topbar);
+    window.addEventListener("resize", scheduleMeasure);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer?.disconnect();
+      window.removeEventListener("resize", scheduleMeasure);
+    };
   }, [workspaceMenuOpen]);
 
   useEffect(() => {
@@ -3474,13 +3511,13 @@ export function Workspace() {
 
   return (
     <main className="app-shell" dir="ltr">
-      <header className={`topbar ${fileSystemOpen ? "is-file-system" : ""}`} aria-label="Workspace utilities">
+      <header ref={topbarRef} className={`topbar ${fileSystemOpen ? "is-file-system" : ""}`} aria-label="Workspace utilities">
         {!fileSystemOpen && <button ref={workspaceMenuButtonRef} className="icon-button menu-button" aria-label="Workspace menu" aria-haspopup="menu" aria-controls="workspace-menu" aria-expanded={workspaceMenuOpen} onPointerDown={(event) => { event.stopPropagation(); setWorkspaceMenuOpen((open) => !open); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setWorkspaceMenuOpen((open) => !open); } }}><Menu size={18} /></button>}
         <div className="brand-lockup">
           <div className="brand-mark"><span /><span /><span /></div><strong>Lattice</strong><span className="version-pill">V1</span>
         </div>
         <div className="top-actions">
-          <div className={`save-state is-${saveState}`} role="status"><span />{saveState === "saved" ? "Saved locally" : saveState === "saving" ? "Saving…" : "Save failed"}</div>
+          <div className={`save-state is-${saveState}`} role="status" aria-label={saveState === "saved" ? "Saved locally" : saveState === "saving" ? "Saving" : "Save failed"}><i aria-hidden="true" />{saveState === "saved" ? <span className="sr-only">Saved locally</span> : saveState === "saving" ? "Saving…" : "Save failed"}</div>
           <button className="icon-button" aria-label="Help" onClick={() => setHelpOpen(true)}><CircleHelp size={18} /></button><button type="button" className="icon-button" aria-label="Page settings" aria-controls="page-settings-panel" aria-expanded={!dashboardOpen && !fileSystemOpen && rightOpen} onPointerDown={(event) => event.stopPropagation()} onClick={openPageSettings}><Settings2 size={18} /></button><div className="avatar" aria-label="Local profile">GG</div>
         </div>
       </header>
@@ -3753,8 +3790,8 @@ export function Workspace() {
         </aside>}
       </div>
 
-      {!fileSystemOpen && <footer className={`bottom-navigation ${navigationTraceOpen ? "trace-open" : ""} ${sidebarShown ? "workspace-sheet-open" : ""}`} aria-label="File path and navigation">
-        <div className="navigation-cluster">
+      {!fileSystemOpen && <footer className={`bottom-navigation ${navigationTraceOpen ? "trace-open" : ""} ${sidebarShown ? "workspace-sheet-open" : ""} ${workspaceMenuOpen ? "menu-open" : ""} ${directoryMenuCollision ? "menu-collision" : ""}`} aria-label="File path and navigation">
+        <div ref={navigationClusterRef} className="navigation-cluster">
         <div className="bottom-history" aria-label="Navigation history">
           <button data-testid="back-button" className="history-bauble" aria-label="Back" title="Back" disabled={historyIndex === 0} onClick={() => moveNavigationHistory(-1)}><ArrowLeft size={16} /><span>Back</span></button>
           <button data-testid="forward-button" className="history-bauble" aria-label="Forward" title="Forward" disabled={historyIndex >= navHistory.length - 1} onClick={() => moveNavigationHistory(1)}><span>Forward</span><ArrowRight size={16} /></button>
