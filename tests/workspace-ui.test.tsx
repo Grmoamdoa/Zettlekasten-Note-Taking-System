@@ -133,6 +133,20 @@ describe("workspace interactions", () => {
     expect(document.querySelector(".bottom-navigation")).not.toHaveClass("workspace-sheet-open");
   });
 
+  it("keeps the Workspace sheet hidden while approaching Back near the directory bar", async () => {
+    render(<Workspace />);
+    await screen.findByRole("heading", { name: "Welcome back.", level: 1 });
+    const sheet = screen.getByRole("complementary", { name: "Workspace" });
+    const navigation = document.querySelector<HTMLElement>(".navigation-cluster");
+    expect(navigation).not.toBeNull();
+    vi.spyOn(navigation!, "getBoundingClientRect").mockReturnValue({ left: 36, right: 956, top: 20, bottom: 58, width: 920, height: 38, x: 36, y: 20, toJSON: () => ({}) });
+
+    fireEvent.pointerMove(document, { clientX: 48, clientY: 40 });
+    expect(sheet).not.toHaveClass("is-proximity-visible");
+    fireEvent.pointerMove(document, { clientX: 48, clientY: 140 });
+    expect(sheet).toHaveClass("is-proximity-visible");
+  });
+
   it("applies a saved layout safely to current, selected, and all matching pages without duplicating or replacing authored fields", async () => {
     const user = userEvent.setup();
     render(<Workspace />);

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import "fake-indexeddb/auto";
+import { readFile } from "node:fs/promises";
 import { describe, expect, it, vi } from "vitest";
 import { starterWorkspace } from "../app/starter-workspace";
 import { isWorkspaceDocument, migrateLegacyWorkspace, migrateWorkspaceV2, WORKSPACE_SCHEMA_VERSION } from "../app/workspace-model";
@@ -72,6 +73,26 @@ describe("workspace storage", () => {
     expect(imported.workspace.id).toBe(starterWorkspace.id);
     expect(imported.attachmentCount).toBe(0);
     source.close(); destination.close();
+  });
+
+  it("keeps the AI workspace example importable", async () => {
+    const sample = await readFile(
+      new URL("../examples/ai-workspace-kit/sample-ai-generated-zettelkasten.lattice", import.meta.url),
+      "utf8",
+    );
+    const destination = makeStorage(`lattice-ai-sample-${crypto.randomUUID()}`);
+
+    const imported = await destination.importPortable(sample, { persist: false });
+
+    expect(imported.workspace).toMatchObject({
+      schemaVersion: WORKSPACE_SCHEMA_VERSION,
+      title: "Sample AI Zettelkasten",
+    });
+    expect(imported.workspace.notes[0]).toMatchObject({ id: "note-start-here", title: "Start Here" });
+    expect(imported.workspace.folders.filter((folder) => folder.systemRole)).toHaveLength(2);
+    expect(imported.workspace.links).toHaveLength(6);
+    expect(imported.attachmentCount).toBe(0);
+    destination.close();
   });
 
   it("falls back to JSON export when compression is unavailable", async () => {

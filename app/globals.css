@@ -1164,6 +1164,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .path-dialog.production-path-rail .location-slot, .path-dialog.production-path-rail .route-slot { position: absolute; inset-block: 0; min-width: 0; display: block; align-self: auto; }
 .path-dialog.production-path-rail .location-slot { left: 0; width: var(--production-saved-x); }
 .path-dialog.production-path-rail .route-slot { left: var(--production-saved-x); right: 0; }
+.path-dialog.production-path-rail .location-slot::before, .path-dialog.production-path-rail .route-slot::before { display: none; }
 .path-dialog.production-path-rail .attachment-bridge { position: absolute; inset: 0; z-index: 5; height: auto; display: block; pointer-events: none; }
 .path-dialog.production-path-rail .attachment-bridge.is-empty, .path-dialog.production-path-rail .attachment-bridge.is-association { display: none; }
 .path-dialog.production-path-rail .attachment-bridge.is-transfer .handoff-label { position: absolute; left: 216px; top: 25px; min-width: 140px; height: 34px; min-height: 34px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 2px solid #9bb9f2; border-radius: 999px; padding: 0 12px; color: #3e4d67; background: #fff; font-size: 10px; font-weight: 680; transform: translate(-50%,-50%); }

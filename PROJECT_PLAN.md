@@ -1,5 +1,39 @@
 # Lattice V1 project plan
 
+## Current work: protect directory navigation from Workspace sheet auto-reveal
+
+- [x] Identify the global left-edge proximity trigger that interrupts access to Back
+- [x] Exclude the directory bar and its approach corridor from Workspace sheet auto-reveal
+- [x] Preserve immediate edge reveal outside the protected navigation area
+- [x] Run focused and complete verification
+
+The Workspace sheet no longer reveals while the pointer is over or approaching the directory bar, including its Back control. The protected corridor follows the rendered navigation cluster with a small horizontal and vertical margin, so it remains aligned across responsive layouts. The original 48px edge reveal remains active elsewhere.
+
+Completed on 2026-07-21. The focused Workspace interaction suite passes 55/55 and TypeScript passes. The complete production build, both rendered-server checks, and all 225 Vitest tests across 20 files pass. ESLint reports zero errors and the same six pre-existing unused-variable warnings in the navigation-trace prototype.
+
+## Current work: integrate the isolated mechanical path rail
+
+- [x] Audit the rail worktree against the newer main checkout and confirm their branch relationship
+- [x] Preserve the previously uncommitted rail implementation on `codex/path-weave-geometry`
+- [x] Reconcile the mechanical two-rail renderer with newer PDF, canvas, terminology, and Workspace-sheet changes
+- [x] Add the production rail compiler, geometry contracts, navigation collision measurement, developer labs, and focused regressions to main
+- [x] Keep the newer single-label station presentation and exclude the 182 MB personal trace fixture from source control
+- [x] Run TypeScript, focused integration coverage, the production build, rendered-server checks, the complete Vitest suite, lint, and diff checks
+
+Completed on 2026-07-21. The isolated worktree was not a disposable copy: it held the later mechanical Path Weave implementation entirely as uncommitted changes on an ancestor of main. That exact work was first preserved in commit `0f07d2d`, then reconciled on `codex/integrate-path-rail` and fast-forwarded into main as `5e7cf09`. Main now uses the explicit SVG rail compiler and measured transfer geometry while retaining all newer main-only fixes and the simplified one-label station presentation. The developer assembly and lab remain available at `/dev/path-rail-assembly` and `/dev/path-rail-lab`. `npm test` passed the production build, both rendered-server checks, 20 Vitest files, and all 223 tests; TypeScript passed. ESLint reported zero errors and the six pre-existing unused-variable warnings in the navigation-trace prototype. The exact validated commit was pushed to the Sites source repository and published as public Sites version 19 on 2026-07-21 at `https://lattice-connected-notes.jetbooster91.chatgpt.site`.
+
+## Current work: natural-language AI workspace handoff
+
+- [x] Confirm the current portable `.lattice` wrapper and workspace schema
+- [x] Create a readable, importable sample Zettelkasten workspace with folders, notebook and canvas notes, and durable inline links
+- [x] Remove the prescriptive request template in favor of a normal conversational description
+- [x] Document the one-file upload, natural-language generation, backup, and import workflow
+- [x] Verify the sample through the production import path and run focused type/lint checks
+
+The example lives in `examples/ai-workspace-kit`. The user uploads the sample `.lattice` file as the format reference and explains the desired structure, starter notes, subject matter, and level of detail in ordinary language. There is no request form or expectation that the first generation be all-encompassing. The intended output is a broad, useful foundation the user can shape through normal work. It is intentionally attachment-free so an AI can generate it using text alone, while still exercising Lattice folders, pages, formatted blocks, notebook/canvas modes, and matching inline-link records. The plain-JSON `.lattice` transport remains directly importable and lets an AI inspect the format without decompressing a normal backup.
+
+Verification completed on 2026-07-21. The sample parses as JSON and imports through `createWorkspaceStorage.importPortable` as a schema-v3 workspace with six notes, eight folders, six links, and zero attachments. The focused storage suite passed 10/10, TypeScript passed, and ESLint reported zero errors plus the same six pre-existing unused-variable warnings in the navigation-trace prototype.
+
 ## Current work: stabilize Workspace sheet auto-hide and reveal
 
 - [x] Reproduce the notebook Workspace sheet behavior in the user's running browser tab
@@ -133,6 +167,8 @@ Publication was not performed: the validated working tree also contains substant
 Live verification checkpoint on 2026-07-18: `PathWeaveDialog` now maps filesystem-opened note destinations to the saved rail without changing their real transition mode or footer counts; authored saved-link files retain their existing saved-rail behavior. The exact imported five-station Cragmaw journey renders one DnD folder junction, one blue filesystem-to-saved crossover, one rounded return weld, and one Cragmaw station with its DnD attachment. A temporary semantic overlay confirmed every filesystem icon and saved-link glyph is centered on its rail with a 0px delta; the five station rows have no overlap, the panel has no horizontal overflow, and the clean screenshot shows `Opened in folder` once on the crossover. Focused Vitest coverage passes 55/55; TypeScript, production build, and `git diff --check` pass; ESLint reports no errors and the same six pre-existing prototype warnings. The overlay was removed after capture, and the live clean panel remains open for user approval.
 
 ## Current work: repair mixed-journey rail handoff and compact breadcrumb
+
+Visual-regression repair completed on 2026-07-21: the production Current Path panel was drawing both the mechanical compiler's SVG rails and the retired row-grid renderer's `location-slot` / `route-slot` pseudo-element rails. This doubled the saved-link spine and introduced stray neutral vertical fragments in simple seeded routes. The production override now suppresses those two legacy pseudo-elements while preserving the compiled SVG tracks and intentional dotted association lines. A rendered-CSS regression assertion protects the single-authority rail layer. Focused rail coverage passed 12/12; the production build, both rendered-server checks, and all 225 Vitest tests passed; TypeScript and `git diff --check` passed; ESLint reports no errors and the same six pre-existing prototype warnings. The in-app browser could not reach the host-local review server in this session, so final live visual confirmation remains available to the user from the local app.
 
 - [x] Restore dotted filesystem-to-saved-node associations for every saved-link station
 - [x] Align saved-link circles, chain glyph wrappers, and blue rail segments on one optical center
@@ -313,6 +349,8 @@ Follow-up verification on 2026-07-16 after the error was reported again found th
 All requested corrections are integrated in the parent workspace. Formatting keeps an editor's last valid range available while toolbar controls have focus, but tracks actual editor focus separately so reading-mode outlines still become passive. Workspace UI tests now clear their own IndexedDB workspace record before each case, preventing page-creation tests from contaminating later filmstrip assertions while preserving within-test reload coverage.
 
 Authoritative final-tree evidence (2026-07-16): `npm test` exits 0 after the production build, 2/2 rendered-server checks, and 14 Vitest files with 146/146 tests passing. `npm run lint`, `npx tsc --noEmit`, and `git diff --check` all exit 0. This supersedes the scoped worker notes below that intentionally deferred the full suite or reported persisted-test-state leakage.
+
+Repository housekeeping on 2026-07-21 audited the eight detached `.codex/worktrees` used during this consolidation. Their core modules and focused tests were already identical to the committed parent result, their remaining differences were superseded worker variants, and they contained no non-regenerable ignored data. All eight stale worktrees were removed through Git after the audit.
 
 ## Current work: dashboard source imports
 

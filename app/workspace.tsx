@@ -888,12 +888,16 @@ export function Workspace() {
     if (!sidebarOpen || fileSystemOpen) return;
     const updateSidebarProximity = (event: PointerEvent) => {
       const rect = sidebarRef.current?.getBoundingClientRect();
-      const inRevealZone = event.clientX <= 48;
+      const navigationRect = navigationClusterRef.current?.getBoundingClientRect();
+      const nearDirectoryBar = !!navigationRect
+        && event.clientX >= navigationRect.left - 24 && event.clientX <= navigationRect.right + 24
+        && event.clientY >= navigationRect.top - 16 && event.clientY <= navigationRect.bottom + 16;
+      const inRevealZone = event.clientX <= 48 && !nearDirectoryBar;
       setSidebarNear((wasNear) => {
         const insideVisiblePanel = wasNear && !!rect
           && event.clientX >= rect.left - 10 && event.clientX <= rect.right + 10
           && event.clientY >= rect.top - 10 && event.clientY <= rect.bottom + 10;
-        return inRevealZone || insideVisiblePanel;
+        return !nearDirectoryBar && (inRevealZone || insideVisiblePanel);
       });
     };
     document.addEventListener("pointermove", updateSidebarProximity);
