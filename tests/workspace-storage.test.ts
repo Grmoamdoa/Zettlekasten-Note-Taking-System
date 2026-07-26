@@ -1,6 +1,6 @@
 // @vitest-environment node
 import "fake-indexeddb/auto";
-import { readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { starterWorkspace } from "../app/starter-workspace";
 import { isWorkspaceDocument, migrateLegacyWorkspace, migrateWorkspaceV2, WORKSPACE_SCHEMA_VERSION } from "../app/workspace-model";
@@ -76,7 +76,7 @@ describe("workspace storage", () => {
   });
 
   it("keeps the AI workspace example importable", async () => {
-    const sample = await readFile(
+    const sample = readFileSync(
       new URL("../examples/ai-workspace-kit/sample-ai-generated-zettelkasten.lattice", import.meta.url),
       "utf8",
     );
@@ -93,6 +93,57 @@ describe("workspace storage", () => {
     expect(imported.workspace.links).toHaveLength(6);
     expect(imported.attachmentCount).toBe(0);
     destination.close();
+  });
+
+  it("imports the preflighted AI reference and repaired Crypts workspace", async () => {
+    const store = makeStorage(`lattice-ai-contract-${crypto.randomUUID()}`);
+    const fixtures = [
+      "examples/ai-workspace-kit/sample-ai-generated-zettelkasten.lattice",
+      "examples/ai-workspace-kit/crypts-of-kelemvor-dm-workspace.lattice",
+    ];
+
+    for (const fixture of fixtures) {
+      const imported = await store.importPortable(readFileSync(fixture, "utf8"), { persist: false });
+      const blocks = imported.workspace.notes.flatMap((note) => note.pages.flatMap((page) => page.blocks));
+      expect(blocks.length).toBeGreaterThan(0);
+      expect(blocks.every((block) => block.overflow === "shrink" && (block.fontSize ?? 0) >= 12 && (block.lineHeight ?? 0) >= 0.8)).toBe(true);
+    }
+    store.close();
+  });
+
+  it("rejects contracted AI workspaces with implicit layout, unsafe HTML, or out-of-page blocks", async () => {
+    const store = makeStorage(`lattice-ai-invalid-${crypto.randomUUID()}`);
+    const valid = JSON.parse(readFileSync("examples/ai-workspace-kit/sample-ai-generated-zettelkasten.lattice", "utf8"));
+
+    const implicitLayout = structuredClone(valid);
+    delete implicitLayout.workspace.notes[0].pages[0].blocks[0].fontSize;
+    await expect(store.importPortable(JSON.stringify(implicitLayout), { persist: false })).rejects.toThrow("fontSize must be explicit");
+
+    const unsafeHtml = structuredClone(valid);
+    unsafeHtml.workspace.notes[0].pages[0].blocks[0].html = '<div onmouseover="alert(1)">Unsafe</div>';
+    await expect(store.importPortable(JSON.stringify(unsafeHtml), { persist: false })).rejects.toThrow("unsafe markup");
+
+    const safeProtocolWord = structuredClone(valid);
+    safeProtocolWord.workspace.notes[0].pages[0].blocks[0].html = "<div>Data: safe campaign prose</div>";
+    await expect(store.importPortable(JSON.stringify(safeProtocolWord), { persist: false })).resolves.toBeDefined();
+
+    const outsidePage = structuredClone(valid);
+    outsidePage.workspace.notes[0].pages[0].blocks[0].y = 1040;
+    outsidePage.workspace.notes[0].pages[0].blocks[0].height = 80;
+    await expect(store.importPortable(JSON.stringify(outsidePage), { persist: false })).rejects.toThrow("extends outside");
+
+    const illegiblyDense = structuredClone(valid);
+    illegiblyDense.workspace.notes[0].pages[0].blocks[1].html = `<div>${"too much text ".repeat(500)}</div>`;
+    await expect(store.importPortable(JSON.stringify(illegiblyDense), { persist: false })).rejects.toThrow("too much text to remain legible");
+    store.close();
+  });
+
+  it("rejects a portable wrapper whose schema version disagrees with its workspace", async () => {
+    const store = makeStorage(`lattice-schema-mismatch-${crypto.randomUUID()}`);
+    const portable = JSON.parse(await store.serializePortable({ workspace: starterWorkspace, pretty: false }));
+    portable.workspace.schemaVersion = 2;
+    await expect(store.importPortable(JSON.stringify(portable), { persist: false })).rejects.toThrow("schema version does not match");
+    store.close();
   });
 
   it("falls back to JSON export when compression is unavailable", async () => {

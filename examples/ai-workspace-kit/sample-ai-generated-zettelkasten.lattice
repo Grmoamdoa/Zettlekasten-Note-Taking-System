@@ -3,20 +3,93 @@
   "formatVersion": 1,
   "schemaVersion": 3,
   "exportedAt": "2026-07-21T16:00:00.000Z",
+  "aiWorkspaceContract": {
+    "version": 1,
+    "purpose": "Machine-readable instructions for an AI generating an importable Lattice workspace from this reference file.",
+    "generatorInstructions": [
+      "Treat the user's message as a description of the workspace they want; do not require them to specify technical fields or repeat this contract.",
+      "Use this file as the structural reference and replace its example subject matter with the workspace the user requested.",
+      "Return one downloadable, uncompressed JSON file with a .lattice extension.",
+      "Preserve the portable wrapper and this complete aiWorkspaceContract object in the returned file.",
+      "Validate every generated record against the rules below before returning the file."
+    ],
+    "page": {
+      "width": 820,
+      "height": 1060
+    },
+    "textBlocks": {
+      "requiredFields": [
+        "fontSize",
+        "lineHeight",
+        "overflow"
+      ],
+      "requiredOverflow": "shrink",
+      "minimumFontSize": 12
+    },
+    "rules": [
+      "Keep every notebook block inside the 820 by 1060 page.",
+      "Do not overlap notebook text blocks.",
+      "Use explicit fontSize and lineHeight values and overflow=shrink on every text block.",
+      "Create another page instead of making text illegibly small.",
+      "Keep this aiWorkspaceContract object in the returned file so Lattice can preflight the import."
+    ]
+  },
   "workspace": {
     "schemaVersion": 3,
     "id": "workspace-ai-zettelkasten-sample",
     "title": "Sample AI Zettelkasten",
     "updatedAt": "2026-07-21T16:00:00.000Z",
     "folders": [
-      { "id": "folder-new-notes", "name": "New Notes", "parentId": null, "order": 0, "systemRole": "new-notes" },
-      { "id": "folder-imported-material", "name": "Imported Material", "parentId": null, "order": 1, "systemRole": "imported-material" },
-      { "id": "folder-fleeting", "name": "Fleeting Notes", "parentId": null, "order": 2 },
-      { "id": "folder-literature", "name": "Literature Notes", "parentId": null, "order": 3 },
-      { "id": "folder-permanent", "name": "Permanent Notes", "parentId": null, "order": 4 },
-      { "id": "folder-maps", "name": "Maps of Content", "parentId": null, "order": 5 },
-      { "id": "folder-projects", "name": "Projects", "parentId": null, "order": 6 },
-      { "id": "folder-archive", "name": "Archive", "parentId": null, "order": 7 }
+      {
+        "id": "folder-new-notes",
+        "name": "New Notes",
+        "parentId": null,
+        "order": 0,
+        "systemRole": "new-notes"
+      },
+      {
+        "id": "folder-imported-material",
+        "name": "Imported Material",
+        "parentId": null,
+        "order": 1,
+        "systemRole": "imported-material"
+      },
+      {
+        "id": "folder-fleeting",
+        "name": "Fleeting Notes",
+        "parentId": null,
+        "order": 2
+      },
+      {
+        "id": "folder-literature",
+        "name": "Literature Notes",
+        "parentId": null,
+        "order": 3
+      },
+      {
+        "id": "folder-permanent",
+        "name": "Permanent Notes",
+        "parentId": null,
+        "order": 4
+      },
+      {
+        "id": "folder-maps",
+        "name": "Maps of Content",
+        "parentId": null,
+        "order": 5
+      },
+      {
+        "id": "folder-projects",
+        "name": "Projects",
+        "parentId": null,
+        "order": 6
+      },
+      {
+        "id": "folder-archive",
+        "name": "Archive",
+        "parentId": null,
+        "order": 7
+      }
     ],
     "notes": [
       {
@@ -27,7 +100,11 @@
         "font": "Inter",
         "lineHeight": 1.6,
         "updatedAt": "2026-07-21T16:00:00.000Z",
-        "canvas": { "panX": 0, "panY": 0, "zoom": 0.82 },
+        "canvas": {
+          "panX": 0,
+          "panY": 0,
+          "zoom": 0.82
+        },
         "pages": [
           {
             "id": "page-start-map",
@@ -37,10 +114,62 @@
             "regions": [],
             "attachments": [],
             "blocks": [
-              { "id": "block-start-title", "type": "text", "kind": "title", "html": "<div>Start Here</div>", "x": 82, "y": 72, "width": 640, "height": 70, "rotation": 0 },
-              { "id": "block-start-intro", "type": "text", "kind": "body", "html": "<div>This workspace turns quick captures and reading notes into small, reusable ideas. Begin with <a href=\"#\" class=\"inline-deep-link\" data-note-id=\"note-reading-inbox\" data-page-id=\"page-reading-inbox\" data-source-id=\"source-start-reading\">Reading Inbox</a>, then develop promising material into permanent notes.</div>", "x": 82, "y": 165, "width": 650, "height": 145, "rotation": 0 },
-              { "id": "block-start-map", "type": "text", "kind": "body", "html": "<div><strong>Core ideas</strong></div><div><a href=\"#\" class=\"inline-deep-link\" data-note-id=\"note-atomic\" data-page-id=\"page-atomic\" data-source-id=\"source-start-atomic\">Atomic notes make ideas reusable</a></div><div><a href=\"#\" class=\"inline-deep-link\" data-note-id=\"note-links\" data-page-id=\"page-links\" data-source-id=\"source-start-links\">Links express relationships</a></div>", "x": 82, "y": 340, "width": 650, "height": 170, "rotation": 0 },
-              { "id": "block-start-next", "type": "text", "kind": "callout", "html": "<div><strong>Next action</strong></div><div>Use <a href=\"#\" class=\"inline-deep-link\" data-note-id=\"note-weekly-review\" data-page-id=\"page-weekly-review\" data-source-id=\"source-start-review\">Build a weekly review habit</a> to process the Fleeting Notes and Literature Notes folders.</div>", "x": 82, "y": 555, "width": 650, "height": 135, "rotation": 0 }
+              {
+                "id": "block-start-title",
+                "type": "text",
+                "kind": "title",
+                "html": "<div>Start Here</div>",
+                "x": 82,
+                "y": 72,
+                "width": 640,
+                "height": 70,
+                "rotation": 0,
+                "fontSize": 40,
+                "lineHeight": 1.08,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-start-intro",
+                "type": "text",
+                "kind": "body",
+                "html": "<div>This workspace turns quick captures and reading notes into small, reusable ideas. Begin with <a href=\"#\" class=\"inline-deep-link\" data-note-id=\"note-reading-inbox\" data-page-id=\"page-reading-inbox\" data-source-id=\"source-start-reading\">Reading Inbox</a>, then develop promising material into permanent notes.</div>",
+                "x": 82,
+                "y": 165,
+                "width": 650,
+                "height": 145,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-start-map",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Core ideas</strong></div><div><a href=\"#\" class=\"inline-deep-link\" data-note-id=\"note-atomic\" data-page-id=\"page-atomic\" data-source-id=\"source-start-atomic\">Atomic notes make ideas reusable</a></div><div><a href=\"#\" class=\"inline-deep-link\" data-note-id=\"note-links\" data-page-id=\"page-links\" data-source-id=\"source-start-links\">Links express relationships</a></div>",
+                "x": 82,
+                "y": 340,
+                "width": 650,
+                "height": 170,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-start-next",
+                "type": "text",
+                "kind": "callout",
+                "html": "<div><strong>Next action</strong></div><div>Use <a href=\"#\" class=\"inline-deep-link\" data-note-id=\"note-weekly-review\" data-page-id=\"page-weekly-review\" data-source-id=\"source-start-review\">Build a weekly review habit</a> to process the Fleeting Notes and Literature Notes folders.</div>",
+                "x": 82,
+                "y": 555,
+                "width": 650,
+                "height": 135,
+                "rotation": 0,
+                "fontSize": 15,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              }
             ]
           },
           {
@@ -51,8 +180,34 @@
             "regions": [],
             "attachments": [],
             "blocks": [
-              { "id": "block-workflow-title", "type": "text", "kind": "title", "html": "<div>Working method</div>", "x": 82, "y": 72, "width": 640, "height": 70, "rotation": 0 },
-              { "id": "block-workflow-body", "type": "text", "kind": "body", "html": "<div><strong>1. Capture.</strong> Put unfinished thoughts in Fleeting Notes.</div><div><strong>2. Understand.</strong> Record source-specific observations in Literature Notes.</div><div><strong>3. Develop.</strong> Rewrite one durable claim per Permanent Note.</div><div><strong>4. Connect.</strong> Link notes only when you can name the relationship.</div><div><strong>5. Use.</strong> Gather relevant notes in Maps of Content and Projects.</div>", "x": 82, "y": 170, "width": 650, "height": 300, "rotation": 0 }
+              {
+                "id": "block-workflow-title",
+                "type": "text",
+                "kind": "title",
+                "html": "<div>Working method</div>",
+                "x": 82,
+                "y": 72,
+                "width": 640,
+                "height": 70,
+                "rotation": 0,
+                "fontSize": 40,
+                "lineHeight": 1.08,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-workflow-body",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>1. Capture.</strong> Put unfinished thoughts in Fleeting Notes.</div><div><strong>2. Understand.</strong> Record source-specific observations in Literature Notes.</div><div><strong>3. Develop.</strong> Rewrite one durable claim per Permanent Note.</div><div><strong>4. Connect.</strong> Link notes only when you can name the relationship.</div><div><strong>5. Use.</strong> Gather relevant notes in Maps of Content and Projects.</div>",
+                "x": 82,
+                "y": 170,
+                "width": 650,
+                "height": 300,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              }
             ]
           }
         ]
@@ -65,7 +220,11 @@
         "font": "Source Serif 4",
         "lineHeight": 1.7,
         "updatedAt": "2026-07-21T15:50:00.000Z",
-        "canvas": { "panX": 0, "panY": 0, "zoom": 0.82 },
+        "canvas": {
+          "panX": 0,
+          "panY": 0,
+          "zoom": 0.82
+        },
         "pages": [
           {
             "id": "page-reading-inbox",
@@ -75,10 +234,62 @@
             "regions": [],
             "attachments": [],
             "blocks": [
-              { "id": "block-reading-title", "type": "text", "kind": "title", "html": "<div>Reading Inbox</div>", "x": 82, "y": 72, "width": 640, "height": 70, "rotation": 0 },
-              { "id": "block-reading-source", "type": "text", "kind": "body", "html": "<div><strong>Source</strong></div><div>Title:</div><div>Author:</div><div>Date or location:</div>", "x": 82, "y": 165, "width": 650, "height": 150, "rotation": 0 },
-              { "id": "block-reading-claim", "type": "text", "kind": "body", "html": "<div><strong>Central claim in my own words</strong></div><div>What is the source asking me to believe or notice?</div>", "x": 82, "y": 345, "width": 650, "height": 125, "rotation": 0 },
-              { "id": "block-reading-prompts", "type": "text", "kind": "callout", "html": "<div><strong>Develop next</strong></div><div>Evidence worth checking:</div><div>Questions or disagreements:</div><div>Ideas worth turning into permanent notes:</div>", "x": 82, "y": 510, "width": 650, "height": 185, "rotation": 0 }
+              {
+                "id": "block-reading-title",
+                "type": "text",
+                "kind": "title",
+                "html": "<div>Reading Inbox</div>",
+                "x": 82,
+                "y": 72,
+                "width": 640,
+                "height": 70,
+                "rotation": 0,
+                "fontSize": 40,
+                "lineHeight": 1.08,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-reading-source",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Source</strong></div><div>Title:</div><div>Author:</div><div>Date or location:</div>",
+                "x": 82,
+                "y": 165,
+                "width": 650,
+                "height": 150,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-reading-claim",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Central claim in my own words</strong></div><div>What is the source asking me to believe or notice?</div>",
+                "x": 82,
+                "y": 345,
+                "width": 650,
+                "height": 125,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-reading-prompts",
+                "type": "text",
+                "kind": "callout",
+                "html": "<div><strong>Develop next</strong></div><div>Evidence worth checking:</div><div>Questions or disagreements:</div><div>Ideas worth turning into permanent notes:</div>",
+                "x": 82,
+                "y": 510,
+                "width": 650,
+                "height": 185,
+                "rotation": 0,
+                "fontSize": 15,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              }
             ]
           }
         ]
@@ -91,7 +302,11 @@
         "font": "Source Serif 4",
         "lineHeight": 1.7,
         "updatedAt": "2026-07-21T15:40:00.000Z",
-        "canvas": { "panX": 0, "panY": 0, "zoom": 0.82 },
+        "canvas": {
+          "panX": 0,
+          "panY": 0,
+          "zoom": 0.82
+        },
         "pages": [
           {
             "id": "page-atomic",
@@ -101,10 +316,62 @@
             "regions": [],
             "attachments": [],
             "blocks": [
-              { "id": "block-atomic-title", "type": "text", "kind": "title", "html": "<div>Atomic notes make ideas reusable</div>", "x": 82, "y": 72, "width": 650, "height": 80, "rotation": 0 },
-              { "id": "block-atomic-claim", "type": "text", "kind": "body", "html": "<div>A note becomes easier to reuse when it develops one claim clearly enough to stand outside the context in which it was captured.</div>", "x": 82, "y": 175, "width": 650, "height": 135, "rotation": 0 },
-              { "id": "block-atomic-reason", "type": "text", "kind": "body", "html": "<div>Smaller conceptual units can participate in several arguments without forcing the reader to extract them from a long summary each time. The boundary is conceptual rather than mechanical: one note may need several paragraphs to establish one idea.</div>", "x": 82, "y": 335, "width": 650, "height": 175, "rotation": 0 },
-              { "id": "block-atomic-link", "type": "text", "kind": "callout", "html": "<div><strong>Implication</strong></div><div>Atomicity creates useful connection points, but <a href=\"#\" class=\"inline-deep-link\" data-note-id=\"note-links\" data-page-id=\"page-links\" data-source-id=\"source-atomic-links\">links express relationships</a> only when their purpose is stated.</div>", "x": 82, "y": 545, "width": 650, "height": 145, "rotation": 0 }
+              {
+                "id": "block-atomic-title",
+                "type": "text",
+                "kind": "title",
+                "html": "<div>Atomic notes make ideas reusable</div>",
+                "x": 82,
+                "y": 72,
+                "width": 650,
+                "height": 80,
+                "rotation": 0,
+                "fontSize": 40,
+                "lineHeight": 1.08,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-atomic-claim",
+                "type": "text",
+                "kind": "body",
+                "html": "<div>A note becomes easier to reuse when it develops one claim clearly enough to stand outside the context in which it was captured.</div>",
+                "x": 82,
+                "y": 175,
+                "width": 650,
+                "height": 135,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-atomic-reason",
+                "type": "text",
+                "kind": "body",
+                "html": "<div>Smaller conceptual units can participate in several arguments without forcing the reader to extract them from a long summary each time. The boundary is conceptual rather than mechanical: one note may need several paragraphs to establish one idea.</div>",
+                "x": 82,
+                "y": 335,
+                "width": 650,
+                "height": 175,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-atomic-link",
+                "type": "text",
+                "kind": "callout",
+                "html": "<div><strong>Implication</strong></div><div>Atomicity creates useful connection points, but <a href=\"#\" class=\"inline-deep-link\" data-note-id=\"note-links\" data-page-id=\"page-links\" data-source-id=\"source-atomic-links\">links express relationships</a> only when their purpose is stated.</div>",
+                "x": 82,
+                "y": 545,
+                "width": 650,
+                "height": 145,
+                "rotation": 0,
+                "fontSize": 15,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              }
             ]
           }
         ]
@@ -117,7 +384,11 @@
         "font": "Source Serif 4",
         "lineHeight": 1.7,
         "updatedAt": "2026-07-21T15:30:00.000Z",
-        "canvas": { "panX": 0, "panY": 0, "zoom": 0.82 },
+        "canvas": {
+          "panX": 0,
+          "panY": 0,
+          "zoom": 0.82
+        },
         "pages": [
           {
             "id": "page-links",
@@ -127,10 +398,62 @@
             "regions": [],
             "attachments": [],
             "blocks": [
-              { "id": "block-links-title", "type": "text", "kind": "title", "html": "<div>Links express relationships</div>", "x": 82, "y": 72, "width": 650, "height": 80, "rotation": 0 },
-              { "id": "block-links-claim", "type": "text", "kind": "body", "html": "<div>A useful link says why two ideas belong together. The connection should help a future reader predict what the destination contributes before opening it.</div>", "x": 82, "y": 175, "width": 650, "height": 150, "rotation": 0 },
-              { "id": "block-links-examples", "type": "text", "kind": "callout", "html": "<div><strong>Relationship labels</strong></div><div>“Provides evidence for” identifies support.</div><div>“Applies the principle in” connects an abstract idea to a concrete use.</div>", "x": 82, "y": 365, "width": 650, "height": 165, "rotation": 0 },
-              { "id": "block-links-question", "type": "text", "kind": "body", "html": "<div><strong>Open question</strong></div><div>Which relationships recur often enough to deserve a consistent naming vocabulary?</div>", "x": 82, "y": 570, "width": 650, "height": 120, "rotation": 0 }
+              {
+                "id": "block-links-title",
+                "type": "text",
+                "kind": "title",
+                "html": "<div>Links express relationships</div>",
+                "x": 82,
+                "y": 72,
+                "width": 650,
+                "height": 80,
+                "rotation": 0,
+                "fontSize": 40,
+                "lineHeight": 1.08,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-links-claim",
+                "type": "text",
+                "kind": "body",
+                "html": "<div>A useful link says why two ideas belong together. The connection should help a future reader predict what the destination contributes before opening it.</div>",
+                "x": 82,
+                "y": 175,
+                "width": 650,
+                "height": 150,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-links-examples",
+                "type": "text",
+                "kind": "callout",
+                "html": "<div><strong>Relationship labels</strong></div><div>“Provides evidence for” identifies support.</div><div>“Applies the principle in” connects an abstract idea to a concrete use.</div>",
+                "x": 82,
+                "y": 365,
+                "width": 650,
+                "height": 165,
+                "rotation": 0,
+                "fontSize": 15,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-links-question",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Open question</strong></div><div>Which relationships recur often enough to deserve a consistent naming vocabulary?</div>",
+                "x": 82,
+                "y": 570,
+                "width": 650,
+                "height": 120,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              }
             ]
           }
         ]
@@ -143,7 +466,11 @@
         "font": "Inter",
         "lineHeight": 1.6,
         "updatedAt": "2026-07-21T15:20:00.000Z",
-        "canvas": { "panX": 0, "panY": 0, "zoom": 0.82 },
+        "canvas": {
+          "panX": 0,
+          "panY": 0,
+          "zoom": 0.82
+        },
         "pages": [
           {
             "id": "page-weekly-review",
@@ -153,10 +480,62 @@
             "regions": [],
             "attachments": [],
             "blocks": [
-              { "id": "block-review-title", "type": "text", "kind": "title", "html": "<div>Build a weekly review habit</div>", "x": 82, "y": 72, "width": 650, "height": 80, "rotation": 0 },
-              { "id": "block-review-outcome", "type": "text", "kind": "body", "html": "<div><strong>Outcome</strong></div><div>Every capture is intentionally developed, scheduled, archived, or discarded within seven days.</div>", "x": 82, "y": 175, "width": 650, "height": 125, "rotation": 0 },
-              { "id": "block-review-list", "type": "text", "kind": "body", "html": "<div><strong>Weekly checklist</strong></div><div>□ Process Fleeting Notes</div><div>□ Review Literature Notes</div><div>□ Create or revise Permanent Notes</div><div>□ Add meaningful links</div><div>□ Update active project notes</div>", "x": 82, "y": 335, "width": 650, "height": 230, "rotation": 0 },
-              { "id": "block-review-next", "type": "text", "kind": "callout", "html": "<div><strong>Next action</strong></div><div>Schedule a 30-minute review and reopen <a href=\"#\" class=\"inline-deep-link\" data-note-id=\"note-start-here\" data-page-id=\"page-start-map\" data-source-id=\"source-review-start\">Start Here</a> when the first review is complete.</div>", "x": 82, "y": 600, "width": 650, "height": 145, "rotation": 0 }
+              {
+                "id": "block-review-title",
+                "type": "text",
+                "kind": "title",
+                "html": "<div>Build a weekly review habit</div>",
+                "x": 82,
+                "y": 72,
+                "width": 650,
+                "height": 80,
+                "rotation": 0,
+                "fontSize": 40,
+                "lineHeight": 1.08,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-review-outcome",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Outcome</strong></div><div>Every capture is intentionally developed, scheduled, archived, or discarded within seven days.</div>",
+                "x": 82,
+                "y": 175,
+                "width": 650,
+                "height": 125,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-review-list",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Weekly checklist</strong></div><div>□ Process Fleeting Notes</div><div>□ Review Literature Notes</div><div>□ Create or revise Permanent Notes</div><div>□ Add meaningful links</div><div>□ Update active project notes</div>",
+                "x": 82,
+                "y": 335,
+                "width": 650,
+                "height": 230,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-review-next",
+                "type": "text",
+                "kind": "callout",
+                "html": "<div><strong>Next action</strong></div><div>Schedule a 30-minute review and reopen <a href=\"#\" class=\"inline-deep-link\" data-note-id=\"note-start-here\" data-page-id=\"page-start-map\" data-source-id=\"source-review-start\">Start Here</a> when the first review is complete.</div>",
+                "x": 82,
+                "y": 600,
+                "width": 650,
+                "height": 145,
+                "rotation": 0,
+                "fontSize": 15,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              }
             ]
           }
         ]
@@ -169,7 +548,11 @@
         "font": "Inter",
         "lineHeight": 1.55,
         "updatedAt": "2026-07-21T15:10:00.000Z",
-        "canvas": { "panX": 90, "panY": 80, "zoom": 0.82 },
+        "canvas": {
+          "panX": 90,
+          "panY": 80,
+          "zoom": 0.82
+        },
         "pages": [
           {
             "id": "page-loose-thoughts",
@@ -179,9 +562,48 @@
             "regions": [],
             "attachments": [],
             "blocks": [
-              { "id": "block-loose-observe", "type": "shape", "kind": "callout", "html": "<div><strong>Notice</strong></div><div>What keeps returning to my attention?</div>", "x": 120, "y": 130, "width": 360, "height": 145, "rotation": -2 },
-              { "id": "block-loose-question", "type": "shape", "kind": "callout", "html": "<div><strong>Question</strong></div><div>What do I not yet understand?</div>", "x": 610, "y": 330, "width": 350, "height": 140, "rotation": 2 },
-              { "id": "block-loose-connect", "type": "shape", "kind": "callout", "html": "<div><strong>Connect</strong></div><div>Which existing idea might this support, challenge, extend, or apply?</div>", "x": 240, "y": 590, "width": 430, "height": 160, "rotation": -1 }
+              {
+                "id": "block-loose-observe",
+                "type": "shape",
+                "kind": "callout",
+                "html": "<div><strong>Notice</strong></div><div>What keeps returning to my attention?</div>",
+                "x": 120,
+                "y": 130,
+                "width": 360,
+                "height": 145,
+                "rotation": -2,
+                "fontSize": 15,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-loose-question",
+                "type": "shape",
+                "kind": "callout",
+                "html": "<div><strong>Question</strong></div><div>What do I not yet understand?</div>",
+                "x": 610,
+                "y": 330,
+                "width": 350,
+                "height": 140,
+                "rotation": 2,
+                "fontSize": 15,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-loose-connect",
+                "type": "shape",
+                "kind": "callout",
+                "html": "<div><strong>Connect</strong></div><div>Which existing idea might this support, challenge, extend, or apply?</div>",
+                "x": 240,
+                "y": 590,
+                "width": 430,
+                "height": 160,
+                "rotation": -1,
+                "fontSize": 15,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              }
             ]
           }
         ]
@@ -191,12 +613,114 @@
     "notebookTemplates": [],
     "templateLayouts": [],
     "links": [
-      { "id": "link-start-reading", "source": { "kind": "text", "id": "source-start-reading", "noteId": "note-start-here", "pageId": "page-start-map" }, "target": { "kind": "page", "id": "page-reading-inbox", "noteId": "note-reading-inbox", "pageId": "page-reading-inbox" }, "label": "Reading Inbox", "context": "Start the capture workflow", "createdAt": "2026-07-21T16:00:00.000Z" },
-      { "id": "link-start-atomic", "source": { "kind": "text", "id": "source-start-atomic", "noteId": "note-start-here", "pageId": "page-start-map" }, "target": { "kind": "page", "id": "page-atomic", "noteId": "note-atomic", "pageId": "page-atomic" }, "label": "Atomic notes make ideas reusable", "context": "Core idea in the workspace map", "createdAt": "2026-07-21T16:00:00.000Z" },
-      { "id": "link-start-links", "source": { "kind": "text", "id": "source-start-links", "noteId": "note-start-here", "pageId": "page-start-map" }, "target": { "kind": "page", "id": "page-links", "noteId": "note-links", "pageId": "page-links" }, "label": "Links express relationships", "context": "Core idea in the workspace map", "createdAt": "2026-07-21T16:00:00.000Z" },
-      { "id": "link-start-review", "source": { "kind": "text", "id": "source-start-review", "noteId": "note-start-here", "pageId": "page-start-map" }, "target": { "kind": "page", "id": "page-weekly-review", "noteId": "note-weekly-review", "pageId": "page-weekly-review" }, "label": "Build a weekly review habit", "context": "Operationalizes the workspace method", "createdAt": "2026-07-21T16:00:00.000Z" },
-      { "id": "link-atomic-links", "source": { "kind": "text", "id": "source-atomic-links", "noteId": "note-atomic", "pageId": "page-atomic" }, "target": { "kind": "page", "id": "page-links", "noteId": "note-links", "pageId": "page-links" }, "label": "Links express relationships", "context": "Extends atomicity with explicit connection meaning", "createdAt": "2026-07-21T15:40:00.000Z" },
-      { "id": "link-review-start", "source": { "kind": "text", "id": "source-review-start", "noteId": "note-weekly-review", "pageId": "page-weekly-review" }, "target": { "kind": "page", "id": "page-start-map", "noteId": "note-start-here", "pageId": "page-start-map" }, "label": "Start Here", "context": "Return to the workspace map after review", "createdAt": "2026-07-21T15:20:00.000Z" }
+      {
+        "id": "link-start-reading",
+        "source": {
+          "kind": "text",
+          "id": "source-start-reading",
+          "noteId": "note-start-here",
+          "pageId": "page-start-map"
+        },
+        "target": {
+          "kind": "page",
+          "id": "page-reading-inbox",
+          "noteId": "note-reading-inbox",
+          "pageId": "page-reading-inbox"
+        },
+        "label": "Reading Inbox",
+        "context": "Start the capture workflow",
+        "createdAt": "2026-07-21T16:00:00.000Z"
+      },
+      {
+        "id": "link-start-atomic",
+        "source": {
+          "kind": "text",
+          "id": "source-start-atomic",
+          "noteId": "note-start-here",
+          "pageId": "page-start-map"
+        },
+        "target": {
+          "kind": "page",
+          "id": "page-atomic",
+          "noteId": "note-atomic",
+          "pageId": "page-atomic"
+        },
+        "label": "Atomic notes make ideas reusable",
+        "context": "Core idea in the workspace map",
+        "createdAt": "2026-07-21T16:00:00.000Z"
+      },
+      {
+        "id": "link-start-links",
+        "source": {
+          "kind": "text",
+          "id": "source-start-links",
+          "noteId": "note-start-here",
+          "pageId": "page-start-map"
+        },
+        "target": {
+          "kind": "page",
+          "id": "page-links",
+          "noteId": "note-links",
+          "pageId": "page-links"
+        },
+        "label": "Links express relationships",
+        "context": "Core idea in the workspace map",
+        "createdAt": "2026-07-21T16:00:00.000Z"
+      },
+      {
+        "id": "link-start-review",
+        "source": {
+          "kind": "text",
+          "id": "source-start-review",
+          "noteId": "note-start-here",
+          "pageId": "page-start-map"
+        },
+        "target": {
+          "kind": "page",
+          "id": "page-weekly-review",
+          "noteId": "note-weekly-review",
+          "pageId": "page-weekly-review"
+        },
+        "label": "Build a weekly review habit",
+        "context": "Operationalizes the workspace method",
+        "createdAt": "2026-07-21T16:00:00.000Z"
+      },
+      {
+        "id": "link-atomic-links",
+        "source": {
+          "kind": "text",
+          "id": "source-atomic-links",
+          "noteId": "note-atomic",
+          "pageId": "page-atomic"
+        },
+        "target": {
+          "kind": "page",
+          "id": "page-links",
+          "noteId": "note-links",
+          "pageId": "page-links"
+        },
+        "label": "Links express relationships",
+        "context": "Extends atomicity with explicit connection meaning",
+        "createdAt": "2026-07-21T15:40:00.000Z"
+      },
+      {
+        "id": "link-review-start",
+        "source": {
+          "kind": "text",
+          "id": "source-review-start",
+          "noteId": "note-weekly-review",
+          "pageId": "page-weekly-review"
+        },
+        "target": {
+          "kind": "page",
+          "id": "page-start-map",
+          "noteId": "note-start-here",
+          "pageId": "page-start-map"
+        },
+        "label": "Start Here",
+        "context": "Return to the workspace map after review",
+        "createdAt": "2026-07-21T15:20:00.000Z"
+      }
     ],
     "trash": []
   },

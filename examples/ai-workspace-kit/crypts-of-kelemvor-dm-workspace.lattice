@@ -1,0 +1,2190 @@
+{
+  "format": "lattice-workspace",
+  "formatVersion": 1,
+  "schemaVersion": 3,
+  "exportedAt": "2026-07-22T03:04:38.207Z",
+  "aiWorkspaceContract": {
+    "version": 1,
+    "purpose": "Machine-readable instructions for an AI generating an importable Lattice workspace from this reference file.",
+    "generatorInstructions": [
+      "Treat the user's message as a description of the workspace they want; do not require them to specify technical fields or repeat this contract.",
+      "Use this file as the structural reference and replace its example subject matter with the workspace the user requested.",
+      "Return one downloadable, uncompressed JSON file with a .lattice extension.",
+      "Preserve the portable wrapper and this complete aiWorkspaceContract object in the returned file.",
+      "Validate every generated record against the rules below before returning the file."
+    ],
+    "page": {
+      "width": 820,
+      "height": 1060
+    },
+    "textBlocks": {
+      "requiredFields": [
+        "fontSize",
+        "lineHeight",
+        "overflow"
+      ],
+      "requiredOverflow": "shrink",
+      "minimumFontSize": 12
+    },
+    "rules": [
+      "Keep every notebook block inside the 820 by 1060 page.",
+      "Do not overlap notebook text blocks.",
+      "Use explicit fontSize and lineHeight values and overflow=shrink on every text block.",
+      "Create another page instead of making text illegibly small.",
+      "Keep this aiWorkspaceContract object in the returned file so Lattice can preflight the import."
+    ]
+  },
+  "workspace": {
+    "schemaVersion": 3,
+    "id": "workspace-dm-notes-crypts-kelemvor-sample",
+    "title": "DM Notes Sample — Crypts of Kelemvor",
+    "updatedAt": "2026-07-22T03:04:38.207Z",
+    "folders": [
+      {
+        "id": "folder-new-notes",
+        "name": "New Notes",
+        "parentId": null,
+        "order": 0,
+        "systemRole": "new-notes"
+      },
+      {
+        "id": "folder-imported-material",
+        "name": "Imported Material",
+        "parentId": null,
+        "order": 1,
+        "systemRole": "imported-material"
+      },
+      {
+        "id": "folder-dashboard",
+        "name": "DM Dashboard",
+        "parentId": null,
+        "order": 2
+      },
+      {
+        "id": "folder-session-prep",
+        "name": "Session Prep",
+        "parentId": null,
+        "order": 3
+      },
+      {
+        "id": "folder-session-records",
+        "name": "Session Records",
+        "parentId": null,
+        "order": 4
+      },
+      {
+        "id": "folder-reference",
+        "name": "Campaign Reference",
+        "parentId": null,
+        "order": 5
+      },
+      {
+        "id": "folder-templates",
+        "name": "Templates",
+        "parentId": null,
+        "order": 6
+      },
+      {
+        "id": "folder-archive",
+        "name": "Archive",
+        "parentId": null,
+        "order": 7
+      }
+    ],
+    "notes": [
+      {
+        "id": "note-home",
+        "title": "DM Notes Sample — Crypts of Kelemvor",
+        "folderId": "folder-dashboard",
+        "mode": "notebook",
+        "font": "Inter",
+        "lineHeight": 1.6,
+        "updatedAt": "2026-07-22T03:04:38.207Z",
+        "canvas": {
+          "panX": 0,
+          "panY": 0,
+          "zoom": 0.82
+        },
+        "pages": [
+          {
+            "id": "page-home-dashboard",
+            "title": "Dashboard",
+            "template": "plain",
+            "strokes": [],
+            "regions": [],
+            "attachments": [],
+            "blocks": [
+              {
+                "id": "block-home-title",
+                "type": "text",
+                "kind": "title",
+                "html": "<div>DM Notes Sample — Crypts of Kelemvor</div>",
+                "x": 82,
+                "y": 72,
+                "width": 650,
+                "height": 80,
+                "rotation": 0,
+                "fontSize": 40,
+                "lineHeight": 1.08,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-home-intro",
+                "type": "text",
+                "kind": "body",
+                "html": "<div>This workspace is a worked example of how a Dungeon Master can separate <strong>preparation</strong>, <strong>live capture</strong>, <strong>campaign reference</strong>, and <strong>post-session continuity</strong>. The recorded play outcomes are hypothetical examples, not part of the published adventure.</div>",
+                "x": 82,
+                "y": 175,
+                "width": 650,
+                "height": 145,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-home-workflow",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Session workflow</strong></div><div>Before play: <a href=\"#\" class=\"inline-deep-link\" data-note-id=\"note-session-prep\" data-page-id=\"page-prep-run-sheet\" data-source-id=\"source-home-prep\">Session 1 Prep — Into the Crypts</a></div><div>During play: <a href=\"#\" class=\"inline-deep-link\" data-note-id=\"note-live-sample\" data-page-id=\"page-live-capture\" data-source-id=\"source-home-live\">Live Notes — Sample Session</a></div><div>After play: <a href=\"#\" class=\"inline-deep-link\" data-note-id=\"note-post-sample\" data-page-id=\"page-post-summary\" data-source-id=\"source-home-post\">Post-Session Record — Sample</a></div>",
+                "x": 82,
+                "y": 350,
+                "width": 650,
+                "height": 175,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-home-reference",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Reference notes</strong></div><div><a href=\"#\" class=\"inline-deep-link\" data-note-id=\"note-quest-tracker\" data-page-id=\"page-quest-status\" data-source-id=\"source-home-quest\">Quest Tracker — Resanctify the Crypts</a></div><div><a href=\"#\" class=\"inline-deep-link\" data-note-id=\"note-npc-soulhearth\" data-page-id=\"page-npc-soulhearth\" data-source-id=\"source-home-npc\">NPC — Doomguide Soulhearth</a></div><div><a href=\"#\" class=\"inline-deep-link\" data-note-id=\"note-location-crypts\" data-page-id=\"page-location-overview\" data-source-id=\"source-home-location\">Location — Crypts of Kelemvor</a></div><div><a href=\"#\" class=\"inline-deep-link\" data-note-id=\"note-encounter-reference\" data-page-id=\"page-encounter-core\" data-source-id=\"source-home-encounter\">Encounter Quick Reference</a></div>",
+                "x": 82,
+                "y": 555,
+                "width": 650,
+                "height": 215,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-home-templates",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Reusable tools</strong></div><div><a href=\"#\" class=\"inline-deep-link\" data-note-id=\"note-session-template\" data-page-id=\"page-template-before\" data-source-id=\"source-home-template\">Blank DM Session Template</a></div><div><a href=\"#\" class=\"inline-deep-link\" data-note-id=\"note-party-reference\" data-page-id=\"page-party-reference\" data-source-id=\"source-home-party\">Party Quick Reference — Blank</a></div>",
+                "x": 82,
+                "y": 805,
+                "width": 650,
+                "height": 135,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              }
+            ]
+          },
+          {
+            "id": "page-home-method",
+            "title": "How to use these notes",
+            "template": "ruled",
+            "strokes": [],
+            "regions": [],
+            "attachments": [],
+            "blocks": [
+              {
+                "id": "block-method-title",
+                "type": "text",
+                "kind": "title",
+                "html": "<div>How to use these notes</div>",
+                "x": 82,
+                "y": 72,
+                "width": 650,
+                "height": 75,
+                "rotation": 0,
+                "fontSize": 40,
+                "lineHeight": 1.08,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-method-before",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Before the session</strong></div><div>Prepare situations, clues, NPC motives, encounter mechanics, and likely decision points. Do not script the players’ choices.</div>",
+                "x": 82,
+                "y": 170,
+                "width": 650,
+                "height": 135,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-method-during",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>During the session</strong></div><div>Capture only what changes continuity: decisions, promises, invented names, major resource changes, rulings, discoveries, and the exact stopping point.</div>",
+                "x": 82,
+                "y": 335,
+                "width": 650,
+                "height": 150,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-method-after",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>After the session</strong></div><div>Write a five-bullet summary, update durable reference notes, record unresolved threads, and draft the first sentence of the next session.</div>",
+                "x": 82,
+                "y": 520,
+                "width": 650,
+                "height": 145,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-method-rule",
+                "type": "text",
+                "kind": "callout",
+                "html": "<div><strong>Operating rule</strong></div><div>Your notes should let you restart the story accurately. They do not need to reconstruct every attack roll or line of dialogue.</div>",
+                "x": 82,
+                "y": 700,
+                "width": 650,
+                "height": 135,
+                "rotation": 0,
+                "fontSize": 15,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "note-session-prep",
+        "title": "Session 1 Prep — Into the Crypts",
+        "folderId": "folder-session-prep",
+        "mode": "notebook",
+        "font": "Inter",
+        "lineHeight": 1.6,
+        "updatedAt": "2026-07-22T03:04:38.207Z",
+        "canvas": {
+          "panX": 0,
+          "panY": 0,
+          "zoom": 0.82
+        },
+        "pages": [
+          {
+            "id": "page-prep-run-sheet",
+            "title": "Run sheet",
+            "template": "grid",
+            "strokes": [],
+            "regions": [],
+            "attachments": [],
+            "blocks": [
+              {
+                "id": "block-prep-title",
+                "type": "text",
+                "kind": "title",
+                "html": "<div>Session 1 Prep — Into the Crypts</div>",
+                "x": 82,
+                "y": 72,
+                "width": 650,
+                "height": 80,
+                "rotation": 0,
+                "fontSize": 40,
+                "lineHeight": 1.08,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-prep-scope",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Scope</strong></div><div>One-shot dungeon delve for characters of levels 3–5. The party is sent beneath a ruined temple to recover broken seals and relight sacred braziers while undead forces gather under the lich Idris.</div>",
+                "x": 82,
+                "y": 175,
+                "width": 650,
+                "height": 155,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-prep-opening",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Opening situation</strong></div><div>Doomguide Soulhearth briefs the party at the temple. He offers 20 gp, travel and food, and permission to keep valuables found below. A priest then locks the party inside the crypt and provides the rod-and-stone kit needed to light the braziers.</div>",
+                "x": 82,
+                "y": 365,
+                "width": 650,
+                "height": 180,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-prep-beats",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Likely beats</strong></div><div>1. Accept or negotiate the job.</div><div>2. Enter the crypt and learn how its doors and levers work.</div><div>3. Recover the first broken seal at the central intersection.</div><div>4. Survive the main crypt’s zombie horde by using the first brazier.</div><div>5. Choose between side chambers, the chapel route, or cautious retreat.</div>",
+                "x": 82,
+                "y": 580,
+                "width": 650,
+                "height": 250,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-prep-endpoint",
+                "type": "text",
+                "kind": "callout",
+                "html": "<div><strong>Useful stopping point</strong></div><div>End after the first major branch choice, with the party facing a sealed tomb, web-filled chamber, or the route toward the chapel.</div>",
+                "x": 82,
+                "y": 865,
+                "width": 650,
+                "height": 125,
+                "rotation": 0,
+                "fontSize": 15,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              }
+            ]
+          },
+          {
+            "id": "page-prep-clues",
+            "title": "Clues and decision support",
+            "template": "ruled",
+            "strokes": [],
+            "regions": [],
+            "attachments": [],
+            "blocks": [
+              {
+                "id": "block-clues-title",
+                "type": "text",
+                "kind": "title",
+                "html": "<div>Clues and decision support</div>",
+                "x": 82,
+                "y": 72,
+                "width": 650,
+                "height": 75,
+                "rotation": 0,
+                "fontSize": 40,
+                "lineHeight": 1.08,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-clues-list",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Clues to surface</strong></div><div>□ Broken seals belong in the hands of Kelemvor statues.</div><div>□ The brazier kit is special; ordinary flame is not enough.</div><div>□ Bone piles and wedged doors show that another adventuring party came through recently.</div><div>□ Loud doors and portcullises make stealth difficult.</div><div>□ The inaccessible northern door is controlled elsewhere, not by a hidden check in the intersection.</div><div>□ The body beside the first brazier carries both a useful scroll and a second lighting kit.</div>",
+                "x": 82,
+                "y": 170,
+                "width": 650,
+                "height": 285,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-clues-ifmissed",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>If players miss the brazier tactic</strong></div><div>Describe the prepared wood, the specialized kit, and undead recoiling from the first sparks. The zombies do not understand the brazier’s danger, so the players can discover the tactic without the monsters immediately countering it.</div>",
+                "x": 82,
+                "y": 490,
+                "width": 650,
+                "height": 175,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-clues-choices",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Decision points to prepare, not predetermine</strong></div><div>• Fight, bargain with, or avoid the Grave Robbers.</div><div>• Spike doors open or trust the levers.</div><div>• Spend actions lighting braziers while surrounded.</div><div>• Search dangerous tombs for treasure or stay focused on the seals.</div>",
+                "x": 82,
+                "y": 700,
+                "width": 650,
+                "height": 200,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-prep-links",
+                "type": "text",
+                "kind": "callout",
+                "html": "<div><strong>Open while running</strong></div><div><a href=\"#\" class=\"inline-deep-link\" data-note-id=\"note-encounter-reference\" data-page-id=\"page-encounter-core\" data-source-id=\"source-prep-encounter\">Encounter Quick Reference</a> · <a href=\"#\" class=\"inline-deep-link\" data-note-id=\"note-quest-tracker\" data-page-id=\"page-quest-status\" data-source-id=\"source-prep-quest\">Quest Tracker</a> · <a href=\"#\" class=\"inline-deep-link\" data-note-id=\"note-npc-soulhearth\" data-page-id=\"page-npc-soulhearth\" data-source-id=\"source-prep-npc\">Doomguide Soulhearth</a></div>",
+                "x": 82,
+                "y": 935,
+                "width": 650,
+                "height": 105,
+                "rotation": 0,
+                "fontSize": 15,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "note-live-sample",
+        "title": "Live Notes — Sample Session",
+        "folderId": "folder-session-records",
+        "mode": "notebook",
+        "font": "Inter",
+        "lineHeight": 1.6,
+        "updatedAt": "2026-07-22T03:04:38.207Z",
+        "canvas": {
+          "panX": 0,
+          "panY": 0,
+          "zoom": 0.82
+        },
+        "pages": [
+          {
+            "id": "page-live-capture",
+            "title": "At-the-table capture",
+            "template": "ruled",
+            "strokes": [],
+            "regions": [],
+            "attachments": [],
+            "blocks": [
+              {
+                "id": "block-live-title",
+                "type": "text",
+                "kind": "title",
+                "html": "<div>Live Notes — Sample Session</div>",
+                "x": 82,
+                "y": 72,
+                "width": 650,
+                "height": 75,
+                "rotation": 0,
+                "fontSize": 40,
+                "lineHeight": 1.08,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-live-warning",
+                "type": "text",
+                "kind": "callout",
+                "html": "<div><strong>Worked example:</strong> The entries below are a hypothetical playthrough showing the level of detail worth recording during a session.</div>",
+                "x": 82,
+                "y": 165,
+                "width": 650,
+                "height": 110,
+                "rotation": 0,
+                "fontSize": 15,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-live-events",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>What happened / what changed</strong></div><div>• Party accepted Soulhearth’s job without negotiating the 20 gp payment.</div><div>• Entrance priest improvised as <strong>Acolyte Merrow</strong>; the players promised to return his lighting kit.</div><div>• Area 1: wizard took the brandy-scented potion of healing and nicknamed it “Last Rites.”</div><div>• Area 2: first broken seal recovered; rogue marked the north door as “keyed elsewhere.”</div><div>• Area 3: cleric lit the brazier on the second attempt. Eleven zombies defeated; fighter ended at 4 HP.</div><div>• Party recovered the prayer of healing scroll and the second rod-and-stone kit.</div><div>• South stone door was wedged open with an iron piton.</div><div>• Session ended outside the ornate wight tomb before anyone touched the sarcophagus.</div>",
+                "x": 82,
+                "y": 305,
+                "width": 650,
+                "height": 360,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-live-rulings",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Rulings to remember</strong></div><div>• The Help action can assist a brazier-lighting check only when both characters are adjacent and have a free hand.</div><div>• A readied brazier-lighting action still consumes the specialized kit but does not expend it.</div>",
+                "x": 82,
+                "y": 705,
+                "width": 650,
+                "height": 155,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-live-unresolved",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Unresolved / next session</strong></div><div>• Who touches the gem-set sarcophagus?</div><div>• Fighter needs healing before another large fight.</div><div>• Merrow expects the original kit back.</div><div>• Grave Robbers remain somewhere ahead.</div>",
+                "x": 82,
+                "y": 900,
+                "width": 650,
+                "height": 140,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              }
+            ]
+          },
+          {
+            "id": "page-live-scratch",
+            "title": "Fast scratch format",
+            "template": "dots",
+            "strokes": [],
+            "regions": [],
+            "attachments": [],
+            "blocks": [
+              {
+                "id": "block-scratch-title",
+                "type": "text",
+                "kind": "title",
+                "html": "<div>Fast scratch format</div>",
+                "x": 82,
+                "y": 72,
+                "width": 650,
+                "height": 75,
+                "rotation": 0,
+                "fontSize": 40,
+                "lineHeight": 1.08,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-scratch-decisions",
+                "type": "text",
+                "kind": "callout",
+                "html": "<div><strong>DECISIONS</strong></div><div>Accepted job · kept potion · recovered seal · spiked south door · chose wight tomb</div>",
+                "x": 90,
+                "y": 170,
+                "width": 575,
+                "height": 145,
+                "rotation": 0,
+                "fontSize": 15,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-scratch-improv",
+                "type": "text",
+                "kind": "callout",
+                "html": "<div><strong>IMPROVISED</strong></div><div>Acolyte Merrow · potion called “Last Rites” · party promised to return kit</div>",
+                "x": 165,
+                "y": 350,
+                "width": 575,
+                "height": 145,
+                "rotation": -1,
+                "fontSize": 15,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-scratch-mechanics",
+                "type": "text",
+                "kind": "callout",
+                "html": "<div><strong>MECHANICS / RESOURCES</strong></div><div>Fighter 4 HP · prayer of healing scroll · two lighting kits · first brazier lit</div>",
+                "x": 95,
+                "y": 530,
+                "width": 575,
+                "height": 145,
+                "rotation": 1,
+                "fontSize": 15,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-scratch-stop",
+                "type": "text",
+                "kind": "callout",
+                "html": "<div><strong>STOPPING POINT</strong></div><div>Threshold of Area 5. Sarcophagus untouched. Door behind party wedged open.</div>",
+                "x": 165,
+                "y": 710,
+                "width": 575,
+                "height": 145,
+                "rotation": -1,
+                "fontSize": 15,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-scratch-next",
+                "type": "text",
+                "kind": "body",
+                "html": "<div>Convert this scratch page into <a href=\"#\" class=\"inline-deep-link\" data-note-id=\"note-post-sample\" data-page-id=\"page-post-summary\" data-source-id=\"source-live-post\">Post-Session Record — Sample</a> after play.</div>",
+                "x": 82,
+                "y": 905,
+                "width": 650,
+                "height": 100,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "note-post-sample",
+        "title": "Post-Session Record — Sample",
+        "folderId": "folder-session-records",
+        "mode": "notebook",
+        "font": "Inter",
+        "lineHeight": 1.6,
+        "updatedAt": "2026-07-22T03:04:38.207Z",
+        "canvas": {
+          "panX": 0,
+          "panY": 0,
+          "zoom": 0.82
+        },
+        "pages": [
+          {
+            "id": "page-post-summary",
+            "title": "Summary and continuity",
+            "template": "grid",
+            "strokes": [],
+            "regions": [],
+            "attachments": [],
+            "blocks": [
+              {
+                "id": "block-post-title",
+                "type": "text",
+                "kind": "title",
+                "html": "<div>Post-Session Record — Sample</div>",
+                "x": 82,
+                "y": 72,
+                "width": 650,
+                "height": 75,
+                "rotation": 0,
+                "fontSize": 40,
+                "lineHeight": 1.08,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-post-summary",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Five-bullet session summary</strong></div><div>1. The party accepted Soulhearth’s mission and entered the crypt.</div><div>2. They recovered the first broken seal and learned that a remote key controls the northern route.</div><div>3. They used a sacred brazier to defeat the main crypt’s zombie horde.</div><div>4. They gained a healing scroll, an extra lighting kit, and a potion.</div><div>5. They ended at the entrance to the gem-set wight tomb with one member badly injured.</div>",
+                "x": 82,
+                "y": 170,
+                "width": 650,
+                "height": 260,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-post-changes",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Durable campaign changes</strong></div><div>• Broken seals recovered: 1.</div><div>• Braziers lit: 1.</div><div>• Acolyte Merrow now exists and expects his kit back.</div><div>• Main crypt’s south door is wedged open.</div><div>• Party knows another adventuring group passed through recently.</div>",
+                "x": 82,
+                "y": 465,
+                "width": 650,
+                "height": 225,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-post-next-open",
+                "type": "text",
+                "kind": "callout",
+                "html": "<div><strong>Next-session opening</strong></div><div>The red gemstones beneath the sarcophagus lid catch the cleric’s light, while the magical inscriptions along the walls pulse almost imperceptibly.</div>",
+                "x": 82,
+                "y": 730,
+                "width": 650,
+                "height": 145,
+                "rotation": 0,
+                "fontSize": 15,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-post-prep",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Preparation needed</strong></div><div>□ Confirm current HP, spell slots, and who carries each lighting kit.</div><div>□ Review wight-tomb ward and door mechanics.</div><div>□ Decide how Acolyte Merrow reacts if the kit is lost.</div><div>□ Update the quest and location notes.</div>",
+                "x": 82,
+                "y": 910,
+                "width": 650,
+                "height": 130,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              }
+            ]
+          },
+          {
+            "id": "page-post-continuity",
+            "title": "Continuity checklist",
+            "template": "ruled",
+            "strokes": [],
+            "regions": [],
+            "attachments": [],
+            "blocks": [
+              {
+                "id": "block-cont-title",
+                "type": "text",
+                "kind": "title",
+                "html": "<div>Continuity checklist</div>",
+                "x": 82,
+                "y": 72,
+                "width": 650,
+                "height": 75,
+                "rotation": 0,
+                "fontSize": 40,
+                "lineHeight": 1.08,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-cont-list",
+                "type": "text",
+                "kind": "body",
+                "html": "<div>□ Record the exact room and party formation.</div><div>□ Record HP, spell slots, exhaustion, curses, and active concentration only when relevant to the restart.</div><div>□ Move promises and debts into the relevant NPC or quest note.</div><div>□ Move permanent environmental changes into the location note.</div><div>□ Add newly invented names before they are forgotten.</div><div>□ Write one unresolved question for each active plot thread.</div>",
+                "x": 82,
+                "y": 175,
+                "width": 650,
+                "height": 300,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-cont-links",
+                "type": "text",
+                "kind": "callout",
+                "html": "<div><strong>Updated references</strong></div><div><a href=\"#\" class=\"inline-deep-link\" data-note-id=\"note-quest-tracker\" data-page-id=\"page-quest-status\" data-source-id=\"source-post-quest\">Quest Tracker</a> · <a href=\"#\" class=\"inline-deep-link\" data-note-id=\"note-location-crypts\" data-page-id=\"page-location-state\" data-source-id=\"source-post-location\">Location — Crypts of Kelemvor</a> · <a href=\"#\" class=\"inline-deep-link\" data-note-id=\"note-session-prep\" data-page-id=\"page-prep-run-sheet\" data-source-id=\"source-post-prep\">Session 1 Prep</a></div>",
+                "x": 82,
+                "y": 515,
+                "width": 650,
+                "height": 135,
+                "rotation": 0,
+                "fontSize": 15,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "note-quest-tracker",
+        "title": "Quest Tracker — Resanctify the Crypts",
+        "folderId": "folder-reference",
+        "mode": "notebook",
+        "font": "Inter",
+        "lineHeight": 1.6,
+        "updatedAt": "2026-07-22T03:04:38.207Z",
+        "canvas": {
+          "panX": 0,
+          "panY": 0,
+          "zoom": 0.82
+        },
+        "pages": [
+          {
+            "id": "page-quest-status",
+            "title": "Quest status",
+            "template": "grid",
+            "strokes": [],
+            "regions": [],
+            "attachments": [],
+            "blocks": [
+              {
+                "id": "block-quest-title",
+                "type": "text",
+                "kind": "title",
+                "html": "<div>Quest Tracker — Resanctify the Crypts</div>",
+                "x": 82,
+                "y": 72,
+                "width": 650,
+                "height": 80,
+                "rotation": 0,
+                "fontSize": 40,
+                "lineHeight": 1.08,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-quest-core",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Source:</strong> Doomguide Soulhearth</div><div><strong>Status:</strong> Active</div><div><strong>Purpose:</strong> Restore the wards beneath the temple before Idris’s undead overwhelm Ebon Downs and threaten Neverwinter.</div>",
+                "x": 82,
+                "y": 175,
+                "width": 650,
+                "height": 150,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-quest-objectives",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Objectives</strong></div><div>☑ Enter the crypts.</div><div>☑ Recover at least one broken seal.</div><div>☑ Relight at least one sacred brazier.</div><div>□ Recover every remaining broken seal.</div><div>□ Relight every remaining brazier.</div><div>□ Return the seals to Soulhearth for repair.</div>",
+                "x": 82,
+                "y": 360,
+                "width": 650,
+                "height": 240,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-quest-progress",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Sample table state after Session 1</strong></div><div>Broken seals recovered: 1</div><div>Braziers lit: 1</div><div>Known rival party: the Grave Robbers</div><div>Known route blocker: northern door at the central intersection</div>",
+                "x": 82,
+                "y": 635,
+                "width": 650,
+                "height": 190,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-quest-reward",
+                "type": "text",
+                "kind": "callout",
+                "html": "<div><strong>Reward</strong></div><div>20 gp, travel and food, plus permission to keep gems, magic, and other valuables found in the crypts.</div>",
+                "x": 82,
+                "y": 860,
+                "width": 650,
+                "height": 125,
+                "rotation": 0,
+                "fontSize": 15,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              }
+            ]
+          },
+          {
+            "id": "page-quest-secrets",
+            "title": "DM-only hidden state",
+            "template": "ruled",
+            "strokes": [],
+            "regions": [],
+            "attachments": [],
+            "blocks": [
+              {
+                "id": "block-secret-title",
+                "type": "text",
+                "kind": "title",
+                "html": "<div>DM-only hidden state</div>",
+                "x": 82,
+                "y": 72,
+                "width": 650,
+                "height": 75,
+                "rotation": 0,
+                "fontSize": 40,
+                "lineHeight": 1.08,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-secret-list",
+                "type": "text",
+                "kind": "body",
+                "html": "<div>• The northern door opens when the brass key in the chapel is turned.</div><div>• The key resets after one hour unless turned back sooner, closing the route again.</div><div>• The Grave Robbers entered through a ceiling route and moved ahead of the party.</div><div>• Their dead cleric can be found before the surviving members are encountered.</div><div>• The rival party can become enemies, temporary allies, or a tense neutral complication.</div>",
+                "x": 82,
+                "y": 175,
+                "width": 650,
+                "height": 280,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-secret-questions",
+                "type": "text",
+                "kind": "callout",
+                "html": "<div><strong>Questions to answer through play</strong></div><div>Will the party trust the Grave Robbers?</div><div>Will they return all recovered seals or keep evidence and treasure?</div><div>Will the one-hour door reset split or trap anyone?</div>",
+                "x": 82,
+                "y": 495,
+                "width": 650,
+                "height": 185,
+                "rotation": 0,
+                "fontSize": 15,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "note-npc-soulhearth",
+        "title": "NPC — Doomguide Soulhearth",
+        "folderId": "folder-reference",
+        "mode": "notebook",
+        "font": "Inter",
+        "lineHeight": 1.6,
+        "updatedAt": "2026-07-22T03:04:38.207Z",
+        "canvas": {
+          "panX": 0,
+          "panY": 0,
+          "zoom": 0.82
+        },
+        "pages": [
+          {
+            "id": "page-npc-soulhearth",
+            "title": "NPC profile",
+            "template": "plain",
+            "strokes": [],
+            "regions": [],
+            "attachments": [],
+            "blocks": [
+              {
+                "id": "block-npc-title",
+                "type": "text",
+                "kind": "title",
+                "html": "<div>NPC — Doomguide Soulhearth</div>",
+                "x": 82,
+                "y": 72,
+                "width": 650,
+                "height": 75,
+                "rotation": 0,
+                "fontSize": 40,
+                "lineHeight": 1.08,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-npc-role",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Role</strong></div><div>Armored cleric of Kelemvor and mission-giver at the ruined fortress-temple in Ebon Downs.</div>",
+                "x": 82,
+                "y": 170,
+                "width": 650,
+                "height": 115,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-npc-presentation",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Presentation</strong></div><div>Exhausted, direct, practical, and briefly relieved when capable help arrives. He avoids speeches and gives the party only the information needed to act.</div>",
+                "x": 82,
+                "y": 320,
+                "width": 650,
+                "height": 140,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-npc-wants",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>What he wants</strong></div><div>• Every broken seal returned intact.</div><div>• Every sacred brazier relit.</div><div>• The crypt stabilized before the undead uprising spreads.</div><div>• Minimal further loss among the remaining Kelemvorites.</div>",
+                "x": 82,
+                "y": 495,
+                "width": 650,
+                "height": 195,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-npc-knows",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>What he knows</strong></div><div>Idris is directing the undead threat; grave robbers damaged the seals; the braziers can destroy undead; special rods and stones are required to ignite them.</div>",
+                "x": 82,
+                "y": 725,
+                "width": 650,
+                "height": 150,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-npc-play",
+                "type": "text",
+                "kind": "callout",
+                "html": "<div><strong>Roleplay cues</strong></div><div>Short sentences. No small talk. Looks toward the barrows while speaking. Treats burial as a duty rather than a threat. Shows gratitude through concrete help, not praise.</div>",
+                "x": 82,
+                "y": 910,
+                "width": 650,
+                "height": 130,
+                "rotation": 0,
+                "fontSize": 15,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              }
+            ]
+          },
+          {
+            "id": "page-npc-continuity",
+            "title": "Relationship and continuity",
+            "template": "ruled",
+            "strokes": [],
+            "regions": [],
+            "attachments": [],
+            "blocks": [
+              {
+                "id": "block-npc-cont-title",
+                "type": "text",
+                "kind": "title",
+                "html": "<div>Relationship and continuity</div>",
+                "x": 82,
+                "y": 72,
+                "width": 650,
+                "height": 75,
+                "rotation": 0,
+                "fontSize": 40,
+                "lineHeight": 1.08,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-npc-rel",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Current attitude:</strong> Cautiously hopeful.</div><div><strong>Party promise:</strong> Return the original lighting kit supplied by Acolyte Merrow.</div><div><strong>What changes his attitude:</strong> Recovering seals earns trust; abandoning allies or stealing sacred objects creates hostility.</div>",
+                "x": 82,
+                "y": 175,
+                "width": 650,
+                "height": 200,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-npc-react",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Likely reactions</strong></div><div>Success: immediately begins repairing seals and offers sanctuary.</div><div>Partial success: asks exactly what remains and whether the path is still passable.</div><div>Failure: prioritizes containing the entrance and evacuating survivors.</div>",
+                "x": 82,
+                "y": 420,
+                "width": 650,
+                "height": 190,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "note-location-crypts",
+        "title": "Location — Crypts of Kelemvor",
+        "folderId": "folder-reference",
+        "mode": "notebook",
+        "font": "Inter",
+        "lineHeight": 1.6,
+        "updatedAt": "2026-07-22T03:04:38.207Z",
+        "canvas": {
+          "panX": 0,
+          "panY": 0,
+          "zoom": 0.82
+        },
+        "pages": [
+          {
+            "id": "page-location-overview",
+            "title": "Overview and common features",
+            "template": "grid",
+            "strokes": [],
+            "regions": [],
+            "attachments": [],
+            "blocks": [
+              {
+                "id": "block-loc-title",
+                "type": "text",
+                "kind": "title",
+                "html": "<div>Location — Crypts of Kelemvor</div>",
+                "x": 82,
+                "y": 72,
+                "width": 650,
+                "height": 75,
+                "rotation": 0,
+                "fontSize": 40,
+                "lineHeight": 1.08,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-loc-overview",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>At a glance</strong></div><div>A three-level funerary complex beneath a ruined temple. Statues once held protective marble seals; sacred braziers can be turned against undead; sarcophagi, levers, stone doors, and portcullises control movement.</div>",
+                "x": 82,
+                "y": 170,
+                "width": 650,
+                "height": 155,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-loc-features",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Common features</strong></div><div>• Most ceilings are 10 feet high.</div><div>• First-level rooms may have magical torchlight; lower levels are dark.</div><div>• Portcullises permit sight through them but open loudly.</div><div>• Levers normally operate doors from the entrance-facing side.</div><div>• Ordinary closed sarcophagi require force to open and usually contain only old bones.</div>",
+                "x": 82,
+                "y": 360,
+                "width": 650,
+                "height": 245,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-loc-atmosphere",
+                "type": "text",
+                "kind": "callout",
+                "html": "<div><strong>Atmosphere prompts</strong></div><div>Blue-white brazier light against black stone; scraping doors; iron gates grinding through rust; damp funerary dust; distant arguments and impacts carried through corridors.</div>",
+                "x": 82,
+                "y": 645,
+                "width": 650,
+                "height": 145,
+                "rotation": 0,
+                "fontSize": 15,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-loc-landmarks",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>First-floor landmarks</strong></div><div>Entry guard post → central intersection → main crypt → side tombs → chapel → dark stairs to lower levels.</div>",
+                "x": 82,
+                "y": 825,
+                "width": 650,
+                "height": 130,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              }
+            ]
+          },
+          {
+            "id": "page-location-state",
+            "title": "Current table state",
+            "template": "ruled",
+            "strokes": [],
+            "regions": [],
+            "attachments": [],
+            "blocks": [
+              {
+                "id": "block-state-title",
+                "type": "text",
+                "kind": "title",
+                "html": "<div>Current table state — Sample</div>",
+                "x": 82,
+                "y": 72,
+                "width": 650,
+                "height": 75,
+                "rotation": 0,
+                "fontSize": 40,
+                "lineHeight": 1.08,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-state-changes",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Permanent changes</strong></div><div>• First broken seal removed from the central statue and carried by the party.</div><div>• Main-crypt brazier has been lit; its initial combat burst has ended.</div><div>• Main crypt zombie horde destroyed.</div><div>• South stone door is wedged open with an iron piton.</div><div>• Party is positioned at the threshold of the wight tomb.</div>",
+                "x": 82,
+                "y": 175,
+                "width": 650,
+                "height": 255,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-state-unseen",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Unseen / unchanged</strong></div><div>The chapel key has not been turned. The route to the dark stairs remains closed. Grave Robbers remain ahead. Most seals and braziers are still unresolved.</div>",
+                "x": 82,
+                "y": 475,
+                "width": 650,
+                "height": 165,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "note-encounter-reference",
+        "title": "Encounter Quick Reference",
+        "folderId": "folder-reference",
+        "mode": "notebook",
+        "font": "Inter",
+        "lineHeight": 1.6,
+        "updatedAt": "2026-07-22T03:04:38.207Z",
+        "canvas": {
+          "panX": 0,
+          "panY": 0,
+          "zoom": 0.82
+        },
+        "pages": [
+          {
+            "id": "page-encounter-core",
+            "title": "Core dungeon mechanics",
+            "template": "grid",
+            "strokes": [],
+            "regions": [],
+            "attachments": [],
+            "blocks": [
+              {
+                "id": "block-enc-title",
+                "type": "text",
+                "kind": "title",
+                "html": "<div>Encounter Quick Reference</div>",
+                "x": 82,
+                "y": 72,
+                "width": 650,
+                "height": 75,
+                "rotation": 0,
+                "fontSize": 40,
+                "lineHeight": 1.08,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-enc-brazier",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Sacred Brazier of Balance</strong></div><div>Adjacent character uses an action, the special rod and stone, and a DC 12 Dexterity check. On success, a 25-foot-radius blue-white light erupts. For the first 3 rounds, undead that start their turn in the light take 3d10 radiant damage.</div>",
+                "x": 82,
+                "y": 170,
+                "width": 650,
+                "height": 185,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-enc-doors",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Doors and gates</strong></div><div>Lever: action. Wedge open: DC 12 Strength. Force a closed door: DC 25 Strength unless otherwise stated. Portcullises and stone doors make substantial noise.</div>",
+                "x": 82,
+                "y": 390,
+                "width": 650,
+                "height": 145,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-enc-main",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Main crypt zombie horde</strong></div><div>Trigger: a character advances beyond the nearest pillars.</div><div>3rd level: 8 zombies · 4th level: 11 zombies · 5th level: 15 zombies.</div><div>Ambush clue: DC 13 Perception. Zombies do not avoid the brazier’s light.</div>",
+                "x": 82,
+                "y": 570,
+                "width": 650,
+                "height": 190,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-enc-loot",
+                "type": "text",
+                "kind": "callout",
+                "html": "<div><strong>Main crypt recovery</strong></div><div>Prayer of healing spell scroll and a second striking rod-and-stone kit on the fallen acolyte.</div>",
+                "x": 82,
+                "y": 795,
+                "width": 650,
+                "height": 120,
+                "rotation": 0,
+                "fontSize": 15,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              }
+            ]
+          },
+          {
+            "id": "page-encounter-wight",
+            "title": "Wight tomb and ward",
+            "template": "ruled",
+            "strokes": [],
+            "regions": [],
+            "attachments": [],
+            "blocks": [
+              {
+                "id": "block-wight-title",
+                "type": "text",
+                "kind": "title",
+                "html": "<div>Wight tomb and ward</div>",
+                "x": 82,
+                "y": 72,
+                "width": 650,
+                "height": 75,
+                "rotation": 0,
+                "fontSize": 40,
+                "lineHeight": 1.08,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-wight-trigger",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Trigger</strong></div><div>Touching the ornate sarcophagus launches its lid. Creatures within 5 feet make a DC 14 Dexterity save or take 1d6 bludgeoning damage and fall prone.</div>",
+                "x": 82,
+                "y": 170,
+                "width": 650,
+                "height": 150,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-wight-fight",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Wight</strong></div><div>The wight attacks as the magical door closes unless it was wedged open. Its attacks have disadvantage. HP: 25 for a 3rd-level party, 35 for 4th level, full normal HP for 5th level.</div>",
+                "x": 82,
+                "y": 355,
+                "width": 650,
+                "height": 165,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-wight-wards",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Pulsing ward</strong></div><div>Any creature starting its turn in the room makes a DC 10 Intelligence save or has disadvantage on attacks until its next turn.</div>",
+                "x": 82,
+                "y": 555,
+                "width": 650,
+                "height": 135,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-wight-door",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Door hazard</strong></div><div>A creature caught in the doorway chooses a side and makes a DC 12 Dexterity save or takes 1d10 bludgeoning damage and falls prone. After combat, DC 13 Investigation finds the internal latch.</div>",
+                "x": 82,
+                "y": 725,
+                "width": 650,
+                "height": 165,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-wight-treasure",
+                "type": "text",
+                "kind": "callout",
+                "html": "<div><strong>Treasure</strong></div><div>Four sardonyx gemstones worth 10 gp each.</div>",
+                "x": 82,
+                "y": 925,
+                "width": 650,
+                "height": 100,
+                "rotation": 0,
+                "fontSize": 15,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "note-session-template",
+        "title": "Blank DM Session Template",
+        "folderId": "folder-templates",
+        "mode": "notebook",
+        "font": "Inter",
+        "lineHeight": 1.6,
+        "updatedAt": "2026-07-22T03:04:38.207Z",
+        "canvas": {
+          "panX": 0,
+          "panY": 0,
+          "zoom": 0.82
+        },
+        "pages": [
+          {
+            "id": "page-template-before",
+            "title": "Before the session",
+            "template": "grid",
+            "strokes": [],
+            "regions": [],
+            "attachments": [],
+            "blocks": [
+              {
+                "id": "block-tbefore-title",
+                "type": "text",
+                "kind": "title",
+                "html": "<div>Blank DM Session Template — Before</div>",
+                "x": 82,
+                "y": 72,
+                "width": 650,
+                "height": 75,
+                "rotation": 0,
+                "fontSize": 40,
+                "lineHeight": 1.08,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-tbefore-start",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Starting state</strong></div><div>Where are the characters? What is happening immediately?</div>",
+                "x": 82,
+                "y": 170,
+                "width": 650,
+                "height": 115,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-tbefore-goal",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Session objective</strong></div><div>What progress would make this session feel complete?</div>",
+                "x": 82,
+                "y": 320,
+                "width": 650,
+                "height": 115,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-tbefore-scenes",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Likely scenes</strong></div><div>1.</div><div>2.</div><div>3.</div><div>4.</div>",
+                "x": 82,
+                "y": 470,
+                "width": 650,
+                "height": 195,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-tbefore-npcs",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>NPCs in play</strong></div><div>Name · goal · attitude · useful information</div>",
+                "x": 82,
+                "y": 700,
+                "width": 650,
+                "height": 125,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-tbefore-clues",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Clues / information</strong></div><div>□</div><div>□</div><div>□</div>",
+                "x": 82,
+                "y": 860,
+                "width": 650,
+                "height": 165,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              }
+            ]
+          },
+          {
+            "id": "page-template-during",
+            "title": "During the session",
+            "template": "ruled",
+            "strokes": [],
+            "regions": [],
+            "attachments": [],
+            "blocks": [
+              {
+                "id": "block-tduring-title",
+                "type": "text",
+                "kind": "title",
+                "html": "<div>Blank DM Session Template — During</div>",
+                "x": 82,
+                "y": 72,
+                "width": 650,
+                "height": 75,
+                "rotation": 0,
+                "fontSize": 40,
+                "lineHeight": 1.08,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-tduring-decisions",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Player decisions</strong></div><div>•</div><div>•</div><div>•</div>",
+                "x": 82,
+                "y": 170,
+                "width": 650,
+                "height": 165,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-tduring-improv",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Improvised names, places, and facts</strong></div><div>•</div><div>•</div><div>•</div>",
+                "x": 82,
+                "y": 370,
+                "width": 650,
+                "height": 165,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-tduring-changes",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Resources and state changes</strong></div><div>Items · HP · conditions · promises · deaths · alliances</div>",
+                "x": 82,
+                "y": 570,
+                "width": 650,
+                "height": 135,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-tduring-rulings",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Rulings to apply consistently</strong></div><div>•</div><div>•</div>",
+                "x": 82,
+                "y": 740,
+                "width": 650,
+                "height": 145,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-tduring-stop",
+                "type": "text",
+                "kind": "callout",
+                "html": "<div><strong>Exact stopping point</strong></div><div>Room, formation, active threat, and the last thing the characters perceived.</div>",
+                "x": 82,
+                "y": 920,
+                "width": 650,
+                "height": 120,
+                "rotation": 0,
+                "fontSize": 15,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              }
+            ]
+          },
+          {
+            "id": "page-template-after",
+            "title": "After the session",
+            "template": "plain",
+            "strokes": [],
+            "regions": [],
+            "attachments": [],
+            "blocks": [
+              {
+                "id": "block-tafter-title",
+                "type": "text",
+                "kind": "title",
+                "html": "<div>Blank DM Session Template — After</div>",
+                "x": 82,
+                "y": 72,
+                "width": 650,
+                "height": 75,
+                "rotation": 0,
+                "fontSize": 40,
+                "lineHeight": 1.08,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-tafter-summary",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Five-bullet summary</strong></div><div>1.</div><div>2.</div><div>3.</div><div>4.</div><div>5.</div>",
+                "x": 82,
+                "y": 170,
+                "width": 650,
+                "height": 235,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-tafter-updates",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Reference notes to update</strong></div><div>□ NPCs</div><div>□ Locations</div><div>□ Quests</div><div>□ Factions</div><div>□ Character hooks</div>",
+                "x": 82,
+                "y": 440,
+                "width": 650,
+                "height": 225,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-tafter-threads",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>Unresolved threads</strong></div><div>•</div><div>•</div><div>•</div>",
+                "x": 82,
+                "y": 700,
+                "width": 650,
+                "height": 165,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-tafter-opening",
+                "type": "text",
+                "kind": "callout",
+                "html": "<div><strong>Next-session opening sentence</strong></div><div></div>",
+                "x": 82,
+                "y": 900,
+                "width": 650,
+                "height": 135,
+                "rotation": 0,
+                "fontSize": 15,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "note-party-reference",
+        "title": "Party Quick Reference — Blank",
+        "folderId": "folder-templates",
+        "mode": "notebook",
+        "font": "Inter",
+        "lineHeight": 1.6,
+        "updatedAt": "2026-07-22T03:04:38.207Z",
+        "canvas": {
+          "panX": 0,
+          "panY": 0,
+          "zoom": 0.82
+        },
+        "pages": [
+          {
+            "id": "page-party-reference",
+            "title": "Party reference",
+            "template": "grid",
+            "strokes": [],
+            "regions": [],
+            "attachments": [],
+            "blocks": [
+              {
+                "id": "block-party-title",
+                "type": "text",
+                "kind": "title",
+                "html": "<div>Party Quick Reference — Blank</div>",
+                "x": 82,
+                "y": 72,
+                "width": 650,
+                "height": 75,
+                "rotation": 0,
+                "fontSize": 40,
+                "lineHeight": 1.08,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-party-pc1",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>PC 1:</strong> Name / player</div><div>AC · passive Perception · spell save DC · darkvision · key feature</div>",
+                "x": 82,
+                "y": 170,
+                "width": 650,
+                "height": 110,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-party-pc2",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>PC 2:</strong> Name / player</div><div>AC · passive Perception · spell save DC · darkvision · key feature</div>",
+                "x": 82,
+                "y": 310,
+                "width": 650,
+                "height": 110,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-party-pc3",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>PC 3:</strong> Name / player</div><div>AC · passive Perception · spell save DC · darkvision · key feature</div>",
+                "x": 82,
+                "y": 450,
+                "width": 650,
+                "height": 110,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-party-pc4",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>PC 4:</strong> Name / player</div><div>AC · passive Perception · spell save DC · darkvision · key feature</div>",
+                "x": 82,
+                "y": 590,
+                "width": 650,
+                "height": 110,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-party-pc5",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>PC 5:</strong> Name / player</div><div>AC · passive Perception · spell save DC · darkvision · key feature</div>",
+                "x": 82,
+                "y": 730,
+                "width": 650,
+                "height": 110,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-party-order",
+                "type": "text",
+                "kind": "callout",
+                "html": "<div><strong>Marching order</strong></div><div>Front → middle → rear</div><div><strong>Light sources</strong></div><div></div><div><strong>Who carries mission-critical items?</strong></div><div></div>",
+                "x": 82,
+                "y": 885,
+                "width": 650,
+                "height": 155,
+                "rotation": 0,
+                "fontSize": 15,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              }
+            ]
+          },
+          {
+            "id": "page-party-hooks",
+            "title": "Character hooks",
+            "template": "ruled",
+            "strokes": [],
+            "regions": [],
+            "attachments": [],
+            "blocks": [
+              {
+                "id": "block-hooks-title",
+                "type": "text",
+                "kind": "title",
+                "html": "<div>Character hooks</div>",
+                "x": 82,
+                "y": 72,
+                "width": 650,
+                "height": 75,
+                "rotation": 0,
+                "fontSize": 40,
+                "lineHeight": 1.08,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-hooks-body",
+                "type": "text",
+                "kind": "body",
+                "html": "<div><strong>For each character, record only hooks you may use</strong></div><div>• Personal goal:</div><div>• Relevant ally or enemy:</div><div>• Fear, oath, debt, or unresolved promise:</div><div>• Item or ability that deserves a spotlight:</div><div>• One scene that could test the character:</div>",
+                "x": 82,
+                "y": 175,
+                "width": 650,
+                "height": 280,
+                "rotation": 0,
+                "fontSize": 16,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              },
+              {
+                "id": "block-hooks-principle",
+                "type": "text",
+                "kind": "callout",
+                "html": "<div>Do not copy the entire character sheet. Keep only the information that affects adjudication, spotlight balance, or future story consequences.</div>",
+                "x": 82,
+                "y": 500,
+                "width": 650,
+                "height": 130,
+                "rotation": 0,
+                "fontSize": 15,
+                "lineHeight": 1.45,
+                "overflow": "shrink"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "files": [],
+    "notebookTemplates": [],
+    "templateLayouts": [],
+    "links": [
+      {
+        "id": "link-home-prep",
+        "source": {
+          "kind": "text",
+          "id": "source-home-prep",
+          "noteId": "note-home",
+          "pageId": "page-home-dashboard"
+        },
+        "target": {
+          "kind": "page",
+          "id": "page-prep-run-sheet",
+          "noteId": "note-session-prep",
+          "pageId": "page-prep-run-sheet"
+        },
+        "label": "Session 1 Prep — Into the Crypts",
+        "context": "Before-session run sheet",
+        "createdAt": "2026-07-22T03:04:38.207Z"
+      },
+      {
+        "id": "link-home-live",
+        "source": {
+          "kind": "text",
+          "id": "source-home-live",
+          "noteId": "note-home",
+          "pageId": "page-home-dashboard"
+        },
+        "target": {
+          "kind": "page",
+          "id": "page-live-capture",
+          "noteId": "note-live-sample",
+          "pageId": "page-live-capture"
+        },
+        "label": "Live Notes — Sample Session",
+        "context": "Worked live-capture example",
+        "createdAt": "2026-07-22T03:04:38.207Z"
+      },
+      {
+        "id": "link-home-post",
+        "source": {
+          "kind": "text",
+          "id": "source-home-post",
+          "noteId": "note-home",
+          "pageId": "page-home-dashboard"
+        },
+        "target": {
+          "kind": "page",
+          "id": "page-post-summary",
+          "noteId": "note-post-sample",
+          "pageId": "page-post-summary"
+        },
+        "label": "Post-Session Record — Sample",
+        "context": "Worked post-session record",
+        "createdAt": "2026-07-22T03:04:38.207Z"
+      },
+      {
+        "id": "link-home-quest",
+        "source": {
+          "kind": "text",
+          "id": "source-home-quest",
+          "noteId": "note-home",
+          "pageId": "page-home-dashboard"
+        },
+        "target": {
+          "kind": "page",
+          "id": "page-quest-status",
+          "noteId": "note-quest-tracker",
+          "pageId": "page-quest-status"
+        },
+        "label": "Quest Tracker — Resanctify the Crypts",
+        "context": "Durable quest state",
+        "createdAt": "2026-07-22T03:04:38.207Z"
+      },
+      {
+        "id": "link-home-npc",
+        "source": {
+          "kind": "text",
+          "id": "source-home-npc",
+          "noteId": "note-home",
+          "pageId": "page-home-dashboard"
+        },
+        "target": {
+          "kind": "page",
+          "id": "page-npc-soulhearth",
+          "noteId": "note-npc-soulhearth",
+          "pageId": "page-npc-soulhearth"
+        },
+        "label": "NPC — Doomguide Soulhearth",
+        "context": "Mission-giver reference",
+        "createdAt": "2026-07-22T03:04:38.207Z"
+      },
+      {
+        "id": "link-home-location",
+        "source": {
+          "kind": "text",
+          "id": "source-home-location",
+          "noteId": "note-home",
+          "pageId": "page-home-dashboard"
+        },
+        "target": {
+          "kind": "page",
+          "id": "page-location-overview",
+          "noteId": "note-location-crypts",
+          "pageId": "page-location-overview"
+        },
+        "label": "Location — Crypts of Kelemvor",
+        "context": "Dungeon reference",
+        "createdAt": "2026-07-22T03:04:38.207Z"
+      },
+      {
+        "id": "link-home-encounter",
+        "source": {
+          "kind": "text",
+          "id": "source-home-encounter",
+          "noteId": "note-home",
+          "pageId": "page-home-dashboard"
+        },
+        "target": {
+          "kind": "page",
+          "id": "page-encounter-core",
+          "noteId": "note-encounter-reference",
+          "pageId": "page-encounter-core"
+        },
+        "label": "Encounter Quick Reference",
+        "context": "At-the-table mechanics",
+        "createdAt": "2026-07-22T03:04:38.207Z"
+      },
+      {
+        "id": "link-home-template",
+        "source": {
+          "kind": "text",
+          "id": "source-home-template",
+          "noteId": "note-home",
+          "pageId": "page-home-dashboard"
+        },
+        "target": {
+          "kind": "page",
+          "id": "page-template-before",
+          "noteId": "note-session-template",
+          "pageId": "page-template-before"
+        },
+        "label": "Blank DM Session Template",
+        "context": "Reusable session workflow",
+        "createdAt": "2026-07-22T03:04:38.207Z"
+      },
+      {
+        "id": "link-home-party",
+        "source": {
+          "kind": "text",
+          "id": "source-home-party",
+          "noteId": "note-home",
+          "pageId": "page-home-dashboard"
+        },
+        "target": {
+          "kind": "page",
+          "id": "page-party-reference",
+          "noteId": "note-party-reference",
+          "pageId": "page-party-reference"
+        },
+        "label": "Party Quick Reference — Blank",
+        "context": "Frequently needed character data",
+        "createdAt": "2026-07-22T03:04:38.207Z"
+      },
+      {
+        "id": "link-prep-encounter",
+        "source": {
+          "kind": "text",
+          "id": "source-prep-encounter",
+          "noteId": "note-session-prep",
+          "pageId": "page-prep-clues"
+        },
+        "target": {
+          "kind": "page",
+          "id": "page-encounter-core",
+          "noteId": "note-encounter-reference",
+          "pageId": "page-encounter-core"
+        },
+        "label": "Encounter Quick Reference",
+        "context": "Open during encounters",
+        "createdAt": "2026-07-22T03:04:38.207Z"
+      },
+      {
+        "id": "link-prep-quest",
+        "source": {
+          "kind": "text",
+          "id": "source-prep-quest",
+          "noteId": "note-session-prep",
+          "pageId": "page-prep-clues"
+        },
+        "target": {
+          "kind": "page",
+          "id": "page-quest-status",
+          "noteId": "note-quest-tracker",
+          "pageId": "page-quest-status"
+        },
+        "label": "Quest Tracker",
+        "context": "Session objectives and progress",
+        "createdAt": "2026-07-22T03:04:38.207Z"
+      },
+      {
+        "id": "link-prep-npc",
+        "source": {
+          "kind": "text",
+          "id": "source-prep-npc",
+          "noteId": "note-session-prep",
+          "pageId": "page-prep-clues"
+        },
+        "target": {
+          "kind": "page",
+          "id": "page-npc-soulhearth",
+          "noteId": "note-npc-soulhearth",
+          "pageId": "page-npc-soulhearth"
+        },
+        "label": "Doomguide Soulhearth",
+        "context": "Opening roleplay reference",
+        "createdAt": "2026-07-22T03:04:38.207Z"
+      },
+      {
+        "id": "link-live-post",
+        "source": {
+          "kind": "text",
+          "id": "source-live-post",
+          "noteId": "note-live-sample",
+          "pageId": "page-live-scratch"
+        },
+        "target": {
+          "kind": "page",
+          "id": "page-post-summary",
+          "noteId": "note-post-sample",
+          "pageId": "page-post-summary"
+        },
+        "label": "Post-Session Record — Sample",
+        "context": "Convert scratch notes after play",
+        "createdAt": "2026-07-22T03:04:38.207Z"
+      },
+      {
+        "id": "link-post-quest",
+        "source": {
+          "kind": "text",
+          "id": "source-post-quest",
+          "noteId": "note-post-sample",
+          "pageId": "page-post-continuity"
+        },
+        "target": {
+          "kind": "page",
+          "id": "page-quest-status",
+          "noteId": "note-quest-tracker",
+          "pageId": "page-quest-status"
+        },
+        "label": "Quest Tracker",
+        "context": "Update durable quest state",
+        "createdAt": "2026-07-22T03:04:38.207Z"
+      },
+      {
+        "id": "link-post-location",
+        "source": {
+          "kind": "text",
+          "id": "source-post-location",
+          "noteId": "note-post-sample",
+          "pageId": "page-post-continuity"
+        },
+        "target": {
+          "kind": "page",
+          "id": "page-location-state",
+          "noteId": "note-location-crypts",
+          "pageId": "page-location-state"
+        },
+        "label": "Location — Crypts of Kelemvor",
+        "context": "Update permanent environmental changes",
+        "createdAt": "2026-07-22T03:04:38.207Z"
+      },
+      {
+        "id": "link-post-prep",
+        "source": {
+          "kind": "text",
+          "id": "source-post-prep",
+          "noteId": "note-post-sample",
+          "pageId": "page-post-continuity"
+        },
+        "target": {
+          "kind": "page",
+          "id": "page-prep-run-sheet",
+          "noteId": "note-session-prep",
+          "pageId": "page-prep-run-sheet"
+        },
+        "label": "Session 1 Prep",
+        "context": "Revise preparation for continuation",
+        "createdAt": "2026-07-22T03:04:38.207Z"
+      }
+    ],
+    "trash": []
+  },
+  "attachments": []
+}

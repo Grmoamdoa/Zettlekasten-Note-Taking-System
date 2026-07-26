@@ -13,6 +13,10 @@ export const LATTICE_GZIP_MIME = "application/x-lattice+gzip";
 export const DEFAULT_DATABASE_NAME = "lattice-workspace";
 export const DEFAULT_WORKSPACE_KEY = "active";
 export const LEGACY_WORKSPACE_KEY = "lattice-v1-workspace";
+export const LATTICE_AI_WORKSPACE_CONTRACT_VERSION = 1 as const;
+
+const LATTICE_PAGE_WIDTH = 820;
+const LATTICE_PAGE_HEIGHT = 1060;
 
 const DATABASE_VERSION = 1;
 const WORKSPACES_STORE = "workspaces";
@@ -62,6 +66,15 @@ export type PortableWorkspace<TWorkspace> = {
   exportedAt: string;
   workspace: TWorkspace;
   attachments: PortableAttachment[];
+  /**
+   * Opts an AI-authored workspace into stricter preflight checks. The example
+   * file carries this marker so a generator cannot silently rely on UI
+   * defaults that make long text grow into neighboring blocks.
+   */
+  aiWorkspaceContract?: {
+    version: typeof LATTICE_AI_WORKSPACE_CONTRACT_VERSION;
+    [key: string]: unknown;
+  };
 };
 
 export type WorkspaceLoadResult<TWorkspace> = {
@@ -233,6 +246,11 @@ export function isPortableWorkspace(value: unknown): value is PortableWorkspace<
     Number.isInteger(candidate.schemaVersion) &&
     typeof candidate.exportedAt === "string" &&
     "workspace" in candidate &&
+    (candidate.aiWorkspaceContract === undefined || (
+      !!candidate.aiWorkspaceContract &&
+      typeof candidate.aiWorkspaceContract === "object" &&
+      Number.isInteger(candidate.aiWorkspaceContract.version)
+    )) &&
     Array.isArray(candidate.attachments) &&
     candidate.attachments.every(
       (attachment) =>
@@ -243,6 +261,228 @@ export function isPortableWorkspace(value: unknown): value is PortableWorkspace<
         typeof attachment.dataUrl === "string",
     )
   );
+}
+
+type UnknownRecord = Record<string, unknown>;
+
+const asRecord = (value: unknown): UnknownRecord | undefined =>
+  value && typeof value === "object" ? value as UnknownRecord : undefined;
+
+const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+
+const unsafeImportedHtml = (html: string) =>
+  /<(?:script|iframe|object|embed|style)\b|\son[a-z]+\s*=|(?:href|src)\s*=\s*["']\s*(?:javascript|vbscript|file|data)\s*:/i.test(html);
+
+/**
+ * Deep, generator-facing checks for files derived from the AI workspace kit.
+ * Ordinary Lattice backups remain backward compatible unless they explicitly
+ * opt into this contract.
+ */
+export function aiWorkspaceContractProblems(portable: PortableWorkspace<unknown>): string[] {
+  if (!portable.aiWorkspaceContract) return [];
+  if (portable.aiWorkspaceContract.version !== LATTICE_AI_WORKSPACE_CONTRACT_VERSION) {
+    return [`Unsupported AI workspace contract version ${String(portable.aiWorkspaceContract.version)}`];
+  }
+
+  const problems: string[] = [];
+  const workspace = asRecord(portable.workspace);
+  if (!workspace) return ["workspace must be an object"];
+
+  const requiredArrays = ["folders", "notes", "files", "notebookTemplates", "templateLayouts", "links", "trash"];
+  for (const key of requiredArrays) {
+    if (!Array.isArray(workspace[key])) problems.push(`workspace.${key} must be an array`);
+  }
+  if (problems.length) return problems;
+
+  const seenIds = new Map<string, string>();
+  const folderIds = new Set<string>();
+  const noteIds = new Set<string>();
+  const pageIds = new Set<string>();
+  const objectIds = new Set<string>();
+  const fileIds = new Set<string>();
+  const inlineSourceIds = new Set<string>();
+  const inlineTargets: Array<{ path: string; noteId?: string; pageId?: string }> = [];
+  const registerId = (value: unknown, path: string, bucket?: Set<string>) => {
+    if (typeof value !== "string" || !value.trim()) {
+      problems.push(`${path}.id must be a non-empty string`);
+      return;
+    }
+    const earlier = seenIds.get(value);
+    if (earlier) problems.push(`${path}.id duplicates ${earlier}`);
+    else seenIds.set(value, `${path}.id`);
+    bucket?.add(value);
+  };
+
+  registerId(workspace.id, "workspace");
+
+  const folders = workspace.folders as unknown[];
+  folders.forEach((rawFolder, folderIndex) => {
+    const folder = asRecord(rawFolder);
+    if (!folder) { problems.push(`workspace.folders[${folderIndex}] must be an object`); return; }
+    registerId(folder.id, `workspace.folders[${folderIndex}]`, folderIds);
+  });
+  folders.forEach((rawFolder, folderIndex) => {
+    const folder = asRecord(rawFolder);
+    if (!folder || folder.parentId === null) return;
+    if (typeof folder.parentId !== "string" || !folderIds.has(folder.parentId)) {
+      problems.push(`workspace.folders[${folderIndex}].parentId does not reference a folder`);
+    }
+  });
+  const folderParentById = new Map(folders.flatMap((rawFolder) => {
+    const folder = asRecord(rawFolder);
+    return folder && typeof folder.id === "string" && (folder.parentId === null || typeof folder.parentId === "string")
+      ? [[folder.id, folder.parentId] as const]
+      : [];
+  }));
+  for (const folderId of folderIds) {
+    const visited = new Set<string>();
+    let current: string | null | undefined = folderId;
+    while (current) {
+      if (visited.has(current)) { problems.push(`workspace folder ${folderId} has a parent cycle`); break; }
+      visited.add(current);
+      current = folderParentById.get(current);
+    }
+  }
+
+  const notes = workspace.notes as unknown[];
+  notes.forEach((rawNote, noteIndex) => {
+    const note = asRecord(rawNote);
+    const notePath = `workspace.notes[${noteIndex}]`;
+    if (!note) { problems.push(`${notePath} must be an object`); return; }
+    registerId(note.id, notePath, noteIds);
+    if (typeof note.folderId !== "string" || !folderIds.has(note.folderId)) {
+      problems.push(`${notePath}.folderId does not reference a folder`);
+    }
+    if (!Array.isArray(note.pages) || !note.pages.length) {
+      problems.push(`${notePath}.pages must be a non-empty array`);
+      return;
+    }
+
+    note.pages.forEach((rawPage, pageIndex) => {
+      const page = asRecord(rawPage);
+      const pagePath = `${notePath}.pages[${pageIndex}]`;
+      if (!page) { problems.push(`${pagePath} must be an object`); return; }
+      registerId(page.id, pagePath, pageIds);
+      for (const key of ["blocks", "strokes", "regions", "attachments"]) {
+        if (!Array.isArray(page[key])) problems.push(`${pagePath}.${key} must be an array`);
+      }
+      if (!Array.isArray(page.blocks)) return;
+
+      const notebookRects: Array<{ id: string; x: number; y: number; width: number; height: number }> = [];
+      page.blocks.forEach((rawBlock, blockIndex) => {
+        const block = asRecord(rawBlock);
+        const blockPath = `${pagePath}.blocks[${blockIndex}]`;
+        if (!block) { problems.push(`${blockPath} must be an object`); return; }
+        registerId(block.id, blockPath, objectIds);
+        if (typeof block.html !== "string") problems.push(`${blockPath}.html must be a string`);
+        else {
+          if (unsafeImportedHtml(block.html)) problems.push(`${blockPath}.html contains unsafe markup or a blocked protocol`);
+          for (const match of block.html.matchAll(/data-source-id=["']([^"']+)["']/gi)) {
+            registerId(match[1], `${blockPath}.html data-source-id`, inlineSourceIds);
+          }
+          for (const match of block.html.matchAll(/<a\b[^>]*>/gi)) {
+            const noteId = /data-note-id=["']([^"']+)["']/i.exec(match[0])?.[1];
+            const pageId = /data-page-id=["']([^"']+)["']/i.exec(match[0])?.[1];
+            if (noteId || pageId) inlineTargets.push({ path: `${blockPath}.html`, noteId, pageId });
+          }
+        }
+        if (!finite(block.fontSize) || block.fontSize < 12 || block.fontSize > 96) {
+          problems.push(`${blockPath}.fontSize must be explicit and between 12 and 96`);
+        }
+        if (!finite(block.lineHeight) || block.lineHeight < 0.8 || block.lineHeight > 3) {
+          problems.push(`${blockPath}.lineHeight must be explicit and between 0.8 and 3`);
+        }
+        if (block.overflow !== "shrink") {
+          problems.push(`${blockPath}.overflow must be \"shrink\" so imported text cannot grow into another block`);
+        }
+        const geometry = [block.x, block.y, block.width, block.height];
+        if (!geometry.every(finite) || !finite(block.width) || !finite(block.height) || block.width <= 0 || block.height <= 0) {
+          problems.push(`${blockPath} has invalid geometry`);
+          return;
+        }
+        if (typeof block.html === "string" && finite(block.fontSize) && finite(block.lineHeight)) {
+          const extracted = [...block.html.matchAll(/<(?:div|p|li)\b[^>]*>([\s\S]*?)<\/(?:div|p|li)>/gi)]
+            .map((match) => match[1].replace(/<[^>]+>/g, "").replace(/&[^;]+;/g, " "));
+          const segments = extracted.length ? extracted : [block.html.replace(/<[^>]+>/g, "")];
+          const charactersPerLine = Math.max(8, (block.width - 28) / (block.fontSize * 0.52));
+          const estimatedLines = Math.max(1, segments.reduce((total, segment) => total + Math.max(1, Math.ceil(segment.length / charactersPerLine)), 0));
+          const estimatedRequiredHeight = estimatedLines * block.fontSize * block.lineHeight + 20;
+          const estimatedEffectiveFontSize = block.fontSize * Math.min(1, block.height / estimatedRequiredHeight);
+          if (estimatedEffectiveFontSize < 12) {
+            problems.push(`${blockPath} contains too much text to remain legible at 12px; shorten it or add a page`);
+          }
+        }
+        if (note.mode === "notebook") {
+          if ((block.x as number) < 0 || (block.y as number) < 0 || (block.x as number) + block.width > LATTICE_PAGE_WIDTH || (block.y as number) + block.height > LATTICE_PAGE_HEIGHT) {
+            problems.push(`${blockPath} extends outside the ${LATTICE_PAGE_WIDTH}x${LATTICE_PAGE_HEIGHT} notebook page`);
+          }
+          notebookRects.push({ id: String(block.id), x: block.x as number, y: block.y as number, width: block.width, height: block.height });
+        }
+      });
+
+      for (let leftIndex = 0; leftIndex < notebookRects.length; leftIndex += 1) {
+        for (let rightIndex = leftIndex + 1; rightIndex < notebookRects.length; rightIndex += 1) {
+          const left = notebookRects[leftIndex];
+          const right = notebookRects[rightIndex];
+          if (left.x < right.x + right.width && left.x + left.width > right.x && left.y < right.y + right.height && left.y + left.height > right.y) {
+            problems.push(`${pagePath} overlaps text blocks ${left.id} and ${right.id}`);
+          }
+        }
+      }
+
+      for (const key of ["strokes", "regions", "attachments"] as const) {
+        if (!Array.isArray(page[key])) continue;
+        page[key].forEach((rawObject, objectIndex) => {
+          const object = asRecord(rawObject);
+          const objectPath = `${pagePath}.${key}[${objectIndex}]`;
+          if (!object) { problems.push(`${objectPath} must be an object`); return; }
+          registerId(object.id, objectPath, objectIds);
+        });
+      }
+    });
+  });
+
+  (workspace.files as unknown[]).forEach((rawFile, fileIndex) => {
+    const file = asRecord(rawFile);
+    const filePath = `workspace.files[${fileIndex}]`;
+    if (!file) { problems.push(`${filePath} must be an object`); return; }
+    registerId(file.id, filePath, fileIds);
+    if (typeof file.folderId !== "string" || !folderIds.has(file.folderId)) problems.push(`${filePath}.folderId does not reference a folder`);
+  });
+  inlineTargets.forEach((target) => {
+    if (target.noteId && !noteIds.has(target.noteId)) problems.push(`${target.path} links to missing note ${target.noteId}`);
+    if (target.pageId && !pageIds.has(target.pageId)) problems.push(`${target.path} links to missing page ${target.pageId}`);
+  });
+  for (const [collection, bucket] of [["notebookTemplates", undefined], ["templateLayouts", undefined], ["links", undefined]] as const) {
+    (workspace[collection] as unknown[]).forEach((rawItem, itemIndex) => {
+      const item = asRecord(rawItem);
+      const itemPath = `workspace.${collection}[${itemIndex}]`;
+      if (!item) { problems.push(`${itemPath} must be an object`); return; }
+      registerId(item.id, itemPath, bucket);
+    });
+  }
+
+  const endpointExists = (endpoint: UnknownRecord, source: boolean) => {
+    if (typeof endpoint.kind !== "string" || typeof endpoint.id !== "string") return false;
+    if (endpoint.kind === "workspace") return endpoint.id === workspace.id;
+    if (endpoint.kind === "folder") return folderIds.has(endpoint.id);
+    if (endpoint.kind === "note") return noteIds.has(endpoint.id);
+    if (endpoint.kind === "page") return pageIds.has(endpoint.id);
+    if (endpoint.kind === "file") return fileIds.has(endpoint.id);
+    if (endpoint.kind === "web") return /^https?:\/\//i.test(endpoint.id);
+    if (endpoint.kind === "text" && source) return objectIds.has(endpoint.id) || inlineSourceIds.has(endpoint.id);
+    return objectIds.has(endpoint.id);
+  };
+  (workspace.links as unknown[]).forEach((rawLink, linkIndex) => {
+    const link = asRecord(rawLink);
+    if (!link) return;
+    const source = asRecord(link.source);
+    const target = asRecord(link.target);
+    if (!source || !endpointExists(source, true)) problems.push(`workspace.links[${linkIndex}].source does not exist`);
+    if (!target || !endpointExists(target, false)) problems.push(`workspace.links[${linkIndex}].target does not exist`);
+  });
+
+  return problems;
 }
 
 const isGzip = (bytes: Uint8Array): boolean =>
@@ -561,6 +801,16 @@ export function createWorkspaceStorage<TWorkspace>(options: WorkspaceStorageOpti
     const parsed = await parsePortableSource(source);
     if (!isPortableWorkspace(parsed)) {
       throw new WorkspaceStorageError("The selected file is not a Lattice workspace", "invalid-portable-file");
+    }
+    const portableWorkspace = asRecord(parsed.workspace);
+    if (portableWorkspace && portableWorkspace.schemaVersion !== parsed.schemaVersion) {
+      throw new WorkspaceStorageError("The workspace schema version does not match its portable wrapper", "invalid-portable-file");
+    }
+    const aiProblems = aiWorkspaceContractProblems(parsed);
+    if (aiProblems.length) {
+      const details = aiProblems.slice(0, 5).join("; ");
+      const remainder = aiProblems.length > 5 ? `; plus ${aiProblems.length - 5} more` : "";
+      throw new WorkspaceStorageError(`AI workspace preflight failed: ${details}${remainder}`, "invalid-portable-file");
     }
     const migrated = await migrate(parsed.workspace, parsed.schemaVersion);
     const attachments = parsed.attachments.map((attachment) => ({

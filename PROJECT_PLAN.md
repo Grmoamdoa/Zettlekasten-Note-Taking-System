@@ -33,6 +33,43 @@ Completed on 2026-07-21. The isolated worktree was not a disposable copy: it hel
 The example lives in `examples/ai-workspace-kit`. The user uploads the sample `.lattice` file as the format reference and explains the desired structure, starter notes, subject matter, and level of detail in ordinary language. There is no request form or expectation that the first generation be all-encompassing. The intended output is a broad, useful foundation the user can shape through normal work. It is intentionally attachment-free so an AI can generate it using text alone, while still exercising Lattice folders, pages, formatted blocks, notebook/canvas modes, and matching inline-link records. The plain-JSON `.lattice` transport remains directly importable and lets an AI inspect the format without decompressing a normal backup.
 
 Verification completed on 2026-07-21. The sample parses as JSON and imports through `createWorkspaceStorage.importPortable` as a schema-v3 workspace with six notes, eight folders, six links, and zero attachments. The focused storage suite passed 10/10, TypeScript passed, and ESLint reported zero errors plus the same six pre-existing unused-variable warnings in the navigation-trace prototype.
+## Current work: make AI-generated workspace imports layout-safe
+
+- [x] Reproduce the Crypts of Kelemvor import from the generated `.lattice` file
+- [x] Trace the overlap to implicit 54px/24px typography plus in-place `grow` behavior
+- [x] Add an explicit AI workspace contract and import-time preflight
+- [x] Repair and correctly name the Crypts workspace inside the AI workspace kit
+- [x] Embed all generator instructions so users only describe the workspace they want
+- [x] Run focused and complete automated verification
+- [x] Re-import the repaired file and complete live browser layout verification
+
+The source download was named `crypts-of-kelemvor-dm-notes-sample.lattice`
+and lived beside, rather than inside, the repository. The isolated worktree now
+contains the requested `examples/ai-workspace-kit/crypts-of-kelemvor-dm-workspace.lattice`.
+The original file omitted `fontSize`, `lineHeight`, and `overflow` on all 102
+text blocks. Lattice therefore applied its large UI defaults and grew measured
+content without moving later spatial blocks; four final blocks also extended
+past the fixed notebook page. The repaired file uses explicit, legible type,
+`overflow: "shrink"`, and in-bounds geometry. Contracted AI files are now
+rejected before persistence when layout fields are implicit, blocks overlap or
+leave the notebook page, IDs/references are invalid, or imported HTML is unsafe.
+
+Completed on 2026-07-25 in the isolated
+`codex/ai-import-layout-guard` worktree. Live verification imported the repaired
+file through the worktree build and measured non-overlapping title, callout,
+event, ruling, and unresolved blocks on the previously broken live-notes page;
+all used explicit 15–40px typography at a fit scale of 1. A deliberately
+invalid copy with the first `fontSize` removed was rejected with the expected
+preflight message, and the active Crypts workspace remained open. The complete
+production build, both server-render checks, all 226 Vitest tests across 20
+files, and TypeScript pass. ESLint reports zero errors and the same six
+pre-existing unused-variable warnings in the navigation-trace prototype.
+
+Follow-up on 2026-07-25: the contract now explicitly tells the receiving AI to
+treat the user's message as content intent only, use the uploaded file as the
+structural reference, preserve and validate the contract, and return one
+uncompressed `.lattice` file. The user-facing workflow and example prompt no
+longer ask people to repeat format, wrapper, typography, or overflow rules.
 
 ## Current work: stabilize Workspace sheet auto-hide and reveal
 
