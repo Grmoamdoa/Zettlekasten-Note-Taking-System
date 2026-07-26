@@ -1,5 +1,18 @@
 # Lattice V1 project plan
 
+## Current work: tweaks and fine-tuning
+
+- [x] Create a dedicated Downloads worktree from the latest `main`
+- [ ] Collect and implement the requested interface and workflow refinements
+- [ ] Add focused regressions for behavior changes
+- [ ] Complete visual and automated verification before integration
+
+Started on 2026-07-26 in
+`/Users/gregggeorge/Downloads/Zettlekasten Note Taking System-tweaks` on
+`codex/tweaks-and-fine-tuning`, based on `main` at `b26b23d`. The worktree is
+isolated and ready for iterative adjustments; the specific refinement list will
+be recorded here as it is defined.
+
 ## Current work: protect directory navigation from Workspace sheet auto-reveal
 
 - [x] Identify the global left-edge proximity trigger that interrupts access to Back
