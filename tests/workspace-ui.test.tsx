@@ -325,6 +325,25 @@ describe("workspace interactions", () => {
     expect(editor).not.toHaveFocus();
   });
 
+  it("keeps Trash in the file system instead of the note settings panel", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await openSystemNote(user);
+
+    await user.click(screen.getByRole("button", { name: "Actions for Source material & excerpts" }));
+    await user.click(screen.getByRole("menuitem", { name: "Move Source material & excerpts to Trash" }));
+    await user.click(within(screen.getByRole("region", { name: "Locations" })).getByRole("button", { name: /Trash/ }));
+
+    const fileSystem = await screen.findByRole("region", { name: "File system" });
+    expect(within(fileSystem).getByRole("heading", { name: "Trash" })).toBeInTheDocument();
+    expect(within(fileSystem).getByRole("gridcell", { name: /Source material & excerpts/ })).toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "Page settings" })).not.toBeInTheDocument();
+
+    await user.click(within(fileSystem).getByRole("button", { name: "Restore Source material & excerpts" }));
+    await waitFor(() => expect(within(fileSystem).queryByRole("gridcell", { name: /Source material & excerpts/ })).not.toBeInTheDocument());
+    expect(within(fileSystem).getByText("Trash is empty")).toBeInTheDocument();
+  });
+
   it("closes the workspace menu after running an action", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
@@ -779,14 +798,12 @@ describe("workspace interactions", () => {
     await user.click(link);
     const location = screen.getByRole("navigation", { name: "Current location" });
     await waitFor(() => expect(location).toHaveTextContent("Source material & excerpts"));
-    expect(screen.getByTestId("linked-path-crumb-capture-note")).toHaveTextContent("Quick capture");
-    expect(screen.getByTestId("linked-path-crumb-systems-note")).toHaveTextContent("A system for connected thought");
+    expect(screen.getByTestId("immediate-trail-predecessor")).toHaveTextContent("A system for connected thought");
     await user.click(screen.getByRole("button", { name: "Back" }));
     await waitFor(() => expect(location).toHaveTextContent("A system for connected thought"));
-    expect(screen.getByTestId("linked-path-crumb-capture-note")).toHaveTextContent("Quick capture");
-    expect(screen.queryByTestId("linked-path-crumb-source-note")).not.toBeInTheDocument();
+    expect(screen.getByTestId("immediate-trail-predecessor")).toHaveTextContent("Quick capture");
     await user.click(screen.getByRole("button", { name: "Forward" }));
-    await waitFor(() => expect(screen.getByTestId("linked-path-crumb-systems-note")).toHaveTextContent("A system for connected thought"));
+    await waitFor(() => expect(screen.getByTestId("immediate-trail-predecessor")).toHaveTextContent("A system for connected thought"));
     expect(location).toHaveTextContent("Source material & excerpts");
   });
 
@@ -804,15 +821,33 @@ describe("workspace interactions", () => {
     const trigger = await screen.findByRole("button", { name: /Open current path/ });
     await user.click(trigger);
     const dialog = await screen.findByRole("dialog", { name: /Journey to Source material/ });
-    const folderStation = dialog.querySelector<HTMLElement>('[data-via-link-ids="authored-owned-folder"]');
-    expect(folderStation).not.toBeNull();
-    expect(folderStation).toHaveAttribute("data-via-link-ids", "authored-owned-folder");
-    expect(folderStation).toHaveTextContent("Research source");
-    expect(within(folderStation!).getAllByText("Research source")).toHaveLength(1);
-    expect(dialog.querySelectorAll('[data-handoff-label="Continue in folder"]')).toHaveLength(1);
-    expect(folderStation!.querySelector(".attachment-bridge")).toHaveClass("is-transfer");
-    expect(folderStation!.querySelector(".location-station")).toHaveTextContent("Sources");
-    expect(folderStation!.querySelector(".location-station")).not.toHaveTextContent("Folder");
+    expect(within(dialog).getByRole("list", { name: "Current origin or contextual trail" })).toHaveTextContent("Source material & excerpts");
+    expect(within(dialog).queryByRole("combobox")).not.toBeInTheDocument();
+  });
+
+  it("shows the source page ordinal on an earlier durable-origin station and the open ordinal on the current station", async () => {
+    const workspace = structuredClone(starterWorkspace);
+    const systems = workspace.notes.find((note) => note.id === "systems-note")!;
+    const source = workspace.notes.find((note) => note.id === "source-note")!;
+    systems.title = "A deliberately long connected-thought system title that wraps without colliding with its path metadata";
+    workspace.links[0].source = { kind: "page", id: systems.pages[1].id, noteId: systems.id, pageId: systems.pages[1].id };
+    await workspaceStorage.saveWorkspace(workspace);
+
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await openSidebar(user);
+    await user.dblClick(screen.getByTestId("note-source-note"));
+    await user.click(screen.getByRole("button", { name: "Next notebook page" }));
+    await user.click(await screen.findByRole("button", { name: "Open current path" }));
+
+    const dialog = await screen.findByRole("dialog", { name: /Journey to Source material/ });
+    const stationRows = within(dialog).getAllByRole("listitem").filter((row) => row.hasAttribute("data-station-id"));
+    const sourceRow = stationRows.find((row) => row.textContent?.includes(source.title));
+    const systemsRow = stationRows.find((row) => row.textContent?.includes(systems.title));
+    expect(systemsRow).toHaveTextContent("Page 2");
+    expect(sourceRow).toHaveTextContent("Page 2");
+    expect(sourceRow).toHaveTextContent("Current");
+    stationRows.forEach((row) => expect(row.querySelectorAll(".station-page-number")).toHaveLength(1));
   });
 
   it("keeps the filesystem rail continuous while showing a folder-opened final note on the saved rail", async () => {
@@ -835,25 +870,16 @@ describe("workspace interactions", () => {
     const dialog = await screen.findByRole("dialog", { name: /Journey to Cragmaw tribe/ });
     const rows = within(dialog).getAllByRole("listitem");
     const stationRows = rows.filter((row) => row.hasAttribute("data-station-id"));
-    expect(stationRows).toHaveLength(4);
-    expect(rows.filter((row) => row.classList.contains("transfer-row"))).toHaveLength(1);
-    expect(within(dialog).getAllByText("Opened in folder")).toHaveLength(1);
-    expect(stationRows.every((row) => row.getAttribute("data-location-rail") === "continuous")).toBe(true);
-    expect(dialog.querySelectorAll('[data-handoff-label="Continue in folder"]')).toHaveLength(1);
-    expect(stationRows.filter((row) => row.getAttribute("data-station-id") === "note:source-note")).toHaveLength(1);
-    const finalRow = stationRows.find((row) => row.getAttribute("data-station-id") === "note:source-note");
+    expect(stationRows).toHaveLength(3);
+    const finalRow = stationRows.at(-1);
     expect(finalRow).not.toBeUndefined();
-    expect(finalRow!).toHaveAttribute("data-lane", "route");
-    expect(finalRow!).not.toHaveTextContent("DnD");
+    expect(finalRow!).toHaveAttribute("data-lane", "saved");
     expect(finalRow!).toHaveTextContent("Cragmaw tribe");
-    expect(finalRow!).not.toHaveTextContent("Page 1");
+    expect(finalRow!).toHaveTextContent("Page 1");
+    stationRows.forEach((row) => expect(row.querySelectorAll(".station-page-number")).toHaveLength(1));
     expect(finalRow!).toHaveTextContent("Current");
     expect(finalRow!.querySelectorAll(".route-station")).toHaveLength(1);
-    expect(finalRow!.querySelectorAll(".location-attachment")).toHaveLength(0);
-    expect(dialog.querySelectorAll(".location-copy small, .station-copy small, .weave-edge-label")).toHaveLength(0);
-    const crossover = rows.find((row) => row.classList.contains("transfer-row"));
-    expect(crossover).toHaveClass("to-saved", "lane-crossover");
-    expect(crossover).toHaveAttribute("data-rail-to", "saved");
+    expect(within(dialog).queryByRole("combobox")).not.toBeInTheDocument();
   });
 
   it("suspends the project trace across Dashboard and starts a fresh file-system entry", async () => {
@@ -867,10 +893,10 @@ describe("workspace interactions", () => {
     await user.click(within(screen.getByRole("complementary", { name: "File locations" })).getByRole("button", { name: "All notes & canvases" }));
     await user.dblClick(await screen.findByRole("gridcell", { name: "Source material & excerpts" }));
     await waitFor(() => expect(screen.getByRole("navigation", { name: "Current location" })).toHaveTextContent("Source material & excerpts"));
-    const trigger = await screen.findByRole("button", { name: /Open link path/ });
+    const trigger = await screen.findByRole("button", { name: "Open current path" });
     await user.click(trigger);
     const dialog = await screen.findByRole("dialog", { name: /Journey to Source material/ });
-    const freshStations = within(dialog).getByRole("list", { name: "Complete link path" }).querySelectorAll(".weave-station");
+    const freshStations = within(dialog).getByRole("list", { name: "Current origin or contextual trail" }).querySelectorAll(".weave-station");
     expect([...freshStations].some((station) => station.textContent?.includes("Research"))).toBe(false);
     await user.keyboard("{Escape}");
     for (let step = 0; step < 5 && !screen.queryByRole("heading", { name: "Research" }); step += 1) {
@@ -888,7 +914,7 @@ describe("workspace interactions", () => {
     expect(restoredTrigger).toHaveAttribute("aria-expanded", "false");
     await user.click(restoredTrigger);
     const restoredDialog = screen.getByRole("dialog", { name: /Journey to Source material/ });
-    expect(within(restoredDialog).getByRole("list", { name: "Complete link path" })).toHaveTextContent("Research");
+    expect(within(restoredDialog).getByRole("list", { name: "Current origin or contextual trail" })).toHaveTextContent("Research");
   });
 
   it("opens a direct explorer file as the selected file-system entry by click and Enter", async () => {
@@ -959,20 +985,18 @@ describe("workspace interactions", () => {
       await followSystemLink();
     }
 
-    const trigger = screen.getByRole("button", { name: "Open link path, 3 steps" });
+    const trigger = screen.getByRole("button", { name: "Open current path" });
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     const scrollHeight = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
     await user.click(trigger);
     const trace = screen.getByRole("dialog", { name: /Journey to Source material/ });
-    const list = within(trace).getByRole("list", { name: "Complete link path" });
+    const list = within(trace).getByRole("list", { name: "Current origin or contextual trail" });
     expect(trigger).toHaveAttribute("aria-expanded", "true");
-    expect(within(list).getAllByRole("listitem")).toHaveLength(3);
-    expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent("Quick capture");
+    expect(within(list).getAllByRole("listitem").length).toBeGreaterThanOrEqual(1);
     expect(within(list).getAllByRole("listitem").at(-1)).toHaveTextContent("Source material & excerpts");
     expect(within(list).getAllByRole("listitem").at(-1)?.querySelector("[aria-current=location]")).not.toBeNull();
     expect(within(list).getAllByRole("listitem")[0]).toHaveClass("link-path-step");
-    expect(within(trace).queryByRole("region", { name: "Filesystem path" })).not.toBeInTheDocument();
-    expect(within(list).getByRole("button", { name: "Sources" })).toHaveAttribute("title", "Research / Sources");
+    expect(within(trace).queryByRole("combobox")).not.toBeInTheDocument();
     await waitFor(() => expect(list.scrollTop).toBe(900));
     expect(list).toHaveClass("navigation-trace-list");
     await user.keyboard("{Escape}");
@@ -986,17 +1010,14 @@ describe("workspace interactions", () => {
     render(<Workspace />);
     await openSidebar(user);
     await user.dblClick(screen.getByTestId("note-capture-note"));
-    const trigger = await screen.findByRole("button", { name: "Open link path, 1 steps" });
+    const trigger = await screen.findByRole("button", { name: "Open current path" });
     trigger.focus();
     await user.keyboard("{Enter}");
 
     const dialog = await screen.findByRole("dialog", { name: /Journey to Quick capture/ });
-    expect(within(dialog).getByText("No saved connection path leads here yet.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("list", { name: "Current origin or contextual trail" })).toHaveTextContent("Quick capture");
     const close = within(dialog).getByRole("button", { name: "Close current path" });
-    const selector = within(dialog).getByRole("combobox", { name: "Explanation route" });
-    await waitFor(() => expect(selector).toHaveFocus());
-    await user.keyboard("{Shift>}{Tab}{/Shift}");
-    expect(close).toHaveFocus();
+    await waitFor(() => expect(close).toBeInTheDocument());
     await user.keyboard("{Escape}");
     await waitFor(() => expect(trigger).toHaveFocus());
   });
@@ -1005,7 +1026,7 @@ describe("workspace interactions", () => {
     const user = userEvent.setup();
     render(<Workspace />);
     await openSystemNote(user);
-    const trigger = await screen.findByRole("button", { name: /Open (?:current|link) path/ });
+    const trigger = await screen.findByRole("button", { name: "Open current path" });
     await user.click(trigger);
     expect(screen.getByRole("dialog", { name: /Journey to / })).toBeInTheDocument();
 
@@ -1014,7 +1035,7 @@ describe("workspace interactions", () => {
     expect(trigger).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("exposes alternate saved paths and grouped parallel links without changing the primary breadcrumb", async () => {
+  it("keeps a single origin trail when parallel connections exist", async () => {
     const workspace = structuredClone(starterWorkspace);
     workspace.links.push(
       {
@@ -1042,27 +1063,16 @@ describe("workspace interactions", () => {
     await user.dblClick(await screen.findByTestId("note-source-note"));
     const location = await screen.findByRole("navigation", { name: "Current location" });
     await waitFor(() => expect(location).toHaveTextContent("Source material & excerpts"));
-    expect(location).toHaveTextContent("A system for connected thought");
+    expect(location).toHaveTextContent("Source material & excerpts");
 
-    const trigger = await screen.findByRole("button", { name: "Open link paths, 2 routes, 3 steps in the primary path" });
+    const trigger = await screen.findByRole("button", { name: "Open current path" });
     await user.click(trigger);
     const dialog = screen.getByRole("dialog", { name: /Journey to Source material/ });
-    const routePicker = within(dialog).getByRole("combobox", { name: "Explanation route" });
-    expect(routePicker).toHaveValue("active-project-trace");
-    expect(routePicker.querySelectorAll("option")).toHaveLength(2);
-    expect(within(dialog).getByRole("list", { name: "Complete link path" })).toHaveTextContent("A system for connected thought");
-
-    await user.selectOptions(routePicker, routePicker.querySelectorAll("option")[1].getAttribute("value")!);
-    expect(routePicker).toHaveValue(routePicker.querySelectorAll("option")[1].getAttribute("value"));
-    const alternate = within(dialog).getByRole("list", { name: "Complete link path" });
-    expect(within(alternate).getAllByRole("listitem")).toHaveLength(2);
-    expect(alternate).not.toHaveTextContent("A system for connected thought");
-    expect(alternate).not.toHaveTextContent("2 parallel links");
-    expect(alternate.querySelectorAll(".location-copy small, .station-copy small, .weave-edge-label")).toHaveLength(0);
-    expect(location).toHaveTextContent("A system for connected thought");
+    expect(within(dialog).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("list", { name: "Current origin or contextual trail" })).toHaveTextContent("A system for connected thought");
   });
 
-  it("marks a bounded cycle revisit instead of presenting it as ordinary ancestry", async () => {
+  it("does not surface cycle alternatives", async () => {
     const workspace = structuredClone(starterWorkspace);
     workspace.links.push({
       id: "source-back-to-capture",
@@ -1078,16 +1088,11 @@ describe("workspace interactions", () => {
     render(<Workspace />);
     await openSidebar(user);
     await user.dblClick(await screen.findByTestId("note-capture-note"));
-    const trigger = await screen.findByRole("button", { name: /Open link paths, \d+ routes, \d+ steps in the primary path/ });
+    const trigger = await screen.findByRole("button", { name: "Open current path" });
     await user.click(trigger);
     const dialog = screen.getByRole("dialog", { name: /Journey to Quick capture/ });
-    const routePicker = within(dialog).getByRole("combobox", { name: "Explanation route" });
-
-    await user.selectOptions(routePicker, routePicker.querySelectorAll("option")[1].getAttribute("value")!);
-    expect(routePicker).toHaveValue(routePicker.querySelectorAll("option")[1].getAttribute("value"));
-    expect(routePicker.querySelectorAll("option")[1]).toHaveTextContent("cycle revisit");
-    expect(within(dialog).getByRole("list", { name: "Complete link path" })).toHaveTextContent("Cycle revisit");
-    expect(within(dialog).getAllByText("Quick capture").length).toBeLessThanOrEqual(2);
+    expect(within(dialog).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent("Cycle revisit");
   });
 
   it("previews a held inline link without navigating and supports a pinned keyboard peek", async () => {

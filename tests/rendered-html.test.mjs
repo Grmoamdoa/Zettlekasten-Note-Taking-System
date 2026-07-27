@@ -79,6 +79,11 @@ test("keeps the complete local-first V1 capabilities wired", async () => {
   assert.match(styles, /\.path-dialog \.path-scroll \{[^}]*overflow-y:\s*auto;[^}]*overflow-x:\s*hidden/s);
   assert.match(styles, /\.path-dialog \.weave-list \{[^}]*max-height:\s*none;[^}]*overflow:\s*visible/s);
   assert.match(styles, /\.path-dialog\.production-path-rail \.location-slot::before, \.path-dialog\.production-path-rail \.route-slot::before \{[^}]*display:\s*none/s);
+  assert.match(styles, /\.path-dialog\.navigation-trace-popover\.production-path-rail\.is-single-trail\s*\{[^}]*grid-template-rows:\s*auto minmax\(0,1fr\)/s);
+  assert.match(styles, /\.path-dialog\.production-path-rail \.production-saved-station\s*\{[^}]*width:\s*calc\(100% \+ var\(--production-saved-node-size\) \/ 2\)/s);
+  assert.match(styles, /\.path-dialog\.production-path-rail \.production-saved-station \.station-copy strong\s*\{[^}]*overflow-wrap:\s*anywhere[^}]*white-space:\s*normal/s);
+  assert.match(styles, /\.production-path-rail \.station-copy \.station-page-number\s*\{[^}]*color:\s*#777[^}]*font-size:\s*10px/s);
+  assert.match(styles, /\.path-dialog\.production-path-rail \.production-saved-station \.station-copy\s*\{[^}]*align-content:\s*start/s);
   assert.match(styles, /\.focus-preview-scroll-extent \{[^}]*display:\s*block;[^}]*pointer-events:\s*none/s);
   assert.match(styles, /\.focus-preview-page \{[^}]*position:\s*absolute;[^}]*top:\s*0;[^}]*left:\s*0/s);
   assert.match(styles, /\.attachment-card > \.pdf-object \{[^}]*display:\s*grid;[^}]*align-items:\s*stretch/s);

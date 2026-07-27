@@ -4,12 +4,13 @@ import {
   appendProjectTrace,
   repairProjectTrace,
   routeFromSavedPath,
-  seedTraceFromSavedPath,
+  seedTraceFromOrigin,
   stationForFile,
   stationForFolder,
   stationForNote,
   traceNavigationForFile,
   TraceNavigation,
+  updateCurrentTraceStation,
 } from "../app/navigation-trace-model";
 import { moveNote, renameFolder, renameNote } from "../app/workspace-model";
 
@@ -22,6 +23,7 @@ const noteNavigation = (noteId: string, pageId: string, mode: TraceNavigation["m
     label: note.title,
     pageId: page.id,
     pageLabel: page.title,
+    pageOrdinal: note.pages.findIndex((candidate) => candidate.id === page.id) + 1,
     location: [],
     mode,
     action,
@@ -29,7 +31,7 @@ const noteNavigation = (noteId: string, pageId: string, mode: TraceNavigation["m
 };
 
 describe("active project navigation trace", () => {
-  it("keeps stable note stations, updates pages in place, and truncates a forward branch", () => {
+  it("keeps followed context, truncates only its forward branch, and updates same-note pages in place", () => {
     const workspace = structuredClone(starterWorkspace);
     const systems = workspace.notes.find((note) => note.id === "systems-note")!;
     const source = workspace.notes.find((note) => note.id === "source-note")!;
@@ -50,32 +52,56 @@ describe("active project navigation trace", () => {
 
     trace = { ...trace, cursor: 1, stations: trace.stations.map((station, index) => ({ ...station, current: index === 1 })) };
     trace = appendProjectTrace(trace, noteNavigation(systems.id, systems.pages[0].id, "filesystem", "direct-open"), workspace.id);
-    expect(trace.stations.map((station) => station.canonicalId)).toEqual(["note:systems-note"]);
-    expect(trace.transitions).toHaveLength(0);
-    expect(trace.cursor).toBe(0);
+    expect(trace.stations.map((station) => station.canonicalId)).toEqual(["note:systems-note", "note:source-note", "note:systems-note"]);
+    expect(trace.transitions).toHaveLength(2);
+    expect(trace.cursor).toBe(2);
 
     const secondPage = systems.pages[1];
-    trace = appendProjectTrace(trace, noteNavigation(systems.id, secondPage.id, "filesystem", "direct-open"), workspace.id);
-    expect(trace.stations).toHaveLength(1);
-    expect(trace.stations[0]).toMatchObject({ canonicalId: "note:systems-note", pageId: secondPage.id, current: true });
+    trace = updateCurrentTraceStation(trace, noteNavigation(systems.id, secondPage.id, "filesystem", "direct-open"), workspace.id);
+    expect(trace.stations).toHaveLength(3);
+    expect(trace.stations.at(-1)).toMatchObject({ canonicalId: "note:systems-note", pageId: secondPage.id, pageOrdinal: 2, current: true });
   });
 
-  it("resets a trace when the project changes and seeds direct entry from primary saved ancestry", () => {
+  it("resets a trace when the project changes and seeds direct entry from durable origin", () => {
     const workspace = structuredClone(starterWorkspace);
     const target = workspace.notes.find((note) => note.id === "source-note")!;
     const targetPage = target.pages[0];
-    const seeded = seedTraceFromSavedPath(workspace, workspace.id, target, targetPage);
+    const seeded = seedTraceFromOrigin(workspace, workspace.id, target, targetPage);
 
     expect(seeded.projectId).toBe(workspace.id);
-    expect(seeded.seed).toBe("saved-route");
+    expect(seeded.seed).toBe("origin");
     expect(seeded.cursor).toBe(seeded.stations.length - 1);
-    expect(seeded.stations.at(-1)).toMatchObject({ canonicalId: "note:source-note", pageId: targetPage.id, current: true });
+    expect(seeded.stations.at(-1)).toMatchObject({ canonicalId: "note:source-note", pageId: targetPage.id, pageOrdinal: 1, current: true });
     expect(seeded.transitions.every((transition) => transition.mode === "saved-link")).toBe(true);
 
     const otherProject = appendProjectTrace(seeded, noteNavigation("capture-note", "capture-1", "filesystem", "direct-open"), "other-project");
     expect(otherProject.projectId).toBe("other-project");
     expect(otherProject.stations).toHaveLength(1);
     expect(otherProject.stations[0].canonicalId).toBe("note:capture-note");
+  });
+
+  it("retains the source-page ordinal for earlier stops and the open-page ordinal for the current stop", () => {
+    const workspace = structuredClone(starterWorkspace);
+    const source = workspace.notes.find((note) => note.id === "source-note")!;
+    const durable = seedTraceFromOrigin(workspace, workspace.id, source, source.pages[1]);
+    expect(durable.stations.map((station) => station.pageOrdinal)).toEqual([1, 1, 2]);
+
+    const systems = workspace.notes.find((note) => note.id === "systems-note")!;
+    let contextual = appendProjectTrace(undefined, noteNavigation(systems.id, systems.pages[1].id, "filesystem", "direct-open"), workspace.id);
+    contextual = appendProjectTrace(contextual, noteNavigation(source.id, source.pages[0].id, "saved-link", "followed-link"), workspace.id);
+    expect(contextual.stations.map((station) => station.pageOrdinal)).toEqual([2, 1]);
+  });
+
+  it("keeps an origin unavailable when its link is repaired to a different target note", () => {
+    const workspace = structuredClone(starterWorkspace);
+    const target = workspace.notes.find((note) => note.id === "source-note")!;
+    const origin = workspace.links.find((link) => link.id === target.originLinkId)!;
+    origin.target = { kind: "page", id: "systems-1", noteId: "systems-note", pageId: "systems-1" };
+
+    const trace = seedTraceFromOrigin(workspace, workspace.id, target, target.pages[0]);
+
+    expect(trace.originUnavailable).toBe(true);
+    expect(trace.stations.map((station) => station.canonicalId)).toEqual(["note:source-note"]);
   });
 
   it("keeps folder and file stations first-class with stable canonical IDs", () => {

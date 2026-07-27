@@ -1,5 +1,168 @@
 # Lattice V1 project plan
 
+## Proposed work: living References map
+
+- [x] Confirm that the existing stable, directed `LinkRecord` model can drive a generated workspace graph
+- [x] Identify note-level aggregation as the readable default for object- and page-level connections
+- [ ] Define the map interaction and visual specification, including hub sizing, filters, broken links, focus, search, and reduced motion
+- [ ] Add a pure bounded graph-projection model with deterministic nodes, aggregated edges, degrees, components, and endpoint metadata
+- [ ] Build a full-workspace References destination with incremental force layout, pan/zoom, selection, and navigation
+- [ ] Redirect the Dashboard References control to the map while retaining repair and unlink access
+- [ ] Add model, interaction, accessibility, performance, and visual regressions
+- [ ] Complete automated and live browser verification
+
+Feasibility review on 2026-07-27 confirmed that this feature does not require a
+workspace-schema change for its first version. The existing link table already
+stores stable typed source and target references, direction, context, creation
+time, and broken state. A graph projection can therefore be derived whenever
+the workspace changes. To prevent object-level links from overwhelming the
+view, the default map should collapse note-owned page, text, shape, stroke,
+region, image, and PDF endpoints into their owning note; standalone files and
+folders can remain first-class nodes, and selecting an edge can expose its
+precise endpoint records. Node size should use a bounded degree scale rather
+than raw growth, parallel links should share one visible edge with a count, and
+self-links, broken endpoints, isolated nodes, dense components, and motion
+preferences need explicit treatments. A dedicated full-workspace destination
+is preferable to embedding the map in the small Dashboard card. The current
+References inspector remains the detailed repair surface until equivalent
+repair actions are intentionally added to the map.
+
+The 2026-07-27 hand-drawn concept establishes the intended spatial behavior: a
+large connected hub radiates to first-hop nodes; any of those nodes may become
+a smaller local hub with second- and later-hop branches. Nodes and connecting
+lines should be inserted, removed, resized, and re-spaced as links change. This
+is a graph-depth presentation rather than a fixed hierarchy: branches may merge,
+point back to an earlier node, or form cycles, and the layout must accommodate
+those cases without duplicating the underlying workspace item.
+
+There is no reserved `Main` node or single required root. Every node uses the
+real title of its note, canvas, file, folder, or external destination. Several
+high-degree items may appear as peer hubs, and disconnected link components may
+each have their own largest hub. Hub prominence is calculated from workspace
+connections and can change as links are authored or removed; selecting a node
+may temporarily center the view without changing its underlying graph status.
+
+## Current work: move Trash into the file system
+
+- [x] Remove Trash from the note settings inspector
+- [x] Add Trash as a dedicated file-system destination with a breadcrumb and item count
+- [x] Keep restore and permanent-delete actions available for every trashed item
+- [x] Add a focused UI regression and complete type and production-build verification
+
+Trash is now a dedicated destination in the Finder-style file system rather
+than a note-settings tab. It appears alongside workspace folders, preserves the
+existing trash data model, and presents each deleted item with Restore and
+Delete permanently actions. The Workspace sheet’s Trash shortcut now opens
+that destination directly. Verification completed on 2026-07-27: the focused
+Workspace UI suite passed 57/57 tests, TypeScript passed, and the production
+build completed successfully.
+
+## Current work: truthful repeated markers in Current Path
+
+- [x] Mark only the second and later occurrence of the same canonical item in the displayed active trail
+- [x] Keep the marker independent of Saved Paths, alternate-route selection, route counts, and cycle/parallel route UI
+- [x] Preserve note page-number metadata and cover the model and panel behavior with focused regressions
+
+The simplified Current Path panel derives `Repeated` directly from earlier
+canonical stations in its one displayed origin/contextual trail. It therefore
+marks actual revisits only, while retaining each note station's `Page N` line
+and without reintroducing any alternate-route or cycle presentation.
+
+## Current work: focal-point-preserving canvas wheel and gesture zoom
+
+- [x] Preserve the world point beneath the pointer through every canvas zoom change
+- [x] Preserve the viewport-center world point for zoom buttons and exact percentage entry
+- [x] Support coarse mouse-wheel zoom and modifier-backed trackpad pinch zoom
+- [x] Retain fine two-finger trackpad scrolling as canvas pan
+- [x] Accumulate rapid wheel events from the latest viewport and preserve the 20–250% limits
+- [x] Contain recognized canvas zoom gestures at their limit so they cannot spill into browser/page zoom
+- [x] Complete automated and live browser verification
+
+Canvas zoom now uses one tested viewport transform rather than fixed percentage
+steps. Ordinary coarse wheel input and browser pinch gestures zoom continuously
+around the pointer, while fine unmodified two-finger scrolling still pans. The
+implementation keeps a synchronous viewport snapshot so high-frequency events
+compose without jumping back to a stale render, which is especially important
+when zooming in from a distant 20% view. Because Safari exposes mouse wheels and
+trackpad scrolling through the same event family, the coarse/fine distinction is
+necessarily conservative; Ctrl/Command-wheel remains a reliable explicit zoom
+fallback for devices that emit unusual precision deltas.
+
+Verification completed on 2026-07-26: focused viewport, canvas UI, trace-model,
+and trace-panel coverage passed 26/26; TypeScript passed; the production build,
+both rendered-server checks, and all 239 Vitest tests across 22 files passed.
+ESLint reports zero errors and the same six pre-existing prototype warnings.
+Live testing in the in-app browser confirmed coarse wheel zoom from 82% to 133%,
+modifier-backed pinch zoom from 133% to 149%, and center-preserving button zoom
+from 50% to 60%. The measured pan changes retained the same pointer/viewport
+world coordinates. A temporary QA canvas was moved to recoverable Trash after
+the check.
+
+## Current work: page-number metadata in Current Path
+
+- [x] Carry each note station's 1-based page ordinal through origin and contextual trails
+- [x] Show exactly one restrained `Page N` line for note stations only
+- [x] Keep folder/file stations and all other trace metadata out of the secondary line
+- [x] Cover page-2 source semantics in durable and followed trails, including the rendered durable-origin trail
+- [x] Reserve mechanical rail spacing for wrapped titles, `Page N`, and `Current`
+- [x] Run focused UI/model/rail tests and TypeScript verification
+
+The Current Path panel now uses the stored page ordinal rather than a page title:
+for an earlier note station it identifies the page that originated that trail
+station's outgoing connection, while the current note identifies the open page.
+The same representation is populated by durable origin seeding, followed-link
+context, same-note page changes, saved-path previews, and trace repair.
+The rail's fixed station gaps were expanded so a wrapped connection title can
+stack with the page number and current indicator without running into the next
+station.
+
+Verification completed on 2026-07-26: 71 focused model, production-rail, and
+workspace UI tests passed; TypeScript passed; and the production build plus the
+two rendered-server checks passed. The focused UI regression uses a deliberately
+long origin source title and an origin link from page 2, asserting both the
+earlier source station and the current page-2 target render `Page 2`.
+Independent completion verification passed all 232 Vitest tests and ESLint with
+zero errors (the same six pre-existing prototype warnings remain). Live Safari
+verification in the Crypts of Kelemvor workspace confirmed each note station
+shows one restrained `Page 1` line, folder stations show none, and the wrapped
+Campaign Master title does not collide with the page metadata or Current badge.
+
+## Current work: simplify note provenance and current-path navigation
+
+- [x] Replace graph-reconstructed display routes with one immutable note-level origin pointer plus an ephemeral followed context trail
+- [x] Add schema-v4 `originLinkId` migration from v3, choosing the earliest valid inbound link and retaining broken pointers
+- [x] Tombstone explicit unlinks so later links cannot silently become a note's origin
+- [x] Use origin fallback for direct note opens and retain contextual trails through followed links, Back/Forward, and same-note page changes
+- [x] Reduce the directory bar to at most one immediate semantic predecessor and the expanded panel to one trail without route alternatives/counts/cycle/parallel UI
+- [x] Constrain and wrap long connection-station titles so the trail remains readable at narrow Safari widths
+- [x] Update focused model, storage, navigation, and UI regressions
+- [x] Complete TypeScript, lint, build, and full-suite verification
+
+The workspace schema is now v4. Each note has an optional `originLinkId` with
+three deliberate states: absent means eligible for its first valid inbound
+link, a string remains the assigned origin even while its endpoint is trashed
+and the link is broken, and `null` is an explicit-unlink tombstone. Migration
+from v3 sorts valid inbound links by `createdAt` and ID, assigns only the first,
+and never derives alternates. The visible path is either this durable origin
+chain or the current link-following context; navigation history owns the latter
+so Back/Forward restores it. Direct openings return to origin fallback, and a
+same-note page change updates the current station rather than resetting or
+duplicating it.
+
+Verification completed on 2026-07-26: focused origin/navigation/storage/UI
+coverage passed 118/118; TypeScript passed; the production build and rendered
+server checks passed; and the full Vitest suite passed 230/230. ESLint reports
+zero errors and the same six pre-existing unused-variable warnings in the
+navigation-trace prototype. Independent review also added endpoint validation
+so repairing an origin link to another target leaves the original note's
+provenance unavailable instead of silently redirecting it. Live production
+browser verification confirmed the origin rail paints correctly, the directory
+bar exposes only one immediate predecessor, a followed inbound link replaces
+that contextual predecessor, Back restores the origin trail, and no route
+selector or console error remains. A follow-up Safari check with the Crypts of
+Kelemvor workspace confirmed long connection titles wrap inside the rail instead
+of being clipped by the panel's right edge.
+
 ## Current work: tweaks and fine-tuning
 
 - [x] Create a dedicated Downloads worktree from the latest `main`

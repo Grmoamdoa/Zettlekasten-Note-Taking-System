@@ -17,6 +17,7 @@ export const starterWorkspace: WorkspaceDocument = {
   notes: [
     {
       id: "systems-note", title: "A system for connected thought", folderId: "folder-knowledge",
+      originLinkId: "link-2",
       mode: "notebook", font: "Inter", lineHeight: 1.65, updatedAt: "2026-07-10T00:00:00.000Z",
       canvas: { panX: 20, panY: 35, zoom: 0.82 },
       pages: [
@@ -48,6 +49,7 @@ export const starterWorkspace: WorkspaceDocument = {
     },
     {
       id: "source-note", title: "Source material & excerpts", folderId: "folder-sources",
+      originLinkId: "link-1",
       mode: "notebook", font: "Source Serif 4", lineHeight: 1.7, updatedAt: "2026-07-09T23:48:00.000Z",
       canvas: { panX: 0, panY: 0, zoom: 0.82 },
       pages: [

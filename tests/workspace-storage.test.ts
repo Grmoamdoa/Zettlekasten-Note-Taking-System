@@ -3,7 +3,7 @@ import "fake-indexeddb/auto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { starterWorkspace } from "../app/starter-workspace";
-import { isWorkspaceDocument, migrateLegacyWorkspace, migrateWorkspaceV2, WORKSPACE_SCHEMA_VERSION } from "../app/workspace-model";
+import { isWorkspaceDocument, migrateLegacyWorkspace, migrateWorkspaceV2, migrateWorkspaceV3, WORKSPACE_SCHEMA_VERSION } from "../app/workspace-model";
 import { createWorkspaceStorage, LATTICE_GZIP_MIME } from "../app/workspace-storage";
 import { applyTemplateLayout, createTemplateField, saveTemplateLayout } from "../app/template-layout-model";
 
@@ -14,6 +14,7 @@ const makeStorage = (name: string) => createWorkspaceStorage({
   migrations: [
     { from: 1, to: WORKSPACE_SCHEMA_VERSION, migrate: migrateLegacyWorkspace },
     { from: 2, to: WORKSPACE_SCHEMA_VERSION, migrate: migrateWorkspaceV2 },
+    { from: 3, to: WORKSPACE_SCHEMA_VERSION, migrate: migrateWorkspaceV3 },
   ],
 });
 

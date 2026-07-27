@@ -3,7 +3,7 @@ import { starterWorkspace } from "../app/starter-workspace";
 import {
   addNotebookTemplate, applyNotebookTemplate, expandNotebookTemplatePages, backlinksFor, commitHistory, createEmptyNote, createFolder, createPage,
   createHistory, createNoteInWorkspace, deriveLinkedNoteTitle, directOutgoingFor, duplicatePage, ensureWorkspaceDefaults, getDefaultFolderId,
-  getFolderName, isWorkspaceDocument, linkedNotePathFor, linkedNotePathsFor, linkedNotesAwaitingContent, migrateLegacyWorkspace, moveFile, moveFolder, moveNote, moveWorkspaceItems, newestNotebookTemplates, normalizeNoteTitle, normalizeWebLink, redoHistory, renameFile,
+  assignUnassignedNoteOrigins, getFolderName, isWorkspaceDocument, linkedNotePathFor, linkedNotePathsFor, linkedNotesAwaitingContent, migrateLegacyWorkspace, migrateWorkspaceV3, moveFile, moveFolder, moveNote, moveWorkspaceItems, newestNotebookTemplates, normalizeNoteTitle, normalizeWebLink, redoHistory, renameFile,
   reorderPage, renumberOrdinalPageTitles, restoreTrashItem, trashFile, trashFolder, trashPage, undoHistory,
   unlinkWorkspaceLink, unwrapInlineLink, outgoingFor, validateWorkspaceMove, webLinkLabel, WORKSPACE_SCHEMA_VERSION,
 } from "../app/workspace-model";
@@ -492,6 +492,23 @@ describe("workspace model", () => {
     expect(migrated.notes[0].pages[0].blocks[0].html).toContain("Hello");
     expect(migrated.notes[0].pages[0].blocks[0].lineHeight).toBe(1.8);
     expect(migrated.folders.some((folder) => folder.name === "Inbox")).toBe(true);
+  });
+
+  it("assigns the earliest valid inbound link once and tombstones it after unlink", () => {
+    const workspace = structuredClone(starterWorkspace);
+    const target = workspace.notes.find((note) => note.id === "source-note")!;
+    delete target.originLinkId;
+    workspace.links.push({ id: "later-source", source: { kind: "page", id: "capture-1", noteId: "capture-note", pageId: "capture-1" }, target: { kind: "page", id: "source-1", noteId: "source-note", pageId: "source-1" }, label: "Later", context: "", createdAt: "2026-07-12T00:00:00.000Z" });
+    const assigned = assignUnassignedNoteOrigins(workspace);
+    expect(assigned.notes.find((note) => note.id === "source-note")?.originLinkId).toBe("link-1");
+    const unlinked = unlinkWorkspaceLink(assigned, "link-1");
+    expect(unlinked.notes.find((note) => note.id === "source-note")?.originLinkId).toBeNull();
+    expect(assignUnassignedNoteOrigins(unlinked).notes.find((note) => note.id === "source-note")?.originLinkId).toBeNull();
+
+    const v3 = structuredClone(workspace) as unknown as { schemaVersion: number; notes: typeof workspace.notes; links: typeof workspace.links };
+    v3.schemaVersion = 3;
+    delete v3.notes.find((note) => note.id === "source-note")!.originLinkId;
+    expect(migrateWorkspaceV3(v3).notes.find((note) => note.id === "source-note")?.originLinkId).toBe("link-1");
   });
 
   it("keeps legacy Inbox content while new workspaces start without an Inbox", () => {
