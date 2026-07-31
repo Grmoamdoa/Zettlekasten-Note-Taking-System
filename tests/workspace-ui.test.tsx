@@ -58,6 +58,31 @@ describe("workspace interactions", () => {
     expect(screen.getByRole("tab", { name: "Search" })).toHaveAttribute("aria-selected", "true");
   });
 
+  it("opens References as a history-aware living map and navigates from its real item titles", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    const destinations = await screen.findByRole("region", { name: "Workspace at a glance" });
+
+    await user.click(within(destinations).getByRole("button", { name: /References/ }));
+    expect(await screen.findByRole("heading", { name: "Workspace link map", level: 1 })).toBeInTheDocument();
+    expect(within(screen.getByRole("navigation", { name: "Current location" })).getByRole("button", { name: "References" })).toBeInTheDocument();
+    const accessibility = await axe.run(document.body, { resultTypes: ["violations"] });
+    expect(accessibility.violations.filter((violation) => violation.impact === "serious" || violation.impact === "critical")).toEqual([]);
+
+    const items = screen.getByRole("navigation", { name: "Map items" });
+    await user.click(within(items).getByRole("button", { name: /A system for connected thought/ }));
+    await user.click(screen.getByRole("button", { name: "Open" }));
+    expect(await screen.findByTestId("note-stage")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Workspace link map" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId("back-button"));
+    expect(await screen.findByRole("heading", { name: "Workspace link map", level: 1 })).toBeInTheDocument();
+    await user.click(screen.getByTestId("back-button"));
+    expect(await screen.findByRole("heading", { name: "Welcome back.", level: 1 })).toBeInTheDocument();
+    await user.click(screen.getByTestId("forward-button"));
+    expect(await screen.findByRole("heading", { name: "Workspace link map", level: 1 })).toBeInTheDocument();
+  });
+
   it("creates pages and exposes complete keyboard-accessible panels", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
@@ -940,6 +965,32 @@ describe("workspace interactions", () => {
     await user.keyboard("{Enter}");
     const keyboardExplorer = await screen.findByRole("region", { name: "File system" });
     expect(within(keyboardExplorer).getByRole("gridcell", { name: "direct-source.txt" })).toHaveClass("selected");
+  });
+
+  it("moves the full selected file set to Trash when Delete is pressed on one file", async () => {
+    const workspace = structuredClone(starterWorkspace);
+    workspace.files.push(
+      { id: "selected-file-a", folderId: "folder-sources", assetId: "asset-selected-a", name: "selected-a.txt", mime: "text/plain", size: 128, updatedAt: "2026-07-17T00:00:00.000Z" },
+      { id: "selected-file-b", folderId: "folder-sources", assetId: "asset-selected-b", name: "selected-b.txt", mime: "text/plain", size: 256, updatedAt: "2026-07-17T00:00:00.000Z" },
+    );
+    await workspaceStorage.saveWorkspace(workspace);
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await openSystemNote(user);
+    await user.click(within(screen.getByRole("region", { name: "Locations" })).getByRole("button", { name: "All Files" }));
+
+    const explorer = await screen.findByRole("region", { name: "File system" });
+    const first = within(explorer).getByRole("gridcell", { name: "selected-a.txt" });
+    const second = within(explorer).getByRole("gridcell", { name: "selected-b.txt" });
+    fireEvent.click(first, { ctrlKey: true });
+    fireEvent.click(second, { ctrlKey: true });
+    expect(within(explorer).getByRole("gridcell", { name: "selected-a.txt" })).toHaveClass("selected");
+    expect(within(explorer).getByRole("gridcell", { name: "selected-b.txt" })).toHaveClass("selected");
+
+    within(explorer).getByRole("gridcell", { name: "selected-b.txt" }).focus();
+    await user.keyboard("{Delete}");
+    await waitFor(() => expect(within(explorer).queryByRole("gridcell", { name: "selected-a.txt" })).not.toBeInTheDocument());
+    expect(within(explorer).queryByRole("gridcell", { name: "selected-b.txt" })).not.toBeInTheDocument();
   });
 
 

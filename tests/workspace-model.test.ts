@@ -4,7 +4,7 @@ import {
   addNotebookTemplate, applyNotebookTemplate, expandNotebookTemplatePages, backlinksFor, commitHistory, createEmptyNote, createFolder, createPage,
   createHistory, createNoteInWorkspace, deriveLinkedNoteTitle, directOutgoingFor, duplicatePage, ensureWorkspaceDefaults, getDefaultFolderId,
   assignUnassignedNoteOrigins, getFolderName, isWorkspaceDocument, linkedNotePathFor, linkedNotePathsFor, linkedNotesAwaitingContent, migrateLegacyWorkspace, migrateWorkspaceV3, moveFile, moveFolder, moveNote, moveWorkspaceItems, newestNotebookTemplates, normalizeNoteTitle, normalizeWebLink, redoHistory, renameFile,
-  reorderPage, renumberOrdinalPageTitles, restoreTrashItem, trashFile, trashFolder, trashPage, undoHistory,
+  reorderPage, renumberOrdinalPageTitles, restoreTrashItem, trashFile, trashFolder, trashPage, trashWorkspaceItems, undoHistory,
   unlinkWorkspaceLink, unwrapInlineLink, outgoingFor, validateWorkspaceMove, webLinkLabel, WORKSPACE_SCHEMA_VERSION,
 } from "../app/workspace-model";
 import { axisAlignedBounds, filterWrapExclusionsByTextPixels, rectangularTextWrapExclusions } from "../app/text-layout";
@@ -484,6 +484,20 @@ describe("workspace model", () => {
     const folderRestored = restoreTrashItem(folderTrashed, folderTrashed.trash.at(-1)!.id);
     expect(folderRestored.folders.some((folder) => folder.id === "folder-knowledge")).toBe(true);
     expect(folderRestored.files.some((item) => item.id === file.id)).toBe(true);
+  });
+
+  it("trashes every item in an explorer multi-selection", () => {
+    const files = [
+      { id: "file-a", folderId: "folder-sources", assetId: "asset-a", name: "a.txt", mime: "text/plain", size: 12, updatedAt: "2026-07-10T00:00:00.000Z" },
+      { id: "file-b", folderId: "folder-sources", assetId: "asset-b", name: "b.txt", mime: "text/plain", size: 24, updatedAt: "2026-07-10T00:00:00.000Z" },
+    ];
+    const selected = trashWorkspaceItems({ ...structuredClone(starterWorkspace), files }, [
+      { kind: "file", id: "file-a" },
+      { kind: "file", id: "file-b" },
+    ]);
+
+    expect(selected.files).toEqual([]);
+    expect(selected.trash.filter((item) => item.kind === "file").map((item) => (item.data as typeof files[number]).id)).toEqual(["file-a", "file-b"]);
   });
 
   it("migrates legacy notes and plain text into the current workspace schema", () => {

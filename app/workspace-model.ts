@@ -1040,6 +1040,23 @@ export function trashNote(workspace: WorkspaceDocument, noteId: string): Workspa
   };
 }
 
+/** Trash a selected explorer set as one state transition, preserving each item's existing restore semantics. */
+export function trashWorkspaceItems(workspace: WorkspaceDocument, refs: WorkspaceItemRef[]): WorkspaceDocument {
+  const items = [...new Map(refs.map((ref) => [itemKey(ref), ref])).values()];
+  // Folders must be processed first so a selected folder owns its descendants
+  // in one folder-trash payload instead of leaving duplicate child entries.
+  const ordered = [
+    ...items.filter((item) => item.kind === "folder"),
+    ...items.filter((item) => item.kind === "note"),
+    ...items.filter((item) => item.kind === "file"),
+  ];
+  return ordered.reduce((current, item) => {
+    if (item.kind === "folder") return trashFolder(current, item.id);
+    if (item.kind === "note") return trashNote(current, item.id);
+    return trashFile(current, item.id);
+  }, workspace);
+}
+
 export function restoreTrashItem(workspace: WorkspaceDocument, trashId: string): WorkspaceDocument {
   const item = workspace.trash.find((candidate) => candidate.id === trashId);
   if (!item) return workspace;

@@ -1,15 +1,29 @@
 # Lattice V1 project plan
 
-## Proposed work: living References map
+## Completed maintenance: explorer multi-selection deletion
+
+- [x] Route Delete/Backspace and explorer delete actions through the full current selection
+- [x] Preserve folder subtree trashing, note safety, link breakage, and restore semantics
+- [x] Add model and UI regressions for deleting multiple selected files
+- [x] Run focused and full verification
+
+The explorer previously applied deletion only to the focused row even when
+other files were selected. The selection-aware path now trashes the complete
+selected set as one workspace update and clears the selection afterward, while
+single-item deletion keeps its existing behavior. Verification passed all 255
+Vitest tests, both rendered checks, and the production build; ESLint passed
+with six pre-existing prototype warnings and no errors.
+
+## Current work: living References map
 
 - [x] Confirm that the existing stable, directed `LinkRecord` model can drive a generated workspace graph
 - [x] Identify note-level aggregation as the readable default for object- and page-level connections
-- [ ] Define the map interaction and visual specification, including hub sizing, filters, broken links, focus, search, and reduced motion
-- [ ] Add a pure bounded graph-projection model with deterministic nodes, aggregated edges, degrees, components, and endpoint metadata
-- [ ] Build a full-workspace References destination with incremental force layout, pan/zoom, selection, and navigation
-- [ ] Redirect the Dashboard References control to the map while retaining repair and unlink access
-- [ ] Add model, interaction, accessibility, performance, and visual regressions
-- [ ] Complete automated and live browser verification
+- [x] Define the map interaction and visual specification, including hub sizing, filters, broken links, focus, search, and reduced motion
+- [x] Add a pure bounded graph-projection model with deterministic nodes, aggregated edges, degrees, components, and endpoint metadata
+- [x] Build a full-workspace References destination with incremental force layout, pan/zoom, selection, and navigation
+- [x] Redirect the Dashboard References control to the map while retaining repair and unlink access
+- [x] Add model, interaction, accessibility, and performance regressions
+- [x] Complete automated and live browser verification
 
 Feasibility review on 2026-07-27 confirmed that this feature does not require a
 workspace-schema change for its first version. The existing link table already
@@ -41,6 +55,25 @@ high-degree items may appear as peer hubs, and disconnected link components may
 each have their own largest hub. Hub prominence is calculated from workspace
 connections and can change as links are authored or removed; selecting a node
 may temporarily center the view without changing its underlying graph status.
+
+Implementation on 2026-07-27 adds a dedicated history-aware `References`
+workspace destination. A pure graph projection rolls note-owned page and object
+endpoints into their real note or canvas, keeps folders, standalone files, web
+sources, and missing endpoints explicit, groups parallel directed links, and
+calculates degrees, hub weights, and disconnected components deterministically.
+The SVG map uses a dependency-free incremental force layout with stable seeded
+positions, neighbour-based insertion, collision spacing, component separation,
+and bounded animation frames. It provides pan, zoom, reset, search, broken and
+external filters, one- or two-hop focus, keyboard-accessible item navigation,
+selection details, real item opening, and per-link repair/removal controls.
+Back and Forward restore the map as a first-class location. Verification on
+2026-07-27 passed TypeScript, the production build, both server-render checks,
+all 253 Vitest tests across 25 files, and ESLint with zero errors and the same
+six pre-existing prototype warnings. Live in-app browser verification confirmed
+that the Dashboard opens a three-node/two-edge generated starter map, selecting
+and opening a real titled node enters the correct note, Back restores References,
+the current-location crumb remains truthful, and the checked session reports no
+console errors. The live map is left open for the user's final visual inspection.
 
 ## Current work: move Trash into the file system
 
@@ -166,15 +199,25 @@ of being clipped by the panel's right edge.
 ## Current work: tweaks and fine-tuning
 
 - [x] Create a dedicated Downloads worktree from the latest `main`
-- [ ] Collect and implement the requested interface and workflow refinements
-- [ ] Add focused regressions for behavior changes
-- [ ] Complete visual and automated verification before integration
+- [x] Implement the living References map as a history-aware workspace destination
+- [x] Make explorer Delete/Backspace and delete actions honor the full multi-selection
+- [x] Add focused graph, layout, map-interaction, model, and workspace regressions
+- [x] Complete visual and automated verification before integration
 
 Started on 2026-07-26 in
 `/Users/gregggeorge/Downloads/Zettlekasten Note Taking System-tweaks` on
 `codex/tweaks-and-fine-tuning`, based on `main` at `b26b23d`. The worktree is
-isolated and ready for iterative adjustments; the specific refinement list will
-be recorded here as it is defined.
+isolated and contains the completed refinement batch: a generated References
+map with deterministic graph projection, bounded layout, filters, focus,
+navigation, broken-link repair/removal access, and keyboard interaction, plus
+selection-aware explorer trashing that preserves the existing folder, note,
+link, and restore semantics. The remaining next step is to commit this batch
+from this worktree and integrate it through the requested Git workflow.
+
+Final verification on 2026-07-30 passed `npm test` (production build, both
+rendered checks, and 255 Vitest tests across 25 files), `npx tsc --noEmit`, and
+`npm run lint` with zero errors and the same six pre-existing prototype
+warnings.
 
 ## Current work: protect directory navigation from Workspace sheet auto-reveal
 
