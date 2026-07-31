@@ -942,6 +942,32 @@ describe("workspace interactions", () => {
     expect(within(keyboardExplorer).getByRole("gridcell", { name: "direct-source.txt" })).toHaveClass("selected");
   });
 
+  it("moves the full selected file set to Trash when Delete is pressed on one file", async () => {
+    const workspace = structuredClone(starterWorkspace);
+    workspace.files.push(
+      { id: "selected-file-a", folderId: "folder-sources", assetId: "asset-selected-a", name: "selected-a.txt", mime: "text/plain", size: 128, updatedAt: "2026-07-17T00:00:00.000Z" },
+      { id: "selected-file-b", folderId: "folder-sources", assetId: "asset-selected-b", name: "selected-b.txt", mime: "text/plain", size: 256, updatedAt: "2026-07-17T00:00:00.000Z" },
+    );
+    await workspaceStorage.saveWorkspace(workspace);
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await openSystemNote(user);
+    await user.click(within(screen.getByRole("region", { name: "Locations" })).getByRole("button", { name: "All Files" }));
+
+    const explorer = await screen.findByRole("region", { name: "File system" });
+    const first = within(explorer).getByRole("gridcell", { name: "selected-a.txt" });
+    const second = within(explorer).getByRole("gridcell", { name: "selected-b.txt" });
+    fireEvent.click(first, { ctrlKey: true });
+    fireEvent.click(second, { ctrlKey: true });
+    expect(within(explorer).getByRole("gridcell", { name: "selected-a.txt" })).toHaveClass("selected");
+    expect(within(explorer).getByRole("gridcell", { name: "selected-b.txt" })).toHaveClass("selected");
+
+    within(explorer).getByRole("gridcell", { name: "selected-b.txt" }).focus();
+    await user.keyboard("{Delete}");
+    await waitFor(() => expect(within(explorer).queryByRole("gridcell", { name: "selected-a.txt" })).not.toBeInTheDocument());
+    expect(within(explorer).queryByRole("gridcell", { name: "selected-b.txt" })).not.toBeInTheDocument();
+  });
+
 
   it("keeps page links visible while objects are selected and unlinks without deleting embedded text", async () => {
     const user = userEvent.setup();

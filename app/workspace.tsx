@@ -22,7 +22,7 @@ import {
   getDefaultFolderId, HistoryState, isWorkspaceDocument, ensureWorkspaceDefaults, assignUnassignedNoteOrigins, LinkRecord, migrateLegacyWorkspace, migrateWorkspaceV2, migrateWorkspaceV3, moveWorkspaceItems, normalizeNoteTitle,
   moveNote, Note, ObjectRef, outgoingFor, Page, PageTemplate, redoHistory, validateWorkspaceMove,
   deriveLinkedNoteTitle, linkedNotesAwaitingContent, newestNotebookTemplates, normalizeWebLink, NotebookTemplate, removeTrashItem, renameFile, renameFolder, renameNote, reorderPage, restoreTrashItem, stripHtml, TextBlock, webLinkLabel,
-  Transform, trashFile, trashFolder, trashNote, trashPage, undoHistory, unlinkWorkspaceLink,
+  Transform, trashFile, trashFolder, trashNote, trashPage, trashWorkspaceItems, undoHistory, unlinkWorkspaceLink,
   FolderTrashPayload, ViewMode, WORKSPACE_SCHEMA_VERSION, WorkspaceDocument, WorkspaceFile,
 } from "./workspace-model";
 import { AttachmentWrite, createWorkspaceStorage, dataUrlToBlob } from "./workspace-storage";
@@ -2329,6 +2329,25 @@ export function Workspace() {
   const itemsToMove = (ref: ExplorerRef) => isExplorerSelected(ref) && selectedExplorerItems.length
     ? selectedExplorerItems
     : [ref];
+  const deleteExplorerSelection = (ref: ExplorerRef) => {
+    const items = itemsToMove(ref);
+    if (items.length === 1) {
+      if (ref.kind === "folder") deleteFolder(ref.id);
+      else if (ref.kind === "note") removeNote(ref.id);
+      else removeFile(ref.id);
+      return;
+    }
+    if (items.some((item) => item.kind === "folder") && !window.confirm(`Move ${items.length} selected items and their folder contents to Trash?`)) return;
+    const next = trashWorkspaceItems(workspace, items);
+    if (next === workspace) { setToast("A workspace must keep at least one note or canvas."); return; }
+    applyWorkspace(() => next);
+    if (!next.notes.some((note) => note.id === activeNote.id)) {
+      const replacement = next.notes[0];
+      if (replacement) { setActiveNoteId(replacement.id); setActivePageId(replacement.pages[0].id); }
+    }
+    setSelectedExplorer(null);
+    setSelectedExplorerItems([]);
+  };
   const explorerItemName = (ref: ExplorerRef) => ref.kind === "folder"
     ? workspace.folders.find((item) => item.id === ref.id)?.name
     : ref.kind === "note"
@@ -2600,9 +2619,7 @@ export function Workspace() {
     if (event.key === "F2") { event.preventDefault(); beginExplorerRename(ref, name); }
     if (event.key === "Delete" || event.key === "Backspace") {
       event.preventDefault();
-      if (ref.kind === "folder") deleteFolder(ref.id);
-      else if (ref.kind === "note") removeNote(ref.id);
-      else removeFile(ref.id);
+      deleteExplorerSelection(ref);
     }
   };
 
@@ -2677,7 +2694,7 @@ export function Workspace() {
               { label: `Link from ${note.title}`, text: "Create link", icon: <Link2 size={14} />, run: () => setLinkDraft({ source: { kind: "note", id: note.id, noteId: note.id } }) },
               { label: `Rename ${note.title}`, text: "Rename", icon: <Type size={14} />, run: () => beginExplorerRename(ref, note.title) },
               { label: `Move ${note.title}`, text: "Move", icon: <FolderInput size={14} />, run: () => openExplorerMoveDialog(itemsToMove(ref)) },
-              { label: `Move ${note.title} to Trash`, text: "Move to Trash", icon: <Trash2 size={14} />, run: () => removeNote(note.id) },
+              { label: `Move ${note.title} to Trash`, text: "Move to Trash", icon: <Trash2 size={14} />, run: () => deleteExplorerSelection(ref) },
             ])}
           </div>; })}
           {files.map((file) => { const ref: ExplorerRef = { kind: "file", id: file.id }; const isSelected = isExplorerSelected(ref); const traceNavigation = traceNavigationForFile(workspace, file); return <div role="treeitem" aria-selected={isSelected} className={`file-row-shell explorer-row ${isSelected ? "selected" : ""}`} key={file.id} style={{ paddingLeft: 25 + depth * 12 }} tabIndex={isSelected ? 0 : -1} draggable onDragStart={(event) => startExplorerDrag(event, ref)} onDragEnd={() => { setDraggedExplorer(null); setDraggedExplorerItems([]); }} onClick={(event) => { if (event.metaKey || event.ctrlKey) selectExplorerItem(ref, true); else openFileSystem(file.folderId, ref, true, "all", true, traceNavigation); }} onKeyDown={(event) => { explorerKeyDown(event, ref, file.name); if (event.key === "Enter") openFileSystem(file.folderId, ref, true, "all", true, traceNavigation); }}>
@@ -2685,7 +2702,7 @@ export function Workspace() {
               { label: `Link from ${file.name}`, text: "Create link", icon: <Link2 size={14} />, run: () => setLinkDraft({ source: { kind: "file", id: file.id } }) },
               { label: `Rename ${file.name}`, text: "Rename", icon: <Type size={14} />, run: () => beginExplorerRename(ref, file.name) },
               { label: `Move ${file.name}`, text: "Move", icon: <FolderInput size={14} />, run: () => openExplorerMoveDialog(itemsToMove(ref)) },
-              { label: `Delete ${file.name}`, text: "Delete", icon: <Trash2 size={14} />, run: () => removeFile(file.id) },
+              { label: `Delete ${file.name}`, text: "Delete", icon: <Trash2 size={14} />, run: () => deleteExplorerSelection(ref) },
             ])}
           </div>; })}
         </div>}
@@ -2784,7 +2801,7 @@ export function Workspace() {
       {explorerActions(ref, name, [
         { label: `Rename ${name}`, text: "Rename", icon: <Type size={14} />, run: () => beginExplorerRename(ref, name) },
         { label: `Move ${name}`, text: "Move", icon: <FolderInput size={14} />, run: () => openExplorerMoveDialog(itemsToMove(ref)) },
-        ...(ref.kind === "folder" && workspace.folders.find((folder) => folder.id === ref.id)?.systemRole ? [] : [{ label: ref.kind === "note" ? `Move ${name} to Trash` : `Delete ${name}`, text: ref.kind === "note" ? "Move to Trash" : "Delete", icon: <Trash2 size={14} />, run: () => ref.kind === "folder" ? deleteFolder(ref.id) : ref.kind === "note" ? removeNote(ref.id) : removeFile(ref.id) }]),
+        ...(ref.kind === "folder" && workspace.folders.find((folder) => folder.id === ref.id)?.systemRole ? [] : [{ label: ref.kind === "note" ? `Move ${name} to Trash` : `Delete ${name}`, text: ref.kind === "note" ? "Move to Trash" : "Delete", icon: <Trash2 size={14} />, run: () => deleteExplorerSelection(ref) }]),
       ])}
     </div>
   );

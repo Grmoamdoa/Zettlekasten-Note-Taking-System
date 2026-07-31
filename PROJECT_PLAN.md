@@ -1,6 +1,21 @@
 # Lattice V1 project plan
 
-## Proposed work: living References map
+## Current maintenance: explorer multi-selection deletion
+
+- [x] Route Delete/Backspace from a focused explorer item through the full current multi-selection
+- [x] Preserve folder subtree trashing, note safety, link breakage, and restore semantics
+- [x] Add model and UI regressions for deleting multiple selected files
+- [x] Run focused verification, full verification as practical, and commit the fix
+
+The explorer previously applied Delete/Backspace only to the focused row even
+when other files were selected. The selection-aware deletion path now performs
+one workspace update for the complete selected set, while single-item actions
+retain their existing behavior. Focused model/UI/folder-navigation coverage
+passed 113/113, the full suite passed 255/255, TypeScript and the production
+build passed, and ESLint reported zero errors with its six pre-existing
+prototype warnings.
+
+## Current work: living References map
 
 - [x] Confirm that the existing stable, directed `LinkRecord` model can drive a generated workspace graph
 - [x] Identify note-level aggregation as the readable default for object- and page-level connections
