@@ -9,6 +9,9 @@ export type TextWrapExclusion = {
   height: number;
 };
 
+/** Keep image-adjacent text columns readable before flowing below the image. */
+export const MINIMUM_WRAP_COLUMN_WIDTH = 140;
+
 export type TextPixelRect = { left: number; top: number; right: number; bottom: number };
 export type TextSlice = { start: number; end: number };
 
@@ -107,27 +110,32 @@ export function rectangularTextWrapExclusions(page: Page, block: TextBlock): Tex
     right: block.x + block.width - blockChrome - blockPadding.right,
     bottom: block.y + block.height - blockChrome - blockPadding.bottom,
   };
-  const obstacles: Transform[] = [
-    ...page.blocks.filter((item) => item.id !== block.id && stripHtml(item.html)),
-    ...page.attachments,
-    ...page.regions,
-  ];
+  const contentWidth = textBounds.right - textBounds.left;
+  const obstacles: Transform[] = page.attachments
+    .filter((attachment) => attachment.mime.toLowerCase().startsWith("image/"));
 
   return obstacles.flatMap((obstacle): TextWrapExclusion[] => {
     const visualObstacle = axisAlignedBounds(obstacle);
-    const left = Math.max(textBounds.left, visualObstacle.x - gap);
-    const right = Math.min(textBounds.right, visualObstacle.x + visualObstacle.width + gap);
+    const obstacleLeft = visualObstacle.x - gap;
+    const obstacleRight = visualObstacle.x + visualObstacle.width + gap;
     const obstacleTop = visualObstacle.y - gap;
     const obstacleBottom = visualObstacle.y + visualObstacle.height + gap;
     const top = Math.max(textBounds.top, obstacleTop);
     // Keep the obstacle's real lower edge. Clipping it to the current block
     // height makes the generated float grow with the block it is measuring.
-    if (right <= left || obstacleTop >= textBounds.bottom || obstacleBottom <= top) return [];
-    const side = (left + right) / 2 <= (textBounds.left + textBounds.right) / 2 ? "left" : "right";
-    const rawWidth = side === "left" ? right - textBounds.left : textBounds.right - left;
+    if (obstacleRight <= textBounds.left || obstacleLeft >= textBounds.right || obstacleTop >= textBounds.bottom || obstacleBottom <= top) return [];
+    const candidates = [
+      { side: "left" as const, width: Math.max(0, Math.min(contentWidth, obstacleRight - textBounds.left)) },
+      { side: "right" as const, width: Math.max(0, Math.min(contentWidth, textBounds.right - obstacleLeft)) },
+    ].map((candidate) => ({ ...candidate, remaining: contentWidth - candidate.width }))
+      .filter((candidate) => candidate.width > 0 && candidate.remaining >= MINIMUM_WRAP_COLUMN_WIDTH)
+      .sort((first, second) => second.remaining - first.remaining);
+    const side = candidates[0];
     return [{
-      side,
-      width: Math.max(0, Math.min(rawWidth, textBounds.right - textBounds.left - 100)),
+      // A full-width shaped float blocks only this vertical slice, so authored
+      // text above the image stays in place and subsequent lines resume below.
+      side: side?.side ?? "left",
+      width: side?.width ?? contentWidth,
       top: top - textBounds.top,
       height: obstacleBottom - top,
     }];

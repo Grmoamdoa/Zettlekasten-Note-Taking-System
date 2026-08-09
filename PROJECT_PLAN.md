@@ -7,6 +7,471 @@
 
 Completed on 2026-07-26. The repository-level agent guidance now requires all work associated with a duplicate Git worktree to be performed only inside that worktree repository folder, without modifying the main repository folder.
 
+## Current design work: canvas feel, wrapping, link lasso, and portable size
+
+- [x] Audit the current line-spacing, zoom-control, text-wrap, link-lasso, and `.lattice` storage implementations
+- [x] Generate three comparable bottom-right zoom-control concepts in `design-concepts/zoom-controls/`
+- [x] Refine Zoom Disclosure into quieter fourth and fifth concepts with integrated shortcut annotations and a two-row open state
+- [x] Quantify current gzip/base64 behavior for text-heavy and binary-heavy portable workspaces
+- [x] Select a zoom direction or hybrid and define its collapsed, expanded, keyboard, focus, Notebook, and Canvas states
+- [x] Implement a more perceptible line-spacing scale while preserving custom numeric values and baseline behavior
+- [x] Replace the global wrap preference with page-scoped, image-only wrapping; exclude PDFs, text, regions, strokes, shapes, and template backgrounds
+- [ ] Decide whether text-box collision avoidance is manual guidance, an opt-in one-shot arrangement action, or continuous automatic geometry
+- [ ] Select a live lasso/link-drawing direction and define candidate feedback, counts, cancellation, accessibility, and legacy-region treatment
+- [x] Decide to retain the current `.lattice` v1 gzip/base64 container and original-asset policy for this pass; keep v2 and import-hardening notes as future options
+- [ ] Implement any later-approved link-lasso changes, then complete focused, full-suite, and live visual verification for that separate pass
+- [ ] Integrate this completed tweak branch into the live project from a task rooted in the main project directory
+
+Implementation checkpoint on 2026-08-09: line spacing remains a numeric value
+per text block and now presents four perceptibly distinct choices: Tight `1.3`,
+Normal `1.55`, Relaxed `1.85`, and Airy `2.15`. Existing values that do not
+match a preset remain selected through a generated `Current (value)` option,
+so legacy/custom authored typography is never coerced.
+
+Text wrapping is now a durable page-level setting in Page Settings rather than
+a workspace/localStorage preference. Only attachments with an image MIME type
+produce exclusions; other text boxes, shapes, PDFs, link regions, strokes, and
+template backgrounds do not. New and legacy pages default off, duplication
+copies the source page setting, and IndexedDB plus `.lattice` round trips retain
+it. Side selection preserves at least a 140px readable text column; if neither
+side can do so, a full-width shaped slice keeps text above the image in place
+and resumes it below. Existing temporary CSS floats, selection restoration,
+auto-grow safeguards, and canonical page geometry remain intact. Moving or
+notching the text-box frame itself remains the next separate spatial-layout
+decision.
+
+Combined verification on 2026-08-09 passed 160 focused model, storage, UI,
+geometry, and rich-text tests; TypeScript; ESLint with zero errors and the six
+existing navigation-prototype warnings; the production build; both rendered
+HTML checks; and the final 288 Vitest tests across 27 files. Live
+in-app-browser verification confirmed the four spacing choices, preservation of
+`Current (1.65)`, a page-local wrap toggle that remained independent across
+adjacent pages, the approved two-row zoom control at desktop and mobile sizes,
+and no console warnings or errors. The temporary live wrap toggle was returned
+to its original off state after verification.
+
+Zoom concept checkpoint on 2026-08-09: the approved direction is `Quiet
+Disclosure, two rows` (`design-concepts/zoom-controls/05-quiet-disclosure-two-row.png`).
+The resting control is an approximately 96×36px editable percentage trigger
+with a sibling chevron. Its open popover is one warm-white, lightly bordered
+card with exactly two rows: muted `⌘−`/`⌘+` annotations around a 1-point
+slider, then equal `Actual size` (`⌘0`) and contextual Fit actions. Notebook
+calls the action `Fit page`; Canvas calls it `Fit content`. `⌘E` is the approved
+application-level Fit shortcut and is prevented even while rich text has focus.
+The implementation is in `app/zoom-controls.tsx` and
+`app/zoom-geometry.ts`. Focused zoom tests pass, the full build/render/Vitest
+gate passes (288 tests), and live checks at 1280×720 and 390×844 found no
+console warnings or errors or collisions with the filmstrip, tool rail,
+inspector, or viewport edges. There is no remaining zoom-specific work.
+
+Fit Page follow-up on 2026-08-09: the first implementation treated the
+notebook's full 105px top and 178px bottom scrolling gutters as mandatory
+visible margins, making the fitted page smaller than necessary. Fit Page now
+uses a balanced fit-only frame (up to 64px top, 48px bottom, and 24px at each
+side, plus 12px breathing room) without changing the notebook's normal scroll
+layout. The complete page remains visible, but occupies materially more of the
+available viewport. The resting trigger's numeric field also now reserves only
+three character widths—the full `200` maximum—instead of a fixed 48px column,
+so two- and three-digit percentages sit as a balanced unit with the chevron
+rather than leaving a large blank area before the value.
+
+Integration handoff on 2026-08-09: the user chose to leave the current
+`.lattice` storage and compression architecture unchanged. The approved zoom
+concept README and final two-row reference are retained; four superseded
+generated concepts are omitted from the production handoff. This repository is
+being prepared as a tested commit on `codex/tweaks-and-fine-tuning`. The next
+step must occur from a separate task rooted in the live
+`Zettlekasten Note Taking System` directory: preserve that repository's
+existing `AGENTS.md` and planning update, fetch this local branch, reconcile the
+planning file, verify the integrated build, and only then consider publishing.
+Final handoff verification passed the production build, both rendered HTML
+checks, all 288 tests across 27 files, TypeScript, and ESLint with zero errors
+and the six existing navigation-prototype warnings.
+
+The current lasso is a blue dashed polygon with no live candidate feedback.
+The recommended visual base is a thin graphite live path with a cobalt start
+knot/end cap, temporary cobalt halos or underlines on selected candidates, and
+a cursor-adjacent `Link N items` capsule that transitions into destination
+choice on release. Selection semantics remain unchanged: text is
+character/word precise, shapes and imported objects are whole-object, and
+crossed drawing strokes are whole-stroke for newly authored links. Legacy
+clipped-stroke and polygon-region links remain readable but visibly distinct.
+
+Local editing storage already keeps workspace JSON and original attachment
+blobs in separate IndexedDB stores, which avoids base64 inflation during normal
+use. Portable v1 exports convert attachments to base64 data URLs and gzip the
+whole JSON. Gzip reduces the checked attachment-free example workspaces to
+roughly 13–15% of their JSON size and recovers nearly all base64 overhead for
+incompressible binary data, but it cannot materially shrink already-compressed
+JPEG, PNG, WebP, or PDF bytes. The immediate priority is therefore guardrails:
+reachable-asset export, duplicate/reference checks, compressed/decompressed and
+per-asset limits, bounded encoding concurrency, progress/cancel support, and an
+orphan scan. A v2 manifest-plus-raw-binary archive should then remove base64
+and lower peak memory while retaining indefinite v1 import and an explicit
+plain JSON v1 export for inspection or AI-authored workflows. Lossy image
+optimization must remain separate and opt-in; originals and PDFs should never
+be silently recompressed.
+
+Concept review: [`design-concepts/zoom-controls/README.md`](./design-concepts/zoom-controls/README.md)
+
+## Current work: page naming and editing reliability tweaks
+
+- [x] Use a linked note's backlink phrase as its first page title and visible page header
+- [x] Keep manual Page title edits synchronized with the visible page header
+- [x] Leave the notebook's bottom-left page-position control ordinal-only
+- [x] Keep Page settings closed until the user explicitly opens it
+- [x] Collapse workspace and link-destination note-name searches to one canonical page result per note
+- [x] Preserve grow-to-fit text-box dimensions when moving content that extends past a notebook page
+- [x] Preserve empty-list caret ownership while text-wrap exclusions are rebuilt
+- [x] Add focused regressions and complete full verification
+
+Completed on 2026-08-05. Page ordinals remain presentation
+metadata, while a linked note's derived phrase now names its first page. The
+inspector is opt-in, note-name searches no longer enumerate every page, moving
+an oversized grow field no longer invokes a size-reducing recovery clamp, and
+wrap-float rebuilds no longer translate an empty bullet caret back to the prior
+text offset. Live browser checks covered the closed-by-default inspector,
+canonical note search, linked page title/header naming, oversized text-box
+movement, and continued-list caret behavior. The production build and both
+rendered HTML checks passed; all 277 Vitest tests across 26 files passed;
+TypeScript passed; and ESLint reported zero errors with the same six existing
+prototype warnings.
+
+## Completed: reliable Enter and editable trailing list rows
+
+- [x] Recover a list item when the browser reports the caret between `li` children
+- [x] Preserve a real `<br>` caret host in every empty bullet or numbered item
+- [x] Give empty list items a stable minimum clickable height
+- [x] Include blank list-row boxes in wrapped text-block growth measurements
+- [x] Add focused regressions for boundary Enter and empty-item normalization
+- [x] Complete the full suite, build, lint, and diff verification
+
+Blank list entries could lose their caret placeholder and collapse to nearly no
+height. Wrapped text-block measurement also considered text glyphs but not
+trailing blank list boxes, allowing lower items to extend beyond the block's
+interactive bounds. Empty items now retain an editable DOM placeholder and a
+stable row height, participate in growth measurement, and recover list context
+when a browser exposes the caret at a list-child boundary.
+
+Verification completed on 2026-08-04: all 270 Vitest tests across 26 files and
+both rendered HTML checks passed; TypeScript and the production build passed;
+ESLint reported zero errors with the same six pre-existing prototype warnings;
+and `git diff --check` passed.
+
+## Completed: deterministic prospective formats and document-style lists
+
+- [x] Preserve the live collapsed caret across sequential inline-format commands
+- [x] Recover inline-format context when the caret sits just after a styled node
+- [x] Avoid publishing a no-op edit while Bold, Italic, or Underline is pending
+- [x] Derive authored inline and list state from the caret's DOM ancestry
+- [x] Restore visible bullet and decimal markers after the global CSS reset
+- [x] Add a deterministic paragraph/list fallback when native list commands are unavailable
+- [x] Support enabling a list in a completely empty editor before any text exists
+- [x] Handle Enter explicitly so populated items continue the list and empty items exit it
+- [x] Reassert the new-item caret after the controlled rich-text publication
+- [x] Cover paragraph conversion, list-type switching, toggle-off, and multi-paragraph grouping
+- [x] Verify sequential inline toggles and complete list typing/Enter behavior in a real browser
+- [x] Complete focused tests, the full suite, TypeScript, build, lint, and diff verification
+
+The formatting toolbar now preserves the browser's live collapsed selection
+instead of replacing it with an equivalent Range before every command. Pending
+Bold, Italic, and Underline states therefore compose independently before text
+is typed. A caret at the trailing boundary of styled text is normalized back to
+the equivalent text edge before a new inline command, so turning off one active
+style cannot accidentally invert the others. List controls retain native contenteditable behavior where available,
+with a DOM fallback that converts the caret paragraph or selected paragraphs
+into a real `ul`/`ol`, swaps list types, and toggles a list back to blocks.
+Explicit editor list styles restore bullets and numbers removed by the global
+CSS reset. Enter explicitly continues populated items and exits an empty item.
+
+Verification completed on 2026-08-04: live browser checks passed the exact
+Bold/Italic sequence, prospective empty-editor list creation, continued items,
+empty-item exit, paragraph conversion, and visible markers; the temporary QA
+content was removed afterward. The production build and both rendered HTML
+checks passed; all 267 Vitest tests across 26 files passed; TypeScript passed;
+ESLint reported zero errors with the same six pre-existing prototype warnings;
+and `git diff --check` passed.
+
+## Completed: centered formatting controls and visible Highlight state
+
+- [x] Center every text-format icon within its fixed toolbar control
+- [x] Expose Highlight through the same live pressed-state styling as the other text formats
+- [x] Add focused semantic and stylesheet regressions
+- [x] Complete focused tests, TypeScript, build, lint, and diff verification
+
+The formatting controls now use an explicit centered layout with no native
+button padding, so text glyphs and Lucide icons share the same visual center.
+Highlight state is derived from the caret or selection's inline background and
+reported through `aria-pressed`, allowing the established selected treatment to
+paint the highlighter control as well.
+
+Verification completed on 2026-08-04: the focused Workspace UI suite passed
+62/62; all 260 Vitest tests across 25 files and both rendered HTML checks
+passed; TypeScript and the production build passed; ESLint reported zero errors
+with the same six pre-existing prototype warnings; and `git diff --check`
+passed.
+
+## Completed: reliable prospective formatting toolbar state
+
+- [x] Let Bold, Italic, Underline, Bulleted list, and Numbered list activate at a collapsed caret before typing
+- [x] Keep toolbar commands and saved selections scoped to the active editor/block, including keyboard toolbar activation
+- [x] Recompute toggle state from caret and selection changes, including toggling off and switching between editors
+- [x] Expose a consistent semantic pressed state and visible depressed styling through `aria-pressed`; keep Highlight and color as one-shot selection actions
+- [x] Add focused regressions for prospective state, caret/range preservation, active-state semantics, caret movement, toggle-off behavior, and editor isolation
+- [x] Complete final full-suite, build, lint, and diff verification
+
+The note formatting toolbar now preserves the exact live or saved range before
+refocusing an editor, so native inline and list commands can establish their
+prospective typing state at a collapsed caret. Saved ranges carry their editor
+ID and are discarded when selection ownership moves to another block. The
+toolbar also supports keyboard activation, reports all five toggleable formats
+through `aria-pressed`, and uses that semantic attribute for its selected visual
+state. Highlight and text color remain selection-only one-shot actions.
+
+Final verification completed on 2026-07-30: the focused Workspace UI suite
+passed 62/62; `npm test` passed the production build, both rendered HTML
+checks, and all 260 Vitest tests across 25 files; `npx tsc --noEmit` passed;
+ESLint reported zero errors with the same six pre-existing prototype warnings;
+and `git diff --check` passed.
+
+## Completed: add list formatting to the note text toolbar
+
+- [x] Extend the established rich-text command path with bulleted and numbered list toggles
+- [x] Place both controls immediately before Highlight with accessible labels, tooltips, and active states
+- [x] Preserve the current selection/caret and editor focus across toolbar activation for notebook and canvas text blocks
+- [x] Add markup-preservation and focused toolbar interaction regressions
+- [x] Run affected tests, the full suite, TypeScript/build, and lint verification
+
+The floating note formatting toolbar now exposes native unordered-list and
+ordered-list commands alongside the existing inline formatting controls. The
+controls are limited to the note/canvas text editing surface, use the same
+saved-range and focus-preserving interaction as Bold/Italic/Underline, and
+report their active state through `aria-pressed`. List elements remain in the
+sanitized authored HTML so the workspace model can persist them.
+
+Verification completed on 2026-07-30: the focused model, rich-text, and
+Workspace UI suites passed 123/123; TypeScript passed; the production build,
+both rendered HTML checks, and all 258 Vitest tests across 25 files passed; and
+ESLint reported zero errors with the same six pre-existing prototype warnings.
+
+## Completed maintenance: explorer multi-selection deletion
+
+- [x] Route Delete/Backspace and explorer delete actions through the full current selection
+- [x] Preserve folder subtree trashing, note safety, link breakage, and restore semantics
+- [x] Add model and UI regressions for deleting multiple selected files
+- [x] Run focused and full verification
+
+The explorer previously applied deletion only to the focused row even when
+other files were selected. The selection-aware path now trashes the complete
+selected set as one workspace update and clears the selection afterward, while
+single-item deletion keeps its existing behavior. Verification passed all 255
+Vitest tests, both rendered checks, and the production build; ESLint passed
+with six pre-existing prototype warnings and no errors.
+
+## Current work: living References map
+
+- [x] Confirm that the existing stable, directed `LinkRecord` model can drive a generated workspace graph
+- [x] Identify note-level aggregation as the readable default for object- and page-level connections
+- [x] Define the map interaction and visual specification, including hub sizing, filters, broken links, focus, search, and reduced motion
+- [x] Add a pure bounded graph-projection model with deterministic nodes, aggregated edges, degrees, components, and endpoint metadata
+- [x] Build a full-workspace References destination with incremental force layout, pan/zoom, selection, and navigation
+- [x] Redirect the Dashboard References control to the map while retaining repair and unlink access
+- [x] Add model, interaction, accessibility, and performance regressions
+- [x] Complete automated and live browser verification
+
+Feasibility review on 2026-07-27 confirmed that this feature does not require a
+workspace-schema change for its first version. The existing link table already
+stores stable typed source and target references, direction, context, creation
+time, and broken state. A graph projection can therefore be derived whenever
+the workspace changes. To prevent object-level links from overwhelming the
+view, the default map should collapse note-owned page, text, shape, stroke,
+region, image, and PDF endpoints into their owning note; standalone files and
+folders can remain first-class nodes, and selecting an edge can expose its
+precise endpoint records. Node size should use a bounded degree scale rather
+than raw growth, parallel links should share one visible edge with a count, and
+self-links, broken endpoints, isolated nodes, dense components, and motion
+preferences need explicit treatments. A dedicated full-workspace destination
+is preferable to embedding the map in the small Dashboard card. The current
+References inspector remains the detailed repair surface until equivalent
+repair actions are intentionally added to the map.
+
+The 2026-07-27 hand-drawn concept establishes the intended spatial behavior: a
+large connected hub radiates to first-hop nodes; any of those nodes may become
+a smaller local hub with second- and later-hop branches. Nodes and connecting
+lines should be inserted, removed, resized, and re-spaced as links change. This
+is a graph-depth presentation rather than a fixed hierarchy: branches may merge,
+point back to an earlier node, or form cycles, and the layout must accommodate
+those cases without duplicating the underlying workspace item.
+
+There is no reserved `Main` node or single required root. Every node uses the
+real title of its note, canvas, file, folder, or external destination. Several
+high-degree items may appear as peer hubs, and disconnected link components may
+each have their own largest hub. Hub prominence is calculated from workspace
+connections and can change as links are authored or removed; selecting a node
+may temporarily center the view without changing its underlying graph status.
+
+Implementation on 2026-07-27 adds a dedicated history-aware `References`
+workspace destination. A pure graph projection rolls note-owned page and object
+endpoints into their real note or canvas, keeps folders, standalone files, web
+sources, and missing endpoints explicit, groups parallel directed links, and
+calculates degrees, hub weights, and disconnected components deterministically.
+The SVG map uses a dependency-free incremental force layout with stable seeded
+positions, neighbour-based insertion, collision spacing, component separation,
+and bounded animation frames. It provides pan, zoom, reset, search, broken and
+external filters, one- or two-hop focus, keyboard-accessible item navigation,
+selection details, real item opening, and per-link repair/removal controls.
+Back and Forward restore the map as a first-class location. Verification on
+2026-07-27 passed TypeScript, the production build, both server-render checks,
+all 253 Vitest tests across 25 files, and ESLint with zero errors and the same
+six pre-existing prototype warnings. Live in-app browser verification confirmed
+that the Dashboard opens a three-node/two-edge generated starter map, selecting
+and opening a real titled node enters the correct note, Back restores References,
+the current-location crumb remains truthful, and the checked session reports no
+console errors. The live map is left open for the user's final visual inspection.
+
+## Current work: move Trash into the file system
+
+- [x] Remove Trash from the note settings inspector
+- [x] Add Trash as a dedicated file-system destination with a breadcrumb and item count
+- [x] Keep restore and permanent-delete actions available for every trashed item
+- [x] Add a focused UI regression and complete type and production-build verification
+
+Trash is now a dedicated destination in the Finder-style file system rather
+than a note-settings tab. It appears alongside workspace folders, preserves the
+existing trash data model, and presents each deleted item with Restore and
+Delete permanently actions. The Workspace sheet’s Trash shortcut now opens
+that destination directly. Verification completed on 2026-07-27: the focused
+Workspace UI suite passed 57/57 tests, TypeScript passed, and the production
+build completed successfully.
+
+## Current work: truthful repeated markers in Current Path
+
+- [x] Mark only the second and later occurrence of the same canonical item in the displayed active trail
+- [x] Keep the marker independent of Saved Paths, alternate-route selection, route counts, and cycle/parallel route UI
+- [x] Preserve note page-number metadata and cover the model and panel behavior with focused regressions
+
+The simplified Current Path panel derives `Repeated` directly from earlier
+canonical stations in its one displayed origin/contextual trail. It therefore
+marks actual revisits only, while retaining each note station's `Page N` line
+and without reintroducing any alternate-route or cycle presentation.
+
+## Current work: focal-point-preserving canvas wheel and gesture zoom
+
+- [x] Preserve the world point beneath the pointer through every canvas zoom change
+- [x] Preserve the viewport-center world point for zoom buttons and exact percentage entry
+- [x] Support coarse mouse-wheel zoom and modifier-backed trackpad pinch zoom
+- [x] Retain fine two-finger trackpad scrolling as canvas pan
+- [x] Accumulate rapid wheel events from the latest viewport and preserve the 20–250% limits
+- [x] Contain recognized canvas zoom gestures at their limit so they cannot spill into browser/page zoom
+- [x] Complete automated and live browser verification
+
+Canvas zoom now uses one tested viewport transform rather than fixed percentage
+steps. Ordinary coarse wheel input and browser pinch gestures zoom continuously
+around the pointer, while fine unmodified two-finger scrolling still pans. The
+implementation keeps a synchronous viewport snapshot so high-frequency events
+compose without jumping back to a stale render, which is especially important
+when zooming in from a distant 20% view. Because Safari exposes mouse wheels and
+trackpad scrolling through the same event family, the coarse/fine distinction is
+necessarily conservative; Ctrl/Command-wheel remains a reliable explicit zoom
+fallback for devices that emit unusual precision deltas.
+
+Verification completed on 2026-07-26: focused viewport, canvas UI, trace-model,
+and trace-panel coverage passed 26/26; TypeScript passed; the production build,
+both rendered-server checks, and all 239 Vitest tests across 22 files passed.
+ESLint reports zero errors and the same six pre-existing prototype warnings.
+Live testing in the in-app browser confirmed coarse wheel zoom from 82% to 133%,
+modifier-backed pinch zoom from 133% to 149%, and center-preserving button zoom
+from 50% to 60%. The measured pan changes retained the same pointer/viewport
+world coordinates. A temporary QA canvas was moved to recoverable Trash after
+the check.
+
+## Current work: page-number metadata in Current Path
+
+- [x] Carry each note station's 1-based page ordinal through origin and contextual trails
+- [x] Show exactly one restrained `Page N` line for note stations only
+- [x] Keep folder/file stations and all other trace metadata out of the secondary line
+- [x] Cover page-2 source semantics in durable and followed trails, including the rendered durable-origin trail
+- [x] Reserve mechanical rail spacing for wrapped titles, `Page N`, and `Current`
+- [x] Run focused UI/model/rail tests and TypeScript verification
+
+The Current Path panel now uses the stored page ordinal rather than a page title:
+for an earlier note station it identifies the page that originated that trail
+station's outgoing connection, while the current note identifies the open page.
+The same representation is populated by durable origin seeding, followed-link
+context, same-note page changes, saved-path previews, and trace repair.
+The rail's fixed station gaps were expanded so a wrapped connection title can
+stack with the page number and current indicator without running into the next
+station.
+
+Verification completed on 2026-07-26: 71 focused model, production-rail, and
+workspace UI tests passed; TypeScript passed; and the production build plus the
+two rendered-server checks passed. The focused UI regression uses a deliberately
+long origin source title and an origin link from page 2, asserting both the
+earlier source station and the current page-2 target render `Page 2`.
+Independent completion verification passed all 232 Vitest tests and ESLint with
+zero errors (the same six pre-existing prototype warnings remain). Live Safari
+verification in the Crypts of Kelemvor workspace confirmed each note station
+shows one restrained `Page 1` line, folder stations show none, and the wrapped
+Campaign Master title does not collide with the page metadata or Current badge.
+
+## Current work: simplify note provenance and current-path navigation
+
+- [x] Replace graph-reconstructed display routes with one immutable note-level origin pointer plus an ephemeral followed context trail
+- [x] Add schema-v4 `originLinkId` migration from v3, choosing the earliest valid inbound link and retaining broken pointers
+- [x] Tombstone explicit unlinks so later links cannot silently become a note's origin
+- [x] Use origin fallback for direct note opens and retain contextual trails through followed links, Back/Forward, and same-note page changes
+- [x] Reduce the directory bar to at most one immediate semantic predecessor and the expanded panel to one trail without route alternatives/counts/cycle/parallel UI
+- [x] Constrain and wrap long connection-station titles so the trail remains readable at narrow Safari widths
+- [x] Update focused model, storage, navigation, and UI regressions
+- [x] Complete TypeScript, lint, build, and full-suite verification
+
+The workspace schema is now v4. Each note has an optional `originLinkId` with
+three deliberate states: absent means eligible for its first valid inbound
+link, a string remains the assigned origin even while its endpoint is trashed
+and the link is broken, and `null` is an explicit-unlink tombstone. Migration
+from v3 sorts valid inbound links by `createdAt` and ID, assigns only the first,
+and never derives alternates. The visible path is either this durable origin
+chain or the current link-following context; navigation history owns the latter
+so Back/Forward restores it. Direct openings return to origin fallback, and a
+same-note page change updates the current station rather than resetting or
+duplicating it.
+
+Verification completed on 2026-07-26: focused origin/navigation/storage/UI
+coverage passed 118/118; TypeScript passed; the production build and rendered
+server checks passed; and the full Vitest suite passed 230/230. ESLint reports
+zero errors and the same six pre-existing unused-variable warnings in the
+navigation-trace prototype. Independent review also added endpoint validation
+so repairing an origin link to another target leaves the original note's
+provenance unavailable instead of silently redirecting it. Live production
+browser verification confirmed the origin rail paints correctly, the directory
+bar exposes only one immediate predecessor, a followed inbound link replaces
+that contextual predecessor, Back restores the origin trail, and no route
+selector or console error remains. A follow-up Safari check with the Crypts of
+Kelemvor workspace confirmed long connection titles wrap inside the rail instead
+of being clipped by the panel's right edge.
+
+## Current work: tweaks and fine-tuning
+
+- [x] Create a dedicated Downloads worktree from the latest `main`
+- [x] Implement the living References map as a history-aware workspace destination
+- [x] Make explorer Delete/Backspace and delete actions honor the full multi-selection
+- [x] Add focused graph, layout, map-interaction, model, and workspace regressions
+- [x] Complete visual and automated verification before integration
+
+Started on 2026-07-26 in
+`/Users/gregggeorge/Downloads/Zettlekasten Note Taking System-tweaks` on
+`codex/tweaks-and-fine-tuning`, based on `main` at `b26b23d`. The worktree is
+isolated and contains the completed refinement batch: a generated References
+map with deterministic graph projection, bounded layout, filters, focus,
+navigation, broken-link repair/removal access, and keyboard interaction, plus
+selection-aware explorer trashing that preserves the existing folder, note,
+link, and restore semantics. The remaining next step is to commit this batch
+from this worktree and integrate it through the requested Git workflow.
+
+Final verification on 2026-07-30 passed `npm test` (production build, both
+rendered checks, and 255 Vitest tests across 25 files), `npx tsc --noEmit`, and
+`npm run lint` with zero errors and the same six pre-existing prototype
+warnings.
 ## Current work: protect directory navigation from Workspace sheet auto-reveal
 
 - [x] Identify the global left-edge proximity trigger that interrupts access to Back

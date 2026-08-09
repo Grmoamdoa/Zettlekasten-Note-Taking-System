@@ -56,6 +56,41 @@ export function clampTransformToBounds(transform: Transform, bounds: RectBounds 
   };
 }
 
+/**
+ * Keeps a moved object reachable without changing its authored dimensions.
+ *
+ * Grow-to-fit text can legitimately become taller than a notebook page. The
+ * general recovery clamp above is appropriate for resize/rotate operations,
+ * but using it for a move would silently shorten that text box as soon as its
+ * grab handle is pressed. Oversized objects instead retain their complete size
+ * and may travel while at least a small, grabbable portion remains on-page.
+ */
+export function clampTransformPositionToBounds(transform: Transform, bounds: RectBounds = NOTEBOOK_PAGE_BOUNDS, minimumVisible = 60): Transform {
+  const finite = (value: number, fallback: number) => Number.isFinite(value) ? value : fallback;
+  const candidate = {
+    ...transform,
+    x: finite(transform.x, 0),
+    y: finite(transform.y, 0),
+    width: Math.max(0, finite(transform.width, 0)),
+    height: Math.max(0, finite(transform.height, 0)),
+    rotation: finite(transform.rotation, 0),
+  };
+  const visual = rotatedAxisAlignedBounds(candidate);
+  const horizontalInset = candidate.x - visual.x;
+  const verticalInset = candidate.y - visual.y;
+  const axis = (position: number, size: number, limit: number, inset: number) => {
+    const visible = Math.min(Math.max(1, minimumVisible), limit, size || limit);
+    const minimum = size <= limit ? 0 : visible - size;
+    const maximum = size <= limit ? limit - size : limit - visible;
+    return clamp(position - inset, minimum, maximum) + inset;
+  };
+  return {
+    ...candidate,
+    x: axis(candidate.x, visual.width, bounds.width, horizontalInset),
+    y: axis(candidate.y, visual.height, bounds.height, verticalInset),
+  };
+}
+
 /** Keep a multi-selection together while its union remains inside page bounds. */
 export function clampGroupTranslation(transforms: readonly Transform[], delta: Point, bounds: RectBounds = NOTEBOOK_PAGE_BOUNDS): Point {
   if (!transforms.length) return delta;

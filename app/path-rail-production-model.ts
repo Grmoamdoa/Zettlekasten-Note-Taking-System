@@ -54,9 +54,10 @@ export const PRODUCTION_RAIL = {
   savedX: 296,
   stepX: 24,
   firstY: 42,
-  normalGap: 78,
-  departureGap: 92,
-  returnGap: 108,
+  // A wrapped title plus Page N and Current fits before the next station center.
+  normalGap: 96,
+  departureGap: 110,
+  returnGap: 126,
   savedNodeRadius: 22,
   filesystemNodeRadius: 25,
   filesystemRailGap: 28,

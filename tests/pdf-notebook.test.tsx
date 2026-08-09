@@ -29,6 +29,7 @@ const openSidebar = async (user: ReturnType<typeof userEvent.setup>) => {
 };
 
 const saveSingleFieldLayout = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+  if (!screen.queryByRole("tab", { name: "Properties" })) await user.click(screen.getByRole("button", { name: "Page settings" }));
   await user.click(screen.getByRole("tab", { name: "Properties" }));
   await user.click(screen.getByRole("button", { name: "Design layout" }));
   const dialog = await screen.findByRole("dialog", { name: "Design writing layout" });
@@ -121,6 +122,7 @@ describe("PDF notebook behavior", () => {
     await user.upload(screen.getByLabelText("Explorer file input"), new File(["pdf"], "linked-source.pdf", { type: "application/pdf" }));
     await openSidebar(user);
     await user.dblClick(screen.getByTestId("note-systems-note"));
+    await user.click(screen.getByRole("button", { name: "Page settings" }));
 
     await user.click(screen.getAllByRole("button", { name: "Create deep link" })[0]);
     await user.click(await screen.findByRole("button", { name: /linked-source.pdfFile · Imported Material/ }));
@@ -139,6 +141,7 @@ describe("PDF notebook behavior", () => {
     await user.upload(screen.getByLabelText("Explorer file input"), new File(["pdf"], "citation.pdf", { type: "application/pdf" }));
     await openSidebar(user);
     await user.dblClick(screen.getByTestId("note-systems-note"));
+    await user.click(screen.getByRole("button", { name: "Page settings" }));
 
     await user.click(screen.getAllByRole("button", { name: "Create deep link" })[0]);
     await user.click(await screen.findByRole("button", { name: /citation.pdfFile · Imported Material/ }));
@@ -165,6 +168,7 @@ describe("PDF notebook behavior", () => {
     await openSidebar(user);
     await screen.findByRole("tree", { name: "Files and folders" });
     await user.dblClick(screen.getByTestId("note-systems-note"));
+    await user.click(screen.getByRole("button", { name: "Page settings" }));
 
     await user.upload(screen.getByLabelText("Material file input"), new File(["pdf"], "placed-citation.pdf", { type: "application/pdf" }));
     await user.click(await screen.findByRole("button", { name: /Place as a separate element/ }));

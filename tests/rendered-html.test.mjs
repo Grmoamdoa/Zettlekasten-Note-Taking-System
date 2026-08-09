@@ -71,6 +71,12 @@ test("keeps the complete local-first V1 capabilities wired", async () => {
   assert.equal(hostingConfig.d1, null);
   assert.equal(hostingConfig.r2, null);
   assert.match(styles, /\.dashboard-workspace \{[^}]*background:\s*var\(--paper\)/s);
+  assert.match(styles, /\.format-button \{[^}]*display:\s*grid;[^}]*place-items:\s*center;[^}]*padding:\s*0;[^}]*line-height:\s*1;/s);
+  assert.match(styles, /\.format-button svg \{[^}]*display:\s*block;/s);
+  assert.match(styles, /\.rich-editor ul, \.rich-editor ol \{[^}]*padding-inline-start:[^}]*list-style-position:\s*outside;/s);
+  assert.match(styles, /\.rich-editor ul \{[^}]*list-style-type:\s*disc;/s);
+  assert.match(styles, /\.rich-editor ol \{[^}]*list-style-type:\s*decimal;/s);
+  assert.match(styles, /\.rich-editor li \{[^}]*min-height:\s*1\.2em;/s);
   assert.match(styles, /\.dashboard-lead-grid \{[^}]*grid-template-columns:/s);
   assert.match(styles, /@media \(max-width:\s*1100px\)[\s\S]*\.dashboard-library-grid/s);
   assert.match(styles, /--link:\s*#2463d4/);
@@ -79,6 +85,11 @@ test("keeps the complete local-first V1 capabilities wired", async () => {
   assert.match(styles, /\.path-dialog \.path-scroll \{[^}]*overflow-y:\s*auto;[^}]*overflow-x:\s*hidden/s);
   assert.match(styles, /\.path-dialog \.weave-list \{[^}]*max-height:\s*none;[^}]*overflow:\s*visible/s);
   assert.match(styles, /\.path-dialog\.production-path-rail \.location-slot::before, \.path-dialog\.production-path-rail \.route-slot::before \{[^}]*display:\s*none/s);
+  assert.match(styles, /\.path-dialog\.navigation-trace-popover\.production-path-rail\.is-single-trail\s*\{[^}]*grid-template-rows:\s*auto minmax\(0,1fr\)/s);
+  assert.match(styles, /\.path-dialog\.production-path-rail \.production-saved-station\s*\{[^}]*width:\s*calc\(100% \+ var\(--production-saved-node-size\) \/ 2\)/s);
+  assert.match(styles, /\.path-dialog\.production-path-rail \.production-saved-station \.station-copy strong\s*\{[^}]*overflow-wrap:\s*anywhere[^}]*white-space:\s*normal/s);
+  assert.match(styles, /\.production-path-rail \.station-copy \.station-page-number\s*\{[^}]*color:\s*#777[^}]*font-size:\s*10px/s);
+  assert.match(styles, /\.path-dialog\.production-path-rail \.production-saved-station \.station-copy\s*\{[^}]*align-content:\s*start/s);
   assert.match(styles, /\.focus-preview-scroll-extent \{[^}]*display:\s*block;[^}]*pointer-events:\s*none/s);
   assert.match(styles, /\.focus-preview-page \{[^}]*position:\s*absolute;[^}]*top:\s*0;[^}]*left:\s*0/s);
   assert.match(styles, /\.attachment-card > \.pdf-object \{[^}]*display:\s*grid;[^}]*align-items:\s*stretch/s);
@@ -92,8 +103,8 @@ test("keeps the complete local-first V1 capabilities wired", async () => {
   assert.doesNotMatch(styles, /\.attachment-card > div:last-child/);
   assert.match(styles, /\.workspace-menu \{[^}]*gap:\s*0;/s);
   assert.match(styles, /\.workspace-menu button \{[^}]*height:\s*31px;/s);
-  assert.match(styles, /\.workspace-menu \.wrap-preference \{[^}]*height:\s*31px;/s);
-  assert.doesNotMatch(styles, /\.workspace-menu \.wrap-preference \{[^}]*border-block:/s);
+  assert.doesNotMatch(styles, /\.wrap-preference/);
+  assert.doesNotMatch(workspace, /Wrap text around overlaps/);
   assert.match(styles, /\.topbar:hover, \.topbar:focus-within \{[^}]*width:\s*max-content;[^}]*padding:\s*3px 5px;/s);
   assert.match(styles, /@media \(max-width:\s*1050px\)[\s\S]*?\.right-panel \{[^}]*position:\s*fixed;[^}]*width:\s*min\(320px, calc\(100vw - 32px\)\)/s);
   assert.match(styles, /@media \(max-width:\s*1200px\)[\s\S]*?\.navigation-cluster \{[^}]*right:\s*max\(76px, 8vw\);[^}]*width:\s*auto;/s);

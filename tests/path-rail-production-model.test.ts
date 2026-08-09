@@ -13,8 +13,8 @@ describe("production path rail compiler", () => {
     const layout = compileProductionRail(stations, transitions, { departurePortXs: { "folder:3": 224 } });
     expect(layout.transfers.map((item) => item.kind)).toEqual(["saved-to-location", "location-to-saved"]);
     expect(layout.transfers.every((item) => item.compactLabel)).toBe(true);
-    expect(layout.paths.find((path) => path.id === "departure-transition:2")?.d).toContain("L 224 290");
-    expect(layout.paths.find((path) => path.id === "return-transition:3")?.d).toContain("Q 296 344 296 362 L 296 398");
+    expect(layout.paths.find((path) => path.id === "departure-transition:2")?.d).toContain("L 224 344");
+    expect(layout.paths.find((path) => path.id === "return-transition:3")?.d).toContain("Q 296 407 296 425 L 296 470");
     expect(layout.stations.at(-1)?.showAssociation).toBe(false);
   });
 

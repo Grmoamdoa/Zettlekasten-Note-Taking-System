@@ -1,7 +1,7 @@
 import { normalizeTemplateLayout } from "./template-layout-model";
 import type { TemplateFieldProvenance, TemplateLayout } from "./template-layout-model";
 
-export const WORKSPACE_SCHEMA_VERSION = 3;
+export const WORKSPACE_SCHEMA_VERSION = 4;
 
 export const DEFAULT_FOLDER_IDS = {
   newNotes: "folder-new-notes",
@@ -118,6 +118,8 @@ export type Page = {
   strokes: Stroke[];
   regions: LinkRegion[];
   attachments: Attachment[];
+  /** Whether this page's text boxes may flow around image attachments. */
+  wrapTextAroundImages?: boolean;
   backgroundAssetId?: string;
   /** Persisted metadata needed to render image and individual PDF template pages. */
   backgroundMime?: string;
@@ -139,6 +141,12 @@ export type Note = {
   lineHeight: number;
   updatedAt: string;
   canvas: CanvasViewport;
+  /**
+   * Immutable note-level provenance. `undefined` is eligible for its first
+   * valid inbound link; a string remains assigned through temporary breakage;
+   * `null` is a tombstone left by an explicit unlink.
+   */
+  originLinkId?: string | null;
 };
 
 export type WorkspaceFile = {
@@ -338,7 +346,7 @@ export function deriveLinkedNoteTitle(sourceText?: string): string {
 
 export function createEmptyPage(title = "Page 1", template: PageTemplate = "plain"): Page {
   return {
-    id: createId("page"), title, template, strokes: [], regions: [], attachments: [],
+    id: createId("page"), title, template, strokes: [], regions: [], attachments: [], wrapTextAroundImages: false,
     blocks: [{
       id: createId("block"), type: "text", kind: "body", html: "<div>Start writing…</div>",
       x: 82, y: 92, width: 640, height: 220, rotation: 0,
@@ -374,7 +382,10 @@ export function createEmptyNote(
   template: PageTemplate = "plain",
 ): Note {
   const normalizedTitle = normalizeNoteTitle(title);
-  const page = createEmptyPage("Page 1", template);
+  // The phrase used to create a linked note is its first page's real name as
+  // well as the visible title block. Page ordinals remain presentation metadata
+  // in the notebook controls rather than becoming the page title itself.
+  const page = createEmptyPage(normalizedTitle, template);
   page.blocks.unshift({
     id: createId("block"), type: "text", kind: "title", html: `<div>${escapeHtml(normalizedTitle)}</div>`,
     x: 82, y: 32, width: 640, height: 62, rotation: 0,
@@ -383,6 +394,20 @@ export function createEmptyNote(
   return {
     id: createId("note"), title: normalizedTitle, folderId, pages: [page], mode, font: "Inter",
     lineHeight: 1.6, updatedAt: now(), canvas: { panX: 0, panY: 0, zoom: 0.82 },
+  };
+}
+
+/** Renames a page and keeps its visible pseudo-header aligned with that name. */
+export function renamePage(page: Page, title: string): Page {
+  let renamedHeader = false;
+  return {
+    ...page,
+    title,
+    blocks: page.blocks.map((block) => {
+      if (renamedHeader || block.kind !== "title") return block;
+      renamedHeader = true;
+      return { ...block, html: textToHtml(title) };
+    }),
   };
 }
 
@@ -447,7 +472,8 @@ export function isWorkspaceDocument(value: unknown): value is WorkspaceDocument 
     && Array.isArray(candidate.folders)
     && candidate.folders.every((folder) => folder && typeof folder.id === "string" && typeof folder.name === "string")
     && Array.isArray(candidate.notes)
-    && candidate.notes.every((note) => note && typeof note.id === "string" && typeof note.folderId === "string" && Array.isArray(note.pages))
+    && candidate.notes.every((note) => note && typeof note.id === "string" && typeof note.folderId === "string" && Array.isArray(note.pages)
+      && (note.originLinkId === undefined || note.originLinkId === null || typeof note.originLinkId === "string"))
     && Array.isArray(candidate.links)
     && (candidate.files === undefined || Array.isArray(candidate.files))
     && (candidate.notebookTemplates === undefined || Array.isArray(candidate.notebookTemplates))
@@ -516,6 +542,7 @@ export function migrateLegacyWorkspace(value: unknown): WorkspaceDocument {
         blocks, attachments,
         strokes: (Array.isArray(source.strokes) ? source.strokes : []).map((stroke) => ({ ...(stroke as Stroke), rotation: Number((stroke as Stroke).rotation ?? 0) })),
         regions: [],
+        wrapTextAroundImages: false,
         backgroundAssetId: typeof source.backgroundAssetId === "string" ? source.backgroundAssetId : undefined,
       };
     });
@@ -539,10 +566,10 @@ export function migrateLegacyWorkspace(value: unknown): WorkspaceDocument {
       label: String(raw.label || "Linked material"), context: String(raw.context || "Legacy link"), createdAt: now(),
     }];
   });
-  return ensureWorkspaceDefaults({
+  return assignUnassignedNoteOrigins(ensureWorkspaceDefaults({
     schemaVersion: WORKSPACE_SCHEMA_VERSION, id: createId("workspace"), title: "My workspace",
     folders, notes: notes.length ? notes : [createEmptyNote(ensureFolder("Inbox"))], files: [], notebookTemplates: [], templateLayouts: [], links, trash: [], updatedAt: now(),
-  });
+  }));
 }
 
 /** Adds explorer records for attachments saved before first-class workspace files existed. */
@@ -565,6 +592,62 @@ export function ensureWorkspaceFiles(workspace: WorkspaceDocument): WorkspaceDoc
   return { ...normalized, files };
 }
 
+const owningNoteForRef = (workspace: Pick<WorkspaceDocument, "notes">, ref: ObjectRef): { noteId: string; pageId?: string } | undefined => {
+  if (ref.noteId) {
+    const note = workspace.notes.find((candidate) => candidate.id === ref.noteId);
+    if (note) return { noteId: note.id, pageId: note.pages.some((page) => page.id === ref.pageId) ? ref.pageId : undefined };
+  }
+  if (ref.kind === "note") {
+    const note = workspace.notes.find((candidate) => candidate.id === ref.id);
+    if (note) return { noteId: note.id, pageId: note.pages[0]?.id };
+  }
+  for (const note of workspace.notes) {
+    for (const page of note.pages) {
+      if (ref.kind === "page" && page.id === ref.id) return { noteId: note.id, pageId: page.id };
+      if ((ref.kind === "text" || ref.kind === "shape") && page.blocks.some((block) => block.id === ref.id)) return { noteId: note.id, pageId: page.id };
+      if (ref.kind === "stroke" && page.strokes.some((stroke) => stroke.id === ref.id)) return { noteId: note.id, pageId: page.id };
+      if (ref.kind === "region" && page.regions.some((region) => region.id === ref.id)) return { noteId: note.id, pageId: page.id };
+      if ((ref.kind === "image" || ref.kind === "pdf") && page.attachments.some((attachment) => attachment.id === ref.id)) return { noteId: note.id, pageId: page.id };
+    }
+  }
+  return undefined;
+};
+
+const originFromLink = (workspace: WorkspaceDocument, link: LinkRecord): { targetNoteId: string; linkId: string } | undefined => {
+  if (link.broken) return undefined;
+  const source = owningNoteForRef(workspace, link.source);
+  const target = owningNoteForRef(workspace, link.target);
+  if (!source || !target || source.noteId === target.noteId) return undefined;
+  return {
+    targetNoteId: target.noteId,
+    linkId: link.id,
+  };
+};
+
+/**
+ * Assign first provenance only. This is used by schema migration and by the
+ * link-creation transaction; once present, an origin is immutable even when
+ * the originating link is later deleted or becomes broken.
+ */
+export function assignUnassignedNoteOrigins(workspace: WorkspaceDocument): WorkspaceDocument {
+  const origins = new Map<string, string>();
+  [...workspace.links]
+    .sort((left, right) => left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id))
+    .forEach((link) => {
+      const candidate = originFromLink(workspace, link);
+      if (candidate && !origins.has(candidate.targetNoteId)) origins.set(candidate.targetNoteId, candidate.linkId);
+    });
+  let changed = false;
+  const notes = workspace.notes.map((note) => {
+    if (note.originLinkId !== undefined) return note;
+    const originLinkId = origins.get(note.id);
+    if (!originLinkId) return note;
+    changed = true;
+    return { ...note, originLinkId };
+  });
+  return changed ? { ...workspace, notes } : workspace;
+}
+
 /** Normalizes optional schema-2 additions without replacing any existing identities. */
 export function ensureWorkspaceDefaults(workspace: WorkspaceDocument): WorkspaceDocument {
   const normalized = ensureWorkspaceFiles(ensureDefaultFolders(workspace));
@@ -585,9 +668,15 @@ export function ensureWorkspaceDefaults(workspace: WorkspaceDocument): Workspace
       const isImportedTemplate = !!page.backgroundAssetId && (page.backgroundMime === "application/pdf" || page.backgroundMime === "image/png" || !!page.notebookTemplateId);
       const blocks = page.blocks.map((block) => normalizeTextBlockLayoutData(block));
       const hasNormalizedBlocks = blocks.some((block, index) => block !== page.blocks[index]);
-      if (!isImportedTemplate || page.templateContentReset) return hasNormalizedBlocks ? { ...page, blocks } : page;
+      const withPageSettings = typeof page.wrapTextAroundImages === "boolean"
+        ? page
+        : { ...page, wrapTextAroundImages: false };
+      if (!isImportedTemplate || page.templateContentReset) {
+        if (withPageSettings !== page) changed = true;
+        return hasNormalizedBlocks ? { ...withPageSettings, blocks } : withPageSettings;
+      }
       changed = true;
-      return { ...page, blocks: [], strokes: [], regions: [], attachments: [], templateContentReset: true };
+      return { ...withPageSettings, blocks: [], strokes: [], regions: [], attachments: [], templateContentReset: true };
     }));
     const title = normalizeNoteTitle(note.title);
     const noteChanged = pages.some((page, index) => page !== note.pages[index]) || title !== note.title;
@@ -634,7 +723,14 @@ export function migrateWorkspaceV2(value: unknown): WorkspaceDocument {
     schemaVersion: WORKSPACE_SCHEMA_VERSION,
     templateLayouts: Array.isArray(source.templateLayouts) ? source.templateLayouts : [],
   } as WorkspaceDocument;
-  return ensureWorkspaceDefaults(migrated);
+  return assignUnassignedNoteOrigins(ensureWorkspaceDefaults(migrated));
+}
+
+/** Schema-3 workspaces gain immutable note provenance. */
+export function migrateWorkspaceV3(value: unknown): WorkspaceDocument {
+  const source = (value && typeof value === "object" ? value : {}) as Omit<Partial<WorkspaceDocument>, "schemaVersion"> & { schemaVersion?: number };
+  if (source.schemaVersion !== 3) return migrateWorkspaceV2(value);
+  return assignUnassignedNoteOrigins(ensureWorkspaceDefaults({ ...source, schemaVersion: WORKSPACE_SCHEMA_VERSION } as WorkspaceDocument));
 }
 
 export type AddNotebookTemplateInput = {
@@ -970,6 +1066,23 @@ export function trashNote(workspace: WorkspaceDocument, noteId: string): Workspa
   };
 }
 
+/** Trash a selected explorer set as one state transition, preserving each item's existing restore semantics. */
+export function trashWorkspaceItems(workspace: WorkspaceDocument, refs: WorkspaceItemRef[]): WorkspaceDocument {
+  const items = [...new Map(refs.map((ref) => [itemKey(ref), ref])).values()];
+  // Folders must be processed first so a selected folder owns its descendants
+  // in one folder-trash payload instead of leaving duplicate child entries.
+  const ordered = [
+    ...items.filter((item) => item.kind === "folder"),
+    ...items.filter((item) => item.kind === "note"),
+    ...items.filter((item) => item.kind === "file"),
+  ];
+  return ordered.reduce((current, item) => {
+    if (item.kind === "folder") return trashFolder(current, item.id);
+    if (item.kind === "note") return trashNote(current, item.id);
+    return trashFile(current, item.id);
+  }, workspace);
+}
+
 export function restoreTrashItem(workspace: WorkspaceDocument, trashId: string): WorkspaceDocument {
   const item = workspace.trash.find((candidate) => candidate.id === trashId);
   if (!item) return workspace;
@@ -1216,7 +1329,7 @@ export function unlinkWorkspaceLink(workspace: WorkspaceDocument, linkId: string
     ...workspace,
     updatedAt: now(),
     links: workspace.links.filter((candidate) => candidate.id !== linkId),
-    notes: workspace.notes.map((note) => link.source.noteId && note.id !== link.source.noteId ? note : ({
+    notes: workspace.notes.map((note) => note.originLinkId === linkId ? { ...note, originLinkId: null } : note).map((note) => link.source.noteId && note.id !== link.source.noteId ? note : ({
       ...note,
       pages: note.pages.map((page) => link.source.pageId && page.id !== link.source.pageId ? page : ({
         ...page,
