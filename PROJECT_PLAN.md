@@ -1,5 +1,252 @@
 # Lattice V1 project plan
 
+## Current design work: canvas feel, wrapping, link lasso, and portable size
+
+- [x] Audit the current line-spacing, zoom-control, text-wrap, link-lasso, and `.lattice` storage implementations
+- [x] Generate three comparable bottom-right zoom-control concepts in `design-concepts/zoom-controls/`
+- [x] Refine Zoom Disclosure into quieter fourth and fifth concepts with integrated shortcut annotations and a two-row open state
+- [x] Quantify current gzip/base64 behavior for text-heavy and binary-heavy portable workspaces
+- [x] Select a zoom direction or hybrid and define its collapsed, expanded, keyboard, focus, Notebook, and Canvas states
+- [x] Implement a more perceptible line-spacing scale while preserving custom numeric values and baseline behavior
+- [x] Replace the global wrap preference with page-scoped, image-only wrapping; exclude PDFs, text, regions, strokes, shapes, and template backgrounds
+- [ ] Decide whether text-box collision avoidance is manual guidance, an opt-in one-shot arrangement action, or continuous automatic geometry
+- [ ] Select a live lasso/link-drawing direction and define candidate feedback, counts, cancellation, accessibility, and legacy-region treatment
+- [x] Decide to retain the current `.lattice` v1 gzip/base64 container and original-asset policy for this pass; keep v2 and import-hardening notes as future options
+- [ ] Implement any later-approved link-lasso changes, then complete focused, full-suite, and live visual verification for that separate pass
+- [ ] Integrate this completed tweak branch into the live project from a task rooted in the main project directory
+
+Implementation checkpoint on 2026-08-09: line spacing remains a numeric value
+per text block and now presents four perceptibly distinct choices: Tight `1.3`,
+Normal `1.55`, Relaxed `1.85`, and Airy `2.15`. Existing values that do not
+match a preset remain selected through a generated `Current (value)` option,
+so legacy/custom authored typography is never coerced.
+
+Text wrapping is now a durable page-level setting in Page Settings rather than
+a workspace/localStorage preference. Only attachments with an image MIME type
+produce exclusions; other text boxes, shapes, PDFs, link regions, strokes, and
+template backgrounds do not. New and legacy pages default off, duplication
+copies the source page setting, and IndexedDB plus `.lattice` round trips retain
+it. Side selection preserves at least a 140px readable text column; if neither
+side can do so, a full-width shaped slice keeps text above the image in place
+and resumes it below. Existing temporary CSS floats, selection restoration,
+auto-grow safeguards, and canonical page geometry remain intact. Moving or
+notching the text-box frame itself remains the next separate spatial-layout
+decision.
+
+Combined verification on 2026-08-09 passed 160 focused model, storage, UI,
+geometry, and rich-text tests; TypeScript; ESLint with zero errors and the six
+existing navigation-prototype warnings; the production build; both rendered
+HTML checks; and the final 288 Vitest tests across 27 files. Live
+in-app-browser verification confirmed the four spacing choices, preservation of
+`Current (1.65)`, a page-local wrap toggle that remained independent across
+adjacent pages, the approved two-row zoom control at desktop and mobile sizes,
+and no console warnings or errors. The temporary live wrap toggle was returned
+to its original off state after verification.
+
+Zoom concept checkpoint on 2026-08-09: the approved direction is `Quiet
+Disclosure, two rows` (`design-concepts/zoom-controls/05-quiet-disclosure-two-row.png`).
+The resting control is an approximately 96×36px editable percentage trigger
+with a sibling chevron. Its open popover is one warm-white, lightly bordered
+card with exactly two rows: muted `⌘−`/`⌘+` annotations around a 1-point
+slider, then equal `Actual size` (`⌘0`) and contextual Fit actions. Notebook
+calls the action `Fit page`; Canvas calls it `Fit content`. `⌘E` is the approved
+application-level Fit shortcut and is prevented even while rich text has focus.
+The implementation is in `app/zoom-controls.tsx` and
+`app/zoom-geometry.ts`. Focused zoom tests pass, the full build/render/Vitest
+gate passes (288 tests), and live checks at 1280×720 and 390×844 found no
+console warnings or errors or collisions with the filmstrip, tool rail,
+inspector, or viewport edges. There is no remaining zoom-specific work.
+
+Fit Page follow-up on 2026-08-09: the first implementation treated the
+notebook's full 105px top and 178px bottom scrolling gutters as mandatory
+visible margins, making the fitted page smaller than necessary. Fit Page now
+uses a balanced fit-only frame (up to 64px top, 48px bottom, and 24px at each
+side, plus 12px breathing room) without changing the notebook's normal scroll
+layout. The complete page remains visible, but occupies materially more of the
+available viewport. The resting trigger's numeric field also now reserves only
+three character widths—the full `200` maximum—instead of a fixed 48px column,
+so two- and three-digit percentages sit as a balanced unit with the chevron
+rather than leaving a large blank area before the value.
+
+Integration handoff on 2026-08-09: the user chose to leave the current
+`.lattice` storage and compression architecture unchanged. The approved zoom
+concept README and final two-row reference are retained; four superseded
+generated concepts are omitted from the production handoff. This repository is
+being prepared as a tested commit on `codex/tweaks-and-fine-tuning`. The next
+step must occur from a separate task rooted in the live
+`Zettlekasten Note Taking System` directory: preserve that repository's
+existing `AGENTS.md` and planning update, fetch this local branch, reconcile the
+planning file, verify the integrated build, and only then consider publishing.
+Final handoff verification passed the production build, both rendered HTML
+checks, all 288 tests across 27 files, TypeScript, and ESLint with zero errors
+and the six existing navigation-prototype warnings.
+
+The current lasso is a blue dashed polygon with no live candidate feedback.
+The recommended visual base is a thin graphite live path with a cobalt start
+knot/end cap, temporary cobalt halos or underlines on selected candidates, and
+a cursor-adjacent `Link N items` capsule that transitions into destination
+choice on release. Selection semantics remain unchanged: text is
+character/word precise, shapes and imported objects are whole-object, and
+crossed drawing strokes are whole-stroke for newly authored links. Legacy
+clipped-stroke and polygon-region links remain readable but visibly distinct.
+
+Local editing storage already keeps workspace JSON and original attachment
+blobs in separate IndexedDB stores, which avoids base64 inflation during normal
+use. Portable v1 exports convert attachments to base64 data URLs and gzip the
+whole JSON. Gzip reduces the checked attachment-free example workspaces to
+roughly 13–15% of their JSON size and recovers nearly all base64 overhead for
+incompressible binary data, but it cannot materially shrink already-compressed
+JPEG, PNG, WebP, or PDF bytes. The immediate priority is therefore guardrails:
+reachable-asset export, duplicate/reference checks, compressed/decompressed and
+per-asset limits, bounded encoding concurrency, progress/cancel support, and an
+orphan scan. A v2 manifest-plus-raw-binary archive should then remove base64
+and lower peak memory while retaining indefinite v1 import and an explicit
+plain JSON v1 export for inspection or AI-authored workflows. Lossy image
+optimization must remain separate and opt-in; originals and PDFs should never
+be silently recompressed.
+
+Concept review: [`design-concepts/zoom-controls/README.md`](./design-concepts/zoom-controls/README.md)
+
+## Current work: page naming and editing reliability tweaks
+
+- [x] Use a linked note's backlink phrase as its first page title and visible page header
+- [x] Keep manual Page title edits synchronized with the visible page header
+- [x] Leave the notebook's bottom-left page-position control ordinal-only
+- [x] Keep Page settings closed until the user explicitly opens it
+- [x] Collapse workspace and link-destination note-name searches to one canonical page result per note
+- [x] Preserve grow-to-fit text-box dimensions when moving content that extends past a notebook page
+- [x] Preserve empty-list caret ownership while text-wrap exclusions are rebuilt
+- [x] Add focused regressions and complete full verification
+
+Completed on 2026-08-05. Page ordinals remain presentation
+metadata, while a linked note's derived phrase now names its first page. The
+inspector is opt-in, note-name searches no longer enumerate every page, moving
+an oversized grow field no longer invokes a size-reducing recovery clamp, and
+wrap-float rebuilds no longer translate an empty bullet caret back to the prior
+text offset. Live browser checks covered the closed-by-default inspector,
+canonical note search, linked page title/header naming, oversized text-box
+movement, and continued-list caret behavior. The production build and both
+rendered HTML checks passed; all 277 Vitest tests across 26 files passed;
+TypeScript passed; and ESLint reported zero errors with the same six existing
+prototype warnings.
+
+## Completed: reliable Enter and editable trailing list rows
+
+- [x] Recover a list item when the browser reports the caret between `li` children
+- [x] Preserve a real `<br>` caret host in every empty bullet or numbered item
+- [x] Give empty list items a stable minimum clickable height
+- [x] Include blank list-row boxes in wrapped text-block growth measurements
+- [x] Add focused regressions for boundary Enter and empty-item normalization
+- [x] Complete the full suite, build, lint, and diff verification
+
+Blank list entries could lose their caret placeholder and collapse to nearly no
+height. Wrapped text-block measurement also considered text glyphs but not
+trailing blank list boxes, allowing lower items to extend beyond the block's
+interactive bounds. Empty items now retain an editable DOM placeholder and a
+stable row height, participate in growth measurement, and recover list context
+when a browser exposes the caret at a list-child boundary.
+
+Verification completed on 2026-08-04: all 270 Vitest tests across 26 files and
+both rendered HTML checks passed; TypeScript and the production build passed;
+ESLint reported zero errors with the same six pre-existing prototype warnings;
+and `git diff --check` passed.
+
+## Completed: deterministic prospective formats and document-style lists
+
+- [x] Preserve the live collapsed caret across sequential inline-format commands
+- [x] Recover inline-format context when the caret sits just after a styled node
+- [x] Avoid publishing a no-op edit while Bold, Italic, or Underline is pending
+- [x] Derive authored inline and list state from the caret's DOM ancestry
+- [x] Restore visible bullet and decimal markers after the global CSS reset
+- [x] Add a deterministic paragraph/list fallback when native list commands are unavailable
+- [x] Support enabling a list in a completely empty editor before any text exists
+- [x] Handle Enter explicitly so populated items continue the list and empty items exit it
+- [x] Reassert the new-item caret after the controlled rich-text publication
+- [x] Cover paragraph conversion, list-type switching, toggle-off, and multi-paragraph grouping
+- [x] Verify sequential inline toggles and complete list typing/Enter behavior in a real browser
+- [x] Complete focused tests, the full suite, TypeScript, build, lint, and diff verification
+
+The formatting toolbar now preserves the browser's live collapsed selection
+instead of replacing it with an equivalent Range before every command. Pending
+Bold, Italic, and Underline states therefore compose independently before text
+is typed. A caret at the trailing boundary of styled text is normalized back to
+the equivalent text edge before a new inline command, so turning off one active
+style cannot accidentally invert the others. List controls retain native contenteditable behavior where available,
+with a DOM fallback that converts the caret paragraph or selected paragraphs
+into a real `ul`/`ol`, swaps list types, and toggles a list back to blocks.
+Explicit editor list styles restore bullets and numbers removed by the global
+CSS reset. Enter explicitly continues populated items and exits an empty item.
+
+Verification completed on 2026-08-04: live browser checks passed the exact
+Bold/Italic sequence, prospective empty-editor list creation, continued items,
+empty-item exit, paragraph conversion, and visible markers; the temporary QA
+content was removed afterward. The production build and both rendered HTML
+checks passed; all 267 Vitest tests across 26 files passed; TypeScript passed;
+ESLint reported zero errors with the same six pre-existing prototype warnings;
+and `git diff --check` passed.
+
+## Completed: centered formatting controls and visible Highlight state
+
+- [x] Center every text-format icon within its fixed toolbar control
+- [x] Expose Highlight through the same live pressed-state styling as the other text formats
+- [x] Add focused semantic and stylesheet regressions
+- [x] Complete focused tests, TypeScript, build, lint, and diff verification
+
+The formatting controls now use an explicit centered layout with no native
+button padding, so text glyphs and Lucide icons share the same visual center.
+Highlight state is derived from the caret or selection's inline background and
+reported through `aria-pressed`, allowing the established selected treatment to
+paint the highlighter control as well.
+
+Verification completed on 2026-08-04: the focused Workspace UI suite passed
+62/62; all 260 Vitest tests across 25 files and both rendered HTML checks
+passed; TypeScript and the production build passed; ESLint reported zero errors
+with the same six pre-existing prototype warnings; and `git diff --check`
+passed.
+
+## Completed: reliable prospective formatting toolbar state
+
+- [x] Let Bold, Italic, Underline, Bulleted list, and Numbered list activate at a collapsed caret before typing
+- [x] Keep toolbar commands and saved selections scoped to the active editor/block, including keyboard toolbar activation
+- [x] Recompute toggle state from caret and selection changes, including toggling off and switching between editors
+- [x] Expose a consistent semantic pressed state and visible depressed styling through `aria-pressed`; keep Highlight and color as one-shot selection actions
+- [x] Add focused regressions for prospective state, caret/range preservation, active-state semantics, caret movement, toggle-off behavior, and editor isolation
+- [x] Complete final full-suite, build, lint, and diff verification
+
+The note formatting toolbar now preserves the exact live or saved range before
+refocusing an editor, so native inline and list commands can establish their
+prospective typing state at a collapsed caret. Saved ranges carry their editor
+ID and are discarded when selection ownership moves to another block. The
+toolbar also supports keyboard activation, reports all five toggleable formats
+through `aria-pressed`, and uses that semantic attribute for its selected visual
+state. Highlight and text color remain selection-only one-shot actions.
+
+Final verification completed on 2026-07-30: the focused Workspace UI suite
+passed 62/62; `npm test` passed the production build, both rendered HTML
+checks, and all 260 Vitest tests across 25 files; `npx tsc --noEmit` passed;
+ESLint reported zero errors with the same six pre-existing prototype warnings;
+and `git diff --check` passed.
+
+## Completed: add list formatting to the note text toolbar
+
+- [x] Extend the established rich-text command path with bulleted and numbered list toggles
+- [x] Place both controls immediately before Highlight with accessible labels, tooltips, and active states
+- [x] Preserve the current selection/caret and editor focus across toolbar activation for notebook and canvas text blocks
+- [x] Add markup-preservation and focused toolbar interaction regressions
+- [x] Run affected tests, the full suite, TypeScript/build, and lint verification
+
+The floating note formatting toolbar now exposes native unordered-list and
+ordered-list commands alongside the existing inline formatting controls. The
+controls are limited to the note/canvas text editing surface, use the same
+saved-range and focus-preserving interaction as Bold/Italic/Underline, and
+report their active state through `aria-pressed`. List elements remain in the
+sanitized authored HTML so the workspace model can persist them.
+
+Verification completed on 2026-07-30: the focused model, rich-text, and
+Workspace UI suites passed 123/123; TypeScript passed; the production build,
+both rendered HTML checks, and all 258 Vitest tests across 25 files passed; and
+ESLint reported zero errors with the same six pre-existing prototype warnings.
+
 ## Completed maintenance: explorer multi-selection deletion
 
 - [x] Route Delete/Backspace and explorer delete actions through the full current selection

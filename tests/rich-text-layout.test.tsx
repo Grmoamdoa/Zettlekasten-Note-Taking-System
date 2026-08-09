@@ -1,10 +1,94 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { RichTextBlock } from "../app/rich-text-block";
+import { RichTextBlock, sanitizeRichText } from "../app/rich-text-block";
 import { contiguousHitTextSlices, expandHitIndexesToWholeWords, lassoContainsTextCharacter } from "../app/text-layout";
 import { renderDurableTextLinks } from "../app/workspace";
 
 describe("rich text layout", () => {
+  it("preserves ordered and unordered list markup in authored HTML", () => {
+    const html = '<ul><li>First idea</li><li>Second idea</li></ul><ol><li>Next step</li></ol>';
+    expect(sanitizeRichText(html)).toBe(html);
+  });
+
+  it("keeps empty bullet and numbered items editable with real caret placeholders", () => {
+    const html = sanitizeRichText("<ul><li></li></ul><ol><li><span></span></li></ol>");
+    expect(html).toBe("<ul><li><br></li></ul><ol><li><span></span><br></li></ol>");
+
+    render(<RichTextBlock id="empty-list-lines" html={html} label="Empty list lines" className="rich-editor" onChange={() => undefined} />);
+    const editor = screen.getByRole("textbox", { name: "Empty list lines" });
+    expect(editor.querySelectorAll("li")).toHaveLength(2);
+    expect(editor.querySelectorAll("li > br")).toHaveLength(2);
+  });
+
+  it("grows a wrapped text block to keep a trailing empty list row clickable", async () => {
+    const onHeightRequest = vi.fn();
+    const html = "<ul><li>First item</li><li><br></li></ul>";
+    const { rerender } = render(<RichTextBlock id="wrapped-empty-list" html={html} label="Wrapped empty list" className="rich-editor" onChange={() => undefined} availableHeight={100} wrapExclusions={[{ side: "left", width: 40, top: 0, height: 40 }]} onHeightRequest={onHeightRequest} />);
+    const editor = screen.getByRole("textbox", { name: "Wrapped empty list" });
+    const emptyItem = editor.querySelectorAll("li")[1] as HTMLLIElement;
+    Object.defineProperty(editor, "clientHeight", { configurable: true, value: 100 });
+    Object.defineProperty(editor, "getBoundingClientRect", { configurable: true, value: () => ({ top: 0, bottom: 100, height: 100, width: 400, left: 0, right: 400 }) });
+    Object.defineProperty(emptyItem, "getBoundingClientRect", { configurable: true, value: () => ({ top: 100, bottom: 150, height: 50, width: 300, left: 40, right: 340 }) });
+
+    rerender(<RichTextBlock id="wrapped-empty-list" html={html} label="Wrapped empty list" className="rich-editor" onChange={() => undefined} availableHeight={100} wrapExclusions={[{ side: "left", width: 41, top: 0, height: 40 }]} onHeightRequest={onHeightRequest} />);
+
+    await waitFor(() => expect(onHeightRequest).toHaveBeenCalledWith(152));
+  });
+
+  it("keeps the caret in the next list item after Enter publishes controlled HTML", async () => {
+    const frameCallbacks: FrameRequestCallback[] = [];
+    const requestFrame = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      frameCallbacks.push(callback);
+      return frameCallbacks.length;
+    });
+    const ControlledList = () => {
+      const [html, setHtml] = useState("<ul><li>First item</li></ul>");
+      return <RichTextBlock id="list-enter" html={html} label="List entry" className="rich-editor" onChange={setHtml} />;
+    };
+
+    try {
+      render(<ControlledList />);
+      const editor = screen.getByRole("textbox", { name: "List entry" });
+      const firstItemText = editor.querySelector("li")!.firstChild!;
+      const range = document.createRange();
+      range.setStart(firstItemText, firstItemText.textContent!.length);
+      range.collapse(true);
+      window.getSelection()!.removeAllRanges();
+      window.getSelection()!.addRange(range);
+
+      fireEvent.keyDown(editor, { key: "Enter" });
+      await act(async () => { await Promise.resolve(); });
+      act(() => frameCallbacks.forEach((callback) => callback(0)));
+
+      const items = editor.querySelectorAll("li");
+      expect(items).toHaveLength(2);
+      expect(items[0]).toHaveTextContent("First item");
+      expect(items[1].textContent).toBe("");
+      expect(window.getSelection()?.anchorNode).toBe(items[1]);
+      expect(window.getSelection()?.anchorOffset).toBe(0);
+    } finally {
+      requestFrame.mockRestore();
+    }
+  });
+
+  it("does not move an empty bullet caret backward when wrap floats are rebuilt", () => {
+    const html = "<ul><li>First item</li><li><br></li></ul>";
+    const view = render(<RichTextBlock id="wrapped-list-caret" html={html} label="Wrapped list caret" className="rich-editor" onChange={() => undefined} availableHeight={100} wrapExclusions={[{ side: "left", width: 40, top: 0, height: 40 }]} />);
+    const editor = screen.getByRole("textbox", { name: "Wrapped list caret" });
+    const emptyItem = editor.querySelectorAll("li")[1];
+    const range = document.createRange();
+    range.setStart(emptyItem, 0);
+    range.collapse(true);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+
+    view.rerender(<RichTextBlock id="wrapped-list-caret" html={html} label="Wrapped list caret" className="rich-editor" onChange={() => undefined} availableHeight={120} wrapExclusions={[{ side: "left", width: 40, top: 0, height: 40 }]} />);
+
+    expect(window.getSelection()?.anchorNode).toBe(emptyItem);
+    expect(window.getSelection()?.anchorOffset).toBe(0);
+  });
+
   it("promotes one touched letter to its complete word and punctuation", () => {
     const text = "Alpha chosen, omega";
     const touchedLetter = text.indexOf("s");

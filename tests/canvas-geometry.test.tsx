@@ -1,9 +1,10 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { clampGroupTranslation, clampTransformToBounds } from "../app/geometry";
+import { clampGroupTranslation, clampTransformPositionToBounds, clampTransformToBounds } from "../app/geometry";
 import { RichTextBlock } from "../app/rich-text-block";
-import { Workspace } from "../app/workspace";
+import { Workspace, workspaceStorage } from "../app/workspace";
+import { starterWorkspace } from "../app/starter-workspace";
 
 const stageRect = { left: 0, top: 0, right: 820, bottom: 1060, width: 820, height: 1060, x: 0, y: 0, toJSON: () => ({}) };
 
@@ -55,6 +56,41 @@ describe("canvas geometry recovery and reflow", () => {
       { x: 500, y: 100, width: 180, height: 80, rotation: 0 },
       { x: 700, y: 100, width: 80, height: 80, rotation: 0 },
     ], { x: 80, y: 0 })).toEqual({ x: 40, y: 0 });
+  });
+
+  it("keeps an oversized grow field's complete dimensions while constraining only its moved position", () => {
+    const overflowed = { x: 82, y: 165, width: 650, height: 1200, rotation: 0 };
+    expect(clampTransformPositionToBounds(overflowed)).toEqual(overflowed);
+    expect(clampTransformPositionToBounds({ ...overflowed, y: 5000 })).toEqual({ ...overflowed, y: 1000 });
+    expect(clampTransformPositionToBounds({ ...overflowed, y: -5000 })).toEqual({ ...overflowed, y: -1140 });
+    expect(clampTransformToBounds(overflowed).height).toBe(1060);
+  });
+
+  it("moves a text field grown below the notebook without clipping its height", async () => {
+    const stored = structuredClone(starterWorkspace);
+    stored.notes[0].pages[0].blocks[1].height = 1200;
+    await workspaceStorage.saveWorkspace(stored);
+    const user = userEvent.setup();
+
+    try {
+      render(<Workspace />);
+      await screen.findByRole("navigation", { name: "Current location" });
+      await openSystemNote(user);
+      const stage = screen.getByTestId("note-stage");
+      vi.spyOn(stage, "getBoundingClientRect").mockReturnValue(stageRect);
+      const field = screen.getByTestId("object-block-2");
+      const handle = field.querySelector<HTMLButtonElement>(".block-drag-handle")!;
+
+      expect(field).toHaveStyle({ top: "165px", height: "1200px" });
+      fireEvent.pointerDown(handle, { pointerId: 31, clientX: 82, clientY: 165 });
+      fireEvent.pointerMove(stage, { pointerId: 31, clientX: 82, clientY: 185 });
+      fireEvent.pointerUp(stage, { pointerId: 31, clientX: 82, clientY: 185 });
+
+      await waitFor(() => expect(field).not.toHaveStyle({ top: "165px" }));
+      expect(field).toHaveStyle({ height: "1200px" });
+    } finally {
+      await workspaceStorage.clearWorkspace(true);
+    }
   });
 
   it("keeps a selected overflowed field's resize proxy reachable, then recovers it only when transformed", async () => {
@@ -326,7 +362,9 @@ describe("canvas geometry recovery and reflow", () => {
       x: (viewportCenter.x - beforeButtonZoom.panX) / beforeButtonZoom.zoom,
       y: (viewportCenter.y - beforeButtonZoom.panY) / beforeButtonZoom.zoom,
     };
-    await user.click(screen.getByRole("button", { name: "Zoom in" }));
+    await user.click(screen.getByRole("button", { name: "Open zoom controls" }));
+    const slider = screen.getByRole("slider", { name: "Canvas zoom controls slider" });
+    fireEvent.input(slider, { target: { value: String(Math.round(beforeButtonZoom.zoom * 100) + 10) } });
     await waitFor(() => expect(viewport().zoom).toBeGreaterThan(beforeButtonZoom.zoom));
     expect(viewportCenter.x - viewport().panX).toBeCloseTo(buttonCenterWorld.x * viewport().zoom, 8);
     expect(viewportCenter.y - viewport().panY).toBeCloseTo(buttonCenterWorld.y * viewport().zoom, 8);

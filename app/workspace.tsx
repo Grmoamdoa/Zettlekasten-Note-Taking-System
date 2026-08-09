@@ -3,30 +3,30 @@
 import {
   ArchiveRestore, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, BoxSelect, ChevronDown, ChevronLeft, ChevronRight,
   CircleHelp, Clock3, Copy, Download, FilePlus2, FileStack, FileText, Folder, FolderOpen, Globe2,
-  FolderInput, FolderPlus, GripVertical, Highlighter, Image as ImageIcon, LayoutGrid, Link2, ListTree,
+  FolderInput, FolderPlus, GripVertical, Highlighter, Image as ImageIcon, LayoutGrid, Link2, List as ListIcon, ListOrdered, ListTree,
   LayoutDashboard, Maximize2, Menu, Minimize2, MoreHorizontal, MousePointer2, PanelLeftClose, PenLine, Pin, Plus, Redo2,
   AlignCenter, AlignJustify, AlignLeft, AlignRight, Columns3, CopyPlus, RotateCw, Rows3, Search, Settings2, Shapes, Sparkles, StickyNote, Trash2, Type, Undo2,
   Upload, X, ZoomIn, ZoomOut,
 } from "lucide-react";
 import {
-  CSSProperties, PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent, useCallback, useEffect, useMemo, useRef, useState,
+  CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent, useCallback, useEffect, useMemo, useRef, useState,
 } from "react";
 import { PdfPreview } from "./pdf-preview";
 import { RichTextBlock, InlineLinkTarget, sanitizeRichText } from "./rich-text-block";
+import { formatElementAtRange, inlineCaretRangeAtBoundary, listTypeAtRange, toggleListAtRange } from "./rich-text-format";
 import { contiguousHitTextSlices, expandHitIndexesToWholeWords, lassoContainsTextCharacter, rectangularTextWrapExclusions } from "./text-layout";
-import { clampGroupTranslation, clampTransformToBounds, NOTEBOOK_PAGE_BOUNDS, pointInPolygon, polylineIntersectsPolygon } from "./geometry";
+import { clampGroupTranslation, clampTransformPositionToBounds, clampTransformToBounds, NOTEBOOK_PAGE_BOUNDS, pointInPolygon, polylineIntersectsPolygon } from "./geometry";
 import { starterWorkspace } from "./starter-workspace";
 import {
   addNotebookTemplate, applyNotebookTemplate, expandNotebookTemplatePages, Attachment, backlinksFor, commitHistory, createEmptyNote, createFolder, createHistory, createId,
   createPage as createModelPage, directOutgoingFor, duplicatePage as duplicateModelPage, folderPath, getFolderName,
   getDefaultFolderId, HistoryState, isWorkspaceDocument, ensureWorkspaceDefaults, assignUnassignedNoteOrigins, LinkRecord, migrateLegacyWorkspace, migrateWorkspaceV2, migrateWorkspaceV3, moveWorkspaceItems, normalizeNoteTitle,
   moveNote, Note, ObjectRef, outgoingFor, Page, PageTemplate, redoHistory, validateWorkspaceMove,
-  deriveLinkedNoteTitle, linkedNotesAwaitingContent, newestNotebookTemplates, normalizeWebLink, NotebookTemplate, removeTrashItem, renameFile, renameFolder, renameNote, reorderPage, restoreTrashItem, stripHtml, TextBlock, webLinkLabel,
+  deriveLinkedNoteTitle, linkedNotesAwaitingContent, newestNotebookTemplates, normalizeWebLink, NotebookTemplate, removeTrashItem, renameFile, renameFolder, renameNote, renamePage, reorderPage, restoreTrashItem, stripHtml, TextBlock, webLinkLabel,
   Transform, trashFile, trashFolder, trashNote, trashPage, trashWorkspaceItems, undoHistory, unlinkWorkspaceLink,
   FolderTrashPayload, ViewMode, WORKSPACE_SCHEMA_VERSION, WorkspaceDocument, WorkspaceFile,
 } from "./workspace-model";
 import { AttachmentWrite, createWorkspaceStorage, dataUrlToBlob } from "./workspace-storage";
-import { readRectangularWrapPreference, writeRectangularWrapPreference } from "./workspace-preferences";
 import { renderedFirstLineBaselineOffset } from "./baseline-metrics";
 import { objectSnapGuides, pageSnapGuides, resolveResizeSnap, resolveSnap, SnapGuide } from "./snap-engine";
 import { alignGeometry, distributeGeometry, equalizeGeometry, repeatGeometry } from "./multi-selection";
@@ -38,6 +38,8 @@ import { PathWeaveDialog } from "./path-weave-dialog";
 import { ActiveProjectTrace, appendProjectTrace, repairProjectTrace, seedTraceFromOrigin, TraceNavigation, traceNavigationForFile, updateCurrentTraceStation } from "./navigation-trace-model";
 import { centeredNavigationCollides } from "./navigation-chrome-geometry";
 import { canvasWheelIntent, zoomCanvasAtPoint, zoomCanvasWithWheel } from "./canvas-viewport";
+import { ZoomControls } from "./zoom-controls";
+import { canvasContentBounds, fitCanvasViewport, notebookFitZoomPercent } from "./zoom-geometry";
 import { buildReferencesGraph } from "./references-graph";
 import { ReferencesMap, type ReferencesMapConnection, type ReferencesMapNode } from "./references-map";
 
@@ -102,6 +104,16 @@ type ExplorerRename = ExplorerRef & { value: string };
 type ExplorerView = "icons" | "list";
 type ExplorerScope = "all" | "folders" | "notes" | "files" | "recent" | "trash";
 type ExplorerMoveDialog = { items: ExplorerRef[]; destinationFolderId: string };
+type FormatState = {
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  unorderedList: boolean;
+  orderedList: boolean;
+  highlight: boolean;
+  fontSize?: number;
+};
+type EditorRange = { editorId: string; range: Range };
 
 function ExplorerConnectionsMenu({ name, connections, onClose, onRepair, onOpen, onUnlink }: {
   name: string;
@@ -166,25 +178,59 @@ const toolItems: { id: Tool; label: string; icon: typeof MousePointer2; key: str
   { id: "delete", label: "Delete", icon: Trash2, key: "X" },
 ];
 
-const currentFormatState = (editor?: HTMLElement | null) => {
+const emptyFormatState = (): FormatState => ({ bold: false, italic: false, underline: false, unorderedList: false, orderedList: false, highlight: false, fontSize: undefined });
+
+const rangeIsInsideEditor = (range: Range, editor: HTMLElement) => editor.contains(range.startContainer)
+  && editor.contains(range.endContainer);
+
+const editorForNode = (node: Node | null): HTMLDivElement | null => {
+  const element = node instanceof Element ? node : node?.parentElement;
+  return element?.closest<HTMLDivElement>("[data-editor-id]") ?? null;
+};
+
+const editorRangeBelongsTo = (saved: EditorRange | null, editor: HTMLElement) => !!saved
+  && saved.editorId === editor.dataset.editorId
+  && rangeIsInsideEditor(saved.range, editor);
+
+const currentFormatState = (editor?: HTMLElement | null): FormatState => {
+  if (!editor) return emptyFormatState();
   const selection = window.getSelection();
-  const anchor = selection?.anchorNode;
-  const anchorElement = anchor instanceof HTMLElement ? anchor : anchor?.parentElement;
-  const fontSize = editor && anchorElement && editor.contains(anchorElement)
+  const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+  if (!range || !rangeIsInsideEditor(range, editor)) return emptyFormatState();
+  const anchorElement = formatElementAtRange(editor, range);
+  const fontSize = anchorElement && editor.contains(anchorElement)
     ? Number.parseFloat(window.getComputedStyle(anchorElement).fontSize)
     : undefined;
+  const commandState = (command: string) => {
+    if (typeof document.queryCommandState !== "function") return false;
+    try { return document.queryCommandState(command); }
+    catch { return false; }
+  };
+  const closestFormat = (selector: string) => {
+    const match = anchorElement?.closest(selector);
+    return !!match && editor.contains(match);
+  };
+  const hasHighlight = (() => {
+    let element: HTMLElement | null = anchorElement;
+    while (element && element !== editor) {
+      const background = element.style.backgroundColor.trim().toLowerCase();
+      if (background && background !== "transparent" && background !== "rgba(0, 0, 0, 0)") return true;
+      element = element.parentElement;
+    }
+    return false;
+  })();
   return {
-    bold: typeof document.queryCommandState === "function" && document.queryCommandState("bold"),
-    italic: typeof document.queryCommandState === "function" && document.queryCommandState("italic"),
-    underline: typeof document.queryCommandState === "function" && document.queryCommandState("underline"),
+    bold: closestFormat("strong, b") || commandState("bold"),
+    italic: closestFormat("em, i") || commandState("italic"),
+    underline: closestFormat("u") || commandState("underline"),
+    unorderedList: closestFormat("ul") || commandState("insertUnorderedList"),
+    orderedList: closestFormat("ol") || commandState("insertOrderedList"),
+    highlight: hasHighlight,
     fontSize: Number.isFinite(fontSize) ? fontSize : undefined,
   };
 };
 
 const normalizedSelectionText = (value?: string | null) => (value ?? "").replace(/\s+/g, " ").trim();
-
-const rangeIsInsideEditor = (range: Range, editor: HTMLElement) => editor.contains(range.startContainer)
-  && editor.contains(range.endContainer);
 
 const nonEmptyRangeBelongsToEditor = (range: Range, editor: HTMLElement) => !range.collapsed
   && rangeIsInsideEditor(range, editor);
@@ -221,6 +267,18 @@ const fontStack = (font: string) => font === "Monospace"
       : "var(--font-geist-sans), Inter, sans-serif";
 
 const defaultBlockFontSize = (kind: TextBlock["kind"]) => kind === "title" ? 54 : kind === "body" ? 24 : 17;
+
+const LINE_SPACING_PRESETS = [
+  { label: "Tight", value: 1.3 },
+  { label: "Normal", value: 1.55 },
+  { label: "Relaxed", value: 1.85 },
+  { label: "Airy", value: 2.15 },
+] as const;
+
+const lineSpacingOptionsFor = (currentValue: number) => [
+  ...(LINE_SPACING_PRESETS.some((preset) => preset.value === currentValue) ? [] : [{ label: `Current (${currentValue})`, value: currentValue }]),
+  ...LINE_SPACING_PRESETS,
+];
 
 const fieldGuides = (field: TemplateFieldDefinition, layoutId: string): SnapGuide[] => [
   { id: `${layoutId}-${field.id}-left`, axis: "x", position: field.rect.x, kind: "field", priority: 0 },
@@ -518,12 +576,11 @@ export function Workspace() {
   // Keep the Workspace Sheet mounted so its dashboard/notebook proximity
   // reveal works immediately after a reload. CSS supplies its hidden state.
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [rightOpen, setRightOpen] = useState(true);
+  const [rightOpen, setRightOpen] = useState(false);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>("references");
   const [tool, setTool] = useState<Tool>("select");
   const [searchQuery, setSearchQuery] = useState("");
   const [notebookZoom, setNotebookZoom] = useState(78);
-  const [zoomDraft, setZoomDraft] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<"saved" | "saving" | "error">("saved");
   const [saveError, setSaveError] = useState<string | null>(null);
   const [brushColor, setBrushColor] = useState("#2d4058");
@@ -556,7 +613,6 @@ export function Workspace() {
   const assetRefreshGenerationRef = useRef(0);
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
   const [directoryMenuCollision, setDirectoryMenuCollision] = useState(false);
-  const [rectangularTextWrap, setRectangularTextWrap] = useState(readRectangularWrapPreference);
   const [noteDraft, setNoteDraft] = useState<NoteDraft | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [pendingMaterialImport, setPendingMaterialImport] = useState<PendingMaterialImport | null>(null);
@@ -579,7 +635,7 @@ export function Workspace() {
   const [draggedExplorerItems, setDraggedExplorerItems] = useState<ExplorerRef[]>([]);
   const [explorerMoveDialog, setExplorerMoveDialog] = useState<ExplorerMoveDialog | null>(null);
   const [draggedPageId, setDraggedPageId] = useState<string | null>(null);
-  const [formatState, setFormatState] = useState({ bold: false, italic: false, underline: false, fontSize: undefined as number | undefined });
+  const [formatState, setFormatState] = useState<FormatState>(emptyFormatState);
   const [formatToolbarCollapsed, setFormatToolbarCollapsed] = useState(true);
   const [formatToolbarPosition, setFormatToolbarPosition] = useState<FormatToolbarPosition | null>(null);
   const [toolRailNear, setToolRailNear] = useState(false);
@@ -592,14 +648,16 @@ export function Workspace() {
   const activeEditorRef = useRef<HTMLDivElement | null>(null);
   const fontSizeLiveValueRef = useRef<number | null>(null);
   const inlineRangeRef = useRef<Range | null>(null);
-  const formattingRangeRef = useRef<Range | null>(null);
-  const lastNonEmptyTextRangeRef = useRef<Range | null>(null);
+  const formattingRangeRef = useRef<EditorRange | null>(null);
+  const lastNonEmptyTextRangeRef = useRef<EditorRange | null>(null);
   const editorSelectionRestoreVersionRef = useRef(0);
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasAreaRef = useRef<HTMLDivElement>(null);
   const canvasViewportRef = useRef<{ noteId: string; viewport: Note["canvas"] } | null>(null);
   const notebookScrollRef = useRef<HTMLDivElement>(null);
   const notebookWrapRef = useRef<HTMLDivElement>(null);
+  const inspectorRef = useRef<HTMLElement>(null);
+  const zoomShortcutRef = useRef<(event: KeyboardEvent) => boolean>(() => false);
   const imageViewerScrollRef = useRef<HTMLDivElement>(null);
   const filmstripPagesRef = useRef<HTMLDivElement>(null);
   const toolRailRef = useRef<HTMLDivElement>(null);
@@ -806,20 +864,28 @@ export function Workspace() {
     if (Math.abs(strip.scrollLeft - targetLeft) > 1) strip.scrollTo({ left: targetLeft, behavior: "smooth" });
   }, [activeNoteId, activePageId, activeNote.pages.length]);
 
-  useEffect(() => { writeRectangularWrapPreference(rectangularTextWrap); }, [rectangularTextWrap]);
-
   useEffect(() => {
     const rememberSelection = () => {
       const selection = window.getSelection();
-      const editor = activeEditorRef.current;
-      if (selection?.rangeCount && editor && rangeIsInsideEditor(selection.getRangeAt(0), editor)) {
-        const range = selection.getRangeAt(0);
-        formattingRangeRef.current = range.cloneRange();
-        // Safari can collapse the live selection while focus moves toward the
-        // link controls. Preserve the last deliberate text range separately.
-        if (!range.collapsed) lastNonEmptyTextRangeRef.current = range.cloneRange();
-        setFormatState(currentFormatState(editor));
+      if (!selection?.rangeCount) return;
+      const range = selection.getRangeAt(0);
+      const selectionEditor = editorForNode(selection.anchorNode);
+      const editor = selectionEditor ?? activeEditorRef.current;
+      if (!editor || !rangeIsInsideEditor(range, editor)) return;
+      const editorId = editor.dataset.editorId;
+      if (!editorId) return;
+      if (activeEditorRef.current !== editor) {
+        formattingRangeRef.current = null;
+        lastNonEmptyTextRangeRef.current = null;
+        activeEditorRef.current = editor;
+        setActiveEditorId(editorId);
+        if (document.activeElement === editor) setFocusedEditorId(editorId);
       }
+      formattingRangeRef.current = { editorId, range: range.cloneRange() };
+      // Safari can collapse the live selection while focus moves toward the
+      // link controls. Preserve the last deliberate text range separately.
+      if (!range.collapsed) lastNonEmptyTextRangeRef.current = { editorId, range: range.cloneRange() };
+      setFormatState(currentFormatState(editor));
     };
     document.addEventListener("selectionchange", rememberSelection);
     return () => document.removeEventListener("selectionchange", rememberSelection);
@@ -1287,6 +1353,14 @@ export function Workspace() {
   }, [activeNote]);
 
   const selectTextBlock = useCallback((ref: SelectedObject, extend = false) => {
+    if (activeEditorRef.current && activeEditorRef.current.dataset.editorId !== ref.id) {
+      activeEditorRef.current = null;
+      formattingRangeRef.current = null;
+      lastNonEmptyTextRangeRef.current = null;
+      setActiveEditorId(null);
+      setFocusedEditorId(null);
+      setFormatState(emptyFormatState());
+    }
     if (ref.kind !== "text" && ref.kind !== "shape") { setSelected(ref); setSelectedTextIds([]); return; }
     setSelected(ref);
     setSelectedTextIds((current) => extend
@@ -1329,13 +1403,15 @@ export function Workspace() {
     return result.rect;
   }, [activeNote, activePage.blocks, notebookZoom, precisionGuides, selected]);
 
-  const updateSelectedTransform = useCallback((ref: SelectedObject, transform: Partial<Transform>, record = false, textOverflow?: TextBlock["overflow"]) => {
+  const updateSelectedTransform = useCallback((ref: SelectedObject, transform: Partial<Transform>, record = false, textOverflow?: TextBlock["overflow"], preserveSize = false) => {
     updatePage((page) => {
       const resolve = <T extends Transform>(item: T) => {
         const next = { ...item, ...transform };
         // Stored pages continue to render verbatim. Only a deliberate object
         // transform recovers the item to a fully reachable notebook footprint.
-        return activeNote.mode === "notebook" ? { ...item, ...clampTransformToBounds(next) } : next;
+        return activeNote.mode === "notebook"
+          ? { ...item, ...(preserveSize ? clampTransformPositionToBounds(next) : clampTransformToBounds(next)) }
+          : next;
       };
       if (ref.kind === "text" || ref.kind === "shape") return { ...page, blocks: page.blocks.map((item) => {
         if (item.id !== ref.id) return item;
@@ -1352,8 +1428,10 @@ export function Workspace() {
     event.stopPropagation();
     const stored = objectTransform(activePage, ref);
     if (!stored) return;
-    const original = activeNote.mode === "notebook" ? clampTransformToBounds(stored) : stored;
-    if (!sameTransform(stored, original)) updateSelectedTransform(ref, original, false);
+    const original = activeNote.mode === "notebook"
+      ? action === "move" ? clampTransformPositionToBounds(stored) : clampTransformToBounds(stored)
+      : stored;
+    if (!sameTransform(stored, original)) updateSelectedTransform(ref, original, false, undefined, action === "move");
     beginInteraction();
     setSelected(ref);
     surfacePointerIdRef.current = event.pointerId;
@@ -1514,7 +1592,7 @@ export function Workspace() {
           movement = activeTransformGesture.textIds.length > 1
             ? clampGroupTranslation([...activeTransformGesture.originals.values()], movement)
             : (() => {
-                const recovered = clampTransformToBounds({ ...activeTransformGesture.original, x: activeTransformGesture.original.x + movement.x, y: activeTransformGesture.original.y + movement.y });
+                const recovered = clampTransformPositionToBounds({ ...activeTransformGesture.original, x: activeTransformGesture.original.x + movement.x, y: activeTransformGesture.original.y + movement.y });
                 return { x: recovered.x - activeTransformGesture.original.x, y: recovered.y - activeTransformGesture.original.y };
               })();
         }
@@ -1523,7 +1601,7 @@ export function Workspace() {
             const originalBlock = activeTransformGesture.originals.get(block.id);
             return originalBlock ? { ...block, x: originalBlock.x + movement.x, y: originalBlock.y + movement.y } : block;
           }) }), false);
-        } else updateSelectedTransform(activeTransformGesture.ref, { x: activeTransformGesture.original.x + movement.x, y: activeTransformGesture.original.y + movement.y });
+        } else updateSelectedTransform(activeTransformGesture.ref, { x: activeTransformGesture.original.x + movement.x, y: activeTransformGesture.original.y + movement.y }, false, undefined, true);
         setPrecisionMeasurement({ x: activeTransformGesture.original.x + movement.x, y: activeTransformGesture.original.y + movement.y, width: activeTransformGesture.original.width, height: activeTransformGesture.original.height });
       } else if (activeTransformGesture.action === "resize") {
         const width = Math.max(80, activeTransformGesture.original.width + deltaX);
@@ -1673,7 +1751,7 @@ export function Workspace() {
     setSelectedTextIds([]);
     setActiveEditorId(null);
     setFocusedEditorId(null);
-    setZoomDraft(null);
+    setFormatState(emptyFormatState());
     activeEditorRef.current = null;
     formattingRangeRef.current = null;
     lastNonEmptyTextRangeRef.current = null;
@@ -1685,6 +1763,7 @@ export function Workspace() {
   const handleNotebookOutsidePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     const target = event.target as Node;
     if (stageRef.current?.contains(target)) return;
+    if (target instanceof Element && target.closest(".zoom-controls")) return;
     clearCanvasSelection();
   };
 
@@ -1700,7 +1779,10 @@ export function Workspace() {
     const selection = window.getSelection();
     const editor = activeEditorRef.current;
     const liveRange = selection?.rangeCount ? selection.getRangeAt(0) : null;
-    const savedRange = lastNonEmptyTextRangeRef.current;
+    const savedTextRange = lastNonEmptyTextRangeRef.current;
+    const savedRange = editor && savedTextRange && editorRangeBelongsTo(savedTextRange, editor)
+      ? savedTextRange.range
+      : null;
     const inlineRange = editor
       ? liveRange && !liveRange.collapsed
         ? nonEmptyRangeBelongsToEditor(liveRange, editor) ? liveRange : null
@@ -1821,26 +1903,71 @@ export function Workspace() {
   const runFormat = useCallback((command: string, value?: string) => {
     const editor = activeEditorRef.current;
     if (!editor) return;
+    const editorId = editor.dataset.editorId;
+    if (!editorId) return;
+    // Toolbar activation can move focus away from the contenteditable before
+    // the command runs. Capture the live/saved range before refocusing so a
+    // collapsed caret remains the command's prospective typing position.
+    const inlineKey = command === "bold" ? "bold" : command === "italic" ? "italic" : command === "underline" ? "underline" : null;
+    const listType = command === "insertUnorderedList" ? "ul" : command === "insertOrderedList" ? "ol" : null;
+    const liveSelection = window.getSelection();
+    const liveRange = liveSelection?.rangeCount ? liveSelection.getRangeAt(0) : null;
+    const savedFormatRange = formattingRangeRef.current;
+    const savedRange = savedFormatRange && editorRangeBelongsTo(savedFormatRange, editor)
+      ? savedFormatRange.range
+      : null;
+    const liveRangeIsUsable = !!liveRange && rangeIsInsideEditor(liveRange, editor);
+    const baseRange = liveRangeIsUsable ? liveRange : savedRange?.cloneRange();
+    if (!baseRange) return;
+    const range = inlineKey && baseRange.collapsed ? inlineCaretRangeAtBoundary(editor, baseRange) : baseRange;
+    const caretWasNormalized = range !== baseRange;
+    const listTypeBefore = listType ? listTypeAtRange(editor, range) : null;
     editor.focus();
-    if (formattingRangeRef.current && editor.contains(formattingRangeRef.current.commonAncestorContainer)) {
-      const selection = window.getSelection();
+    const selection = window.getSelection();
+    // An equivalent remove/add cycle still destroys the browser's pending
+    // typing styles at a collapsed caret. Preserve an already-live selection;
+    // restore only when toolbar focus actually displaced it.
+    if ((!liveRangeIsUsable || caretWasNormalized) && rangeIsInsideEditor(range, editor)) {
       selection?.removeAllRanges();
-      selection?.addRange(formattingRangeRef.current);
-    } else {
-      formattingRangeRef.current = null;
+      selection?.addRange(range);
+      formattingRangeRef.current = { editorId, range: range.cloneRange() };
     }
     beginInteraction();
-    document.execCommand(command, false, value);
-    const selection = window.getSelection();
-    if (selection?.rangeCount) formattingRangeRef.current = selection.getRangeAt(0).cloneRange();
-    editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "formatBold" }));
+    if (typeof document.execCommand === "function") document.execCommand(command, false, value);
+    if (listType) {
+      const currentRange = selection?.rangeCount ? selection.getRangeAt(0) : range;
+      const expectedType = listTypeBefore === listType ? null : listType;
+      if (listTypeAtRange(editor, currentRange) !== expectedType) {
+        const fallbackRange = toggleListAtRange(editor, currentRange, listType);
+        if (fallbackRange) {
+          selection?.removeAllRanges();
+          selection?.addRange(fallbackRange);
+        }
+      }
+    }
+    if (selection?.rangeCount && rangeIsInsideEditor(selection.getRangeAt(0), editor)) {
+      formattingRangeRef.current = { editorId, range: selection.getRangeAt(0).cloneRange() };
+    }
+    // A pending inline style changes browser typing state but not DOM. Avoid an
+    // empty input publication/render, which would erase that pending state.
+    if (!inlineKey || !range.collapsed) {
+      editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: command === "bold" ? "formatBold" : command === "italic" ? "formatItalic" : command === "underline" ? "formatUnderline" : "formatBlock" }));
+    }
     finishInteraction();
-    setFormatState(currentFormatState(editor));
+    if (inlineKey && range.collapsed) setFormatState((current) => ({ ...current, [inlineKey]: !current[inlineKey] }));
+    else setFormatState(currentFormatState(editor));
   }, [beginInteraction, finishInteraction]);
+
+  const handleFormatKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, action: () => void) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    action();
+  };
 
   const applyInlineStyle = useCallback((property: "color" | "background-color", value: string) => {
     const editor = activeEditorRef.current;
-    const range = formattingRangeRef.current;
+    const savedRange = formattingRangeRef.current;
+    const range = editor && savedRange && editorRangeBelongsTo(savedRange, editor) ? savedRange.range : null;
     if (!editor || !range || range.collapsed || !editor.contains(range.commonAncestorContainer)) return;
     editor.focus();
     const selection = window.getSelection();
@@ -1855,7 +1982,7 @@ export function Workspace() {
     nextRange.selectNodeContents(span);
     selection?.removeAllRanges();
     selection?.addRange(nextRange);
-    formattingRangeRef.current = nextRange.cloneRange();
+    formattingRangeRef.current = { editorId: editor.dataset.editorId!, range: nextRange.cloneRange() };
     editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "formatSetBlockTextDirection" }));
     finishInteraction();
     setFormatState(currentFormatState(editor));
@@ -1863,7 +1990,8 @@ export function Workspace() {
 
   const applyTextStyle = useCallback((property: "font-family" | "font-size", value: string, record = true) => {
     const editor = activeEditorRef.current;
-    const range = formattingRangeRef.current;
+    const savedRange = formattingRangeRef.current;
+    const range = editor && savedRange && editorRangeBelongsTo(savedRange, editor) ? savedRange.range : null;
     const numericSize = Number.parseFloat(value);
     const normalizedWholeBoxHtml = (block: TextBlock) => {
       const authored = editor?.dataset.editorId === block.id
@@ -1916,7 +2044,7 @@ export function Workspace() {
       nextRange.selectNodeContents(span);
       selection?.removeAllRanges();
       selection?.addRange(nextRange);
-      formattingRangeRef.current = nextRange.cloneRange();
+      formattingRangeRef.current = { editorId: editor.dataset.editorId!, range: nextRange.cloneRange() };
       editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "formatSetBlockTextDirection" }));
       if (record) finishInteraction();
       setFormatState(currentFormatState(editor));
@@ -1946,7 +2074,7 @@ export function Workspace() {
     }
     formattingRangeRef.current = null;
     lastNonEmptyTextRangeRef.current = null;
-    setFormatState({ bold: false, italic: false, underline: false, fontSize: undefined });
+    setFormatState(emptyFormatState());
     setFontSizeDraft(null);
     fontSizeLiveValueRef.current = null;
   }, []);
@@ -1972,6 +2100,7 @@ export function Workspace() {
       const editing = target instanceof HTMLElement && target.matches("input, textarea, select, [contenteditable=true]");
       const nativeTextField = target instanceof HTMLElement && target.matches("input, textarea, select");
       const mod = event.metaKey || event.ctrlKey;
+      if (zoomShortcutRef.current(event)) return;
       if (mod && event.key.toLowerCase() === "z") {
         // Keep a number/search input's own temporary-edit history intact. Rich
         // text has a model-backed history, so it receives one prevented event
@@ -2025,7 +2154,7 @@ export function Workspace() {
         updateSelectedTransform(selected, {
           x: current.x + (event.key === "ArrowLeft" ? -amount : event.key === "ArrowRight" ? amount : 0),
           y: current.y + (event.key === "ArrowUp" ? -amount : event.key === "ArrowDown" ? amount : 0),
-        }, true);
+        }, true, undefined, true);
         return;
       }
       if (selected && (event.key === "[" || event.key === "]")) {
@@ -2549,27 +2678,33 @@ export function Workspace() {
 
   const searchResults = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-    return workspace.notes.flatMap((note) => note.pages.map((page) => ({ note, page }))).filter(({ note, page }) => {
-      if (!query) return true;
-      return note.title.toLowerCase().includes(query)
-        || page.title.toLowerCase().includes(query)
-        || getFolderName(workspace, note.folderId).toLowerCase().includes(query)
-        || page.blocks.some((block) => stripHtml(block.html).toLowerCase().includes(query));
+    return workspace.notes.flatMap((note) => {
+      if (!query) return [{ note, page: note.pages[0] }];
+      const noteMatches = note.title.toLowerCase().includes(query)
+        || getFolderName(workspace, note.folderId).toLowerCase().includes(query);
+      const matchingPage = noteMatches ? note.pages[0] : note.pages.find((page) => page.title.toLowerCase().includes(query)
+        || page.blocks.some((block) => stripHtml(block.html).toLowerCase().includes(query)));
+      return matchingPage ? [{ note, page: matchingPage }] : [];
     });
   }, [searchQuery, workspace]);
 
   const linkTargets = useMemo(() => {
     const query = linkSearch.trim().toLowerCase();
-    const targets: Array<{ ref: ObjectRef; label: string; detail: string }> = [];
-    workspace.folders.forEach((folder) => targets.push({ ref: { kind: "folder", id: folder.id }, label: folder.name, detail: `Folder · ${getFolderName(workspace, folder.id)}` }));
-    workspace.files.forEach((file) => targets.push({ ref: { kind: "file", id: file.id }, label: file.name, detail: `File · ${getFolderName(workspace, file.folderId)} · ${Math.max(1, Math.round(file.size / 1024))} KB` }));
-    workspace.notes.forEach((note) => note.pages.forEach((page) => {
-      targets.push({ ref: { kind: "page", id: page.id, noteId: note.id, pageId: page.id }, label: note.title, detail: `Page · ${page.title}` });
-      page.blocks.forEach((block) => targets.push({ ref: { kind: block.type, id: block.id, noteId: note.id, pageId: page.id }, label: stripHtml(block.html).slice(0, 58) || "Text block", detail: `${note.title} · ${page.title}` }));
-      page.attachments.forEach((attachment) => targets.push({ ref: { kind: attachment.mime === "application/pdf" ? "pdf" : "image", id: attachment.id, noteId: note.id, pageId: page.id }, label: attachment.name, detail: `${attachment.mime === "application/pdf" ? "PDF" : "Image"} · ${note.title}` }));
-      page.regions.forEach((region) => targets.push({ ref: { kind: "region", id: region.id, noteId: note.id, pageId: page.id }, label: region.label, detail: `Linked region · ${note.title}` }));
+    const targets: Array<{ ref: ObjectRef; label: string; detail: string; searchText: string }> = [];
+    workspace.folders.forEach((folder) => targets.push({ ref: { kind: "folder", id: folder.id }, label: folder.name, detail: `Folder · ${getFolderName(workspace, folder.id)}`, searchText: `${folder.name} ${getFolderName(workspace, folder.id)}` }));
+    workspace.files.forEach((file) => targets.push({ ref: { kind: "file", id: file.id }, label: file.name, detail: `File · ${getFolderName(workspace, file.folderId)} · ${Math.max(1, Math.round(file.size / 1024))} KB`, searchText: `${file.name} ${getFolderName(workspace, file.folderId)}` }));
+    workspace.notes.forEach((note) => note.pages.forEach((page, pageIndex) => {
+      // A note-name query offers one canonical page destination, while an
+      // explicit page-name query can still find any page in that notebook.
+      targets.push({ ref: { kind: "page", id: page.id, noteId: note.id, pageId: page.id }, label: note.title, detail: `Page · ${page.title}`, searchText: `${pageIndex === 0 ? note.title : ""} ${page.title}` });
+      page.blocks.forEach((block) => { const label = stripHtml(block.html).slice(0, 58) || "Text block"; targets.push({ ref: { kind: block.type, id: block.id, noteId: note.id, pageId: page.id }, label, detail: `${note.title} · ${page.title}`, searchText: `${label} ${page.title}` }); });
+      page.attachments.forEach((attachment) => targets.push({ ref: { kind: attachment.mime === "application/pdf" ? "pdf" : "image", id: attachment.id, noteId: note.id, pageId: page.id }, label: attachment.name, detail: `${attachment.mime === "application/pdf" ? "PDF" : "Image"} · ${note.title}`, searchText: `${attachment.name} ${page.title}` }));
+      page.regions.forEach((region) => targets.push({ ref: { kind: "region", id: region.id, noteId: note.id, pageId: page.id }, label: region.label, detail: `Linked region · ${note.title}`, searchText: `${region.label} ${page.title}` }));
     }));
-    return targets.filter((target) => !query || `${target.label} ${target.detail}`.toLowerCase().includes(query)).slice(0, 80);
+    return targets
+      .filter((target) => !query || target.searchText.toLowerCase().includes(query))
+      .map(({ ref, label, detail }) => ({ ref, label, detail }))
+      .slice(0, 80);
   }, [linkSearch, workspace]);
 
   const webLinkTarget = useMemo(() => {
@@ -2739,8 +2874,6 @@ export function Workspace() {
     }
     if (ref.kind === "note") {
       navigateTo(ref.id);
-      setRightOpen(true);
-      setInspectorTab("references");
       return;
     }
     const file = current.files.find((candidate) => candidate.id === ref.id);
@@ -2753,8 +2886,6 @@ export function Workspace() {
         kind: file.mime === "application/pdf" ? "pdf" : "image", id: file.attachmentId,
         noteId: file.noteId, pageId: file.pageId,
       } : undefined, { fileId: file.id });
-      setRightOpen(true);
-      setInspectorTab("references");
     } else if (file.mime.startsWith("image/") && assetUrlsRef.current[file.assetId]) {
       setImageViewerZoom(1);
       setImageViewer({ assetId: file.assetId, name: file.name, fileId: file.id });
@@ -2971,8 +3102,34 @@ export function Workspace() {
               className="rich-editor"
               placeholder={block.placeholder}
               multiline={block.multiline}
-              onChange={(html) => updatePage((page) => ({ ...page, blocks: page.blocks.map((item) => item.id === block.id ? { ...item, html } : item) }), false)}
-              onFocus={(element) => { activeEditorRef.current = element; setActiveEditorId(block.id); setFocusedEditorId(block.id); formattingRangeRef.current = null; lastNonEmptyTextRangeRef.current = null; setSelected(ref); beginInteraction(); }}
+              onChange={(html) => {
+                // A collapsed-caret format command can finish the focus
+                // interaction without changing authored HTML. Start a fresh
+                // boundary when the first subsequent keystroke publishes so
+                // prospective formatting remains undoable with the text.
+                if (!interactionStart.current) beginInteraction();
+                updatePage((page) => ({ ...page, blocks: page.blocks.map((item) => item.id === block.id ? { ...item, html } : item) }), false);
+              }}
+              onFocus={(element) => {
+                const changedEditor = activeEditorRef.current !== element;
+                if (changedEditor) {
+                  formattingRangeRef.current = null;
+                  lastNonEmptyTextRangeRef.current = null;
+                  setFormatState(emptyFormatState());
+                }
+                activeEditorRef.current = element;
+                setActiveEditorId(block.id);
+                setFocusedEditorId(block.id);
+                const selection = window.getSelection();
+                const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+                if (range && rangeIsInsideEditor(range, element)) {
+                  formattingRangeRef.current = { editorId: block.id, range: range.cloneRange() };
+                  if (!range.collapsed) lastNonEmptyTextRangeRef.current = { editorId: block.id, range: range.cloneRange() };
+                  setFormatState(currentFormatState(element));
+                }
+                setSelected(ref);
+                beginInteraction();
+              }}
               onBlur={() => { setFocusedEditorId((current) => current === block.id ? null : current); finishInteraction(); }}
               onLinkActivate={activateInlineLink}
               onLinkPressStart={(target, position) => { const ref = resolveInlineLink(target); if (ref) beginLinkPress(ref, position, authoredLinkForInlineTarget(target, ref)); }}
@@ -2980,7 +3137,7 @@ export function Workspace() {
               onLinkPreview={(target) => { const ref = resolveInlineLink(target); if (ref) previewLink(ref, authoredLinkForInlineTarget(target, ref)); }}
               selectionRestore={editorSelectionRestore?.id === block.id ? editorSelectionRestore : undefined}
               onSelectionRestored={() => setEditorSelectionRestore((current) => current?.id === block.id ? null : current)}
-              wrapExclusions={rectangularTextWrap ? rectangularTextWrapExclusions(activePage, block) : []}
+              wrapExclusions={activePage.wrapTextAroundImages ? rectangularTextWrapExclusions(activePage, block) : []}
               availableHeight={block.height}
               overflow={block.overflow ?? "grow"}
               onHeightRequest={block.overflow === "clip" || block.overflow === "shrink" ? undefined : (height) => updatePage((page) => {
@@ -3081,7 +3238,7 @@ export function Workspace() {
     </>
   );
 
-  const updateCanvasZoom = (nextZoom: number, center?: { x: number; y: number }) => {
+  const updateCanvasZoom = useCallback((nextZoom: number, center?: { x: number; y: number }) => {
     const rect = canvasAreaRef.current?.getBoundingClientRect();
     updateNote(activeNote.id, (note) => {
       const point = rect
@@ -3093,7 +3250,7 @@ export function Workspace() {
       canvasViewportRef.current = { noteId: note.id, viewport: canvas };
       return { ...note, canvas };
     });
-  };
+  }, [activeNote.id, updateNote]);
 
   const handleCanvasWheel = useCallback((event: WheelEvent) => {
     const rect = canvasAreaRef.current?.getBoundingClientRect();
@@ -3133,7 +3290,7 @@ export function Workspace() {
     return () => canvas.removeEventListener("wheel", handleCanvasWheel);
   }, [activeNote.mode, handleCanvasWheel]);
 
-  const updateNotebookZoom = (nextZoom: number, center?: { x: number; y: number }) => {
+  const updateNotebookZoom = useCallback((nextZoom: number, center?: { x: number; y: number }) => {
     const scroll = notebookScrollRef.current;
     const wrap = notebookWrapRef.current;
     const zoom = Math.max(40, Math.min(200, nextZoom));
@@ -3155,20 +3312,76 @@ export function Workspace() {
       if (typeof scroll.scrollBy === "function") scroll.scrollBy(delta);
       else { scroll.scrollLeft += delta.left; scroll.scrollTop += delta.top; }
     });
-  };
+  }, [notebookZoom]);
 
   const zoomPercent = activeNote.mode === "canvas" ? Math.round(activeNote.canvas.zoom * 100) : Math.round(notebookZoom);
   const zoomMin = activeNote.mode === "canvas" ? 20 : 40;
   const zoomMax = activeNote.mode === "canvas" ? 250 : 200;
-  const commitZoomDraft = () => {
-    const raw = zoomDraft;
-    setZoomDraft(null);
-    if (raw === null || !raw.trim()) return;
-    const value = Number(raw);
-    if (!Number.isFinite(value)) return;
-    if (activeNote.mode === "canvas") updateCanvasZoom(value / 100);
-    else updateNotebookZoom(value);
-  };
+  const zoomFocalPoint = useCallback(() => {
+    const viewport = activeNote.mode === "canvas" ? canvasAreaRef.current : notebookScrollRef.current;
+    const rect = viewport?.getBoundingClientRect();
+    return rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : undefined;
+  }, [activeNote.mode]);
+  const updateZoomPercent = useCallback((nextPercent: number) => {
+    const center = zoomFocalPoint();
+    if (activeNote.mode === "canvas") updateCanvasZoom(nextPercent / 100, center);
+    else updateNotebookZoom(nextPercent, center);
+  }, [activeNote.mode, updateCanvasZoom, updateNotebookZoom, zoomFocalPoint]);
+
+  const fitNotebookPage = useCallback(() => {
+    const scroll = notebookScrollRef.current;
+    if (!scroll) return;
+    const viewport = scroll.getBoundingClientRect();
+    const styles = window.getComputedStyle(scroll);
+    const numberOr = (value: string, fallback: number) => {
+      const parsed = Number.parseFloat(value);
+      return Number.isFinite(parsed) ? parsed : fallback;
+    };
+    const scrollPadding = {
+      top: numberOr(styles.paddingTop, 105),
+      right: numberOr(styles.paddingRight, 28),
+      bottom: numberOr(styles.paddingBottom, 178),
+      left: numberOr(styles.paddingLeft, 28),
+    };
+    // The notebook's large top/bottom gutters make ordinary scrolling feel
+    // comfortable, but reserving all of them during Fit Page shrinks the page
+    // unnecessarily. Keep a balanced fit-only frame while leaving the authored
+    // scroll layout untouched.
+    const fitPadding = {
+      top: Math.min(scrollPadding.top, 64),
+      right: Math.min(scrollPadding.right, 24),
+      bottom: Math.min(scrollPadding.bottom, 48),
+      left: Math.min(scrollPadding.left, 24),
+    };
+    const occlusion = { top: 0, right: 0, bottom: 0, left: 0 };
+    const addOcclusion = (element: HTMLElement | null, active: boolean) => {
+      if (!active || !element) return;
+      const overlay = element.getBoundingClientRect();
+      const verticalOverlap = overlay.bottom > viewport.top && overlay.top < viewport.bottom;
+      const horizontalOverlap = overlay.right > viewport.left && overlay.left < viewport.right;
+      if (verticalOverlap && overlay.left <= viewport.left) occlusion.left = Math.max(occlusion.left, Math.min(viewport.right, overlay.right) - viewport.left);
+      if (verticalOverlap && overlay.right >= viewport.right) occlusion.right = Math.max(occlusion.right, viewport.right - Math.max(viewport.left, overlay.left));
+      if (horizontalOverlap && overlay.top <= viewport.top) occlusion.top = Math.max(occlusion.top, Math.min(viewport.bottom, overlay.bottom) - viewport.top);
+      if (horizontalOverlap && overlay.bottom >= viewport.bottom) occlusion.bottom = Math.max(occlusion.bottom, viewport.bottom - Math.max(viewport.top, overlay.top));
+    };
+    addOcclusion(sidebarRef.current, sidebarShown);
+    addOcclusion(inspectorRef.current, rightOpen);
+    addOcclusion(filmstripRef.current, filmstripNear);
+    const zoom = notebookFitZoomPercent({
+      width: scroll.clientWidth || viewport.width,
+      height: scroll.clientHeight || viewport.height,
+      padding: fitPadding,
+      occlusion,
+      breathingRoom: 12,
+    });
+    setNotebookZoom(zoom);
+    window.requestAnimationFrame(() => {
+      const current = notebookScrollRef.current;
+      if (!current) return;
+      if (typeof current.scrollTo === "function") current.scrollTo(0, 0);
+      else { current.scrollLeft = 0; current.scrollTop = 0; }
+    });
+  }, [filmstripNear, rightOpen, sidebarShown]);
 
   const handleNotebookWheel = (event: ReactWheelEvent<HTMLDivElement>) => {
     if (!event.ctrlKey && !event.metaKey) return;
@@ -3264,17 +3477,37 @@ export function Workspace() {
     updateImageViewerZoom(imageViewerZoom * Math.exp(-event.deltaY * .01), { x: event.clientX, y: event.clientY });
   };
 
-  const fitCanvasContent = () => {
-    const transforms = [...activePage.blocks, ...activePage.attachments, ...activePage.regions];
+  const fitCanvasContent = useCallback(() => {
     const rect = canvasAreaRef.current?.getBoundingClientRect();
-    if (!transforms.length || !rect) return;
-    const minX = Math.min(...transforms.map((item) => item.x));
-    const minY = Math.min(...transforms.map((item) => item.y));
-    const maxX = Math.max(...transforms.map((item) => item.x + item.width));
-    const maxY = Math.max(...transforms.map((item) => item.y + item.height));
-    const zoom = Math.min(1.2, Math.max(.2, Math.min((rect.width - 120) / (maxX - minX), (rect.height - 120) / (maxY - minY))));
-    updateNote(activeNote.id, (note) => ({ ...note, canvas: { zoom, panX: (rect.width - (maxX - minX) * zoom) / 2 - minX * zoom, panY: (rect.height - (maxY - minY) * zoom) / 2 - minY * zoom } }));
-  };
+    const bounds = canvasContentBounds(activePage);
+    if (!bounds || !rect) return;
+    const viewport = fitCanvasViewport(bounds, { width: rect.width, height: rect.height });
+    updateNote(activeNote.id, (note) => ({ ...note, canvas: { ...note.canvas, ...viewport } }));
+  }, [activeNote.id, activePage, updateNote]);
+
+  useEffect(() => {
+    const handleZoomShortcut = (event: KeyboardEvent) => {
+      if (!event.metaKey && !event.ctrlKey) return false;
+      const key = event.key;
+      const lowerKey = key.toLowerCase();
+      const minus = key === "-" || key === "−" || event.code === "Minus" || event.code === "NumpadSubtract";
+      const plus = key === "+" || key === "=" || event.code === "Equal" || event.code === "NumpadAdd";
+      const actualSize = key === "0" || event.code === "Digit0" || event.code === "Numpad0";
+      const fit = lowerKey === "e" || event.code === "KeyE";
+      if (!minus && !plus && !actualSize && !fit) return false;
+      event.preventDefault();
+      if (minus) updateZoomPercent(zoomPercent - 10);
+      else if (plus) updateZoomPercent(zoomPercent + 10);
+      else if (actualSize) updateZoomPercent(100);
+      else if (activeNote.mode === "canvas") fitCanvasContent();
+      else fitNotebookPage();
+      return true;
+    };
+    zoomShortcutRef.current = handleZoomShortcut;
+    return () => {
+      if (zoomShortcutRef.current === handleZoomShortcut) zoomShortcutRef.current = () => false;
+    };
+  }, [activeNote.mode, fitCanvasContent, fitNotebookPage, updateZoomPercent, zoomPercent]);
 
   const importedMaterialFolderId = getDefaultFolderId(workspace, "imported-material");
   const newNotesFolderId = getDefaultFolderId(workspace, "new-notes");
@@ -3363,7 +3596,8 @@ export function Workspace() {
   useEffect(() => {
     const editor = activeEditorRef.current;
     if (!editor || editor.dataset.editorId !== selectedTextBlock?.id) return;
-    setFormatState(currentFormatState(editor));
+    const selection = window.getSelection();
+    if (selection?.rangeCount && rangeIsInsideEditor(selection.getRangeAt(0), editor)) setFormatState(currentFormatState(editor));
   }, [selectedTextBlock?.fontFamily, selectedTextBlock?.fontSize, selectedTextBlock?.html, selectedTextBlock?.id]);
   const selectedFont = selectedTextBlock?.fontFamily ?? activeNote.font;
   const selectedFontSize = activeEditorId === selectedTextBlock?.id && formatState.fontSize
@@ -3691,7 +3925,6 @@ export function Workspace() {
         <button role="menuitem" onClick={() => runMenuAction(() => showSidebar("files"))}><ListTree size={15} />Show workspace sheet</button>
         <button role="menuitem" onClick={() => runMenuAction(() => addNote())}><FilePlus2 size={15} />New note or canvas</button>
         <button role="menuitem" onClick={() => runMenuAction(addFolder)}><FolderPlus size={15} />New folder</button>
-        <button className="wrap-preference" role="menuitemcheckbox" aria-checked={rectangularTextWrap} onClick={() => setRectangularTextWrap((enabled) => !enabled)}><span className="menu-check" aria-hidden="true">{rectangularTextWrap ? "✓" : ""}</span><span><strong>Wrap text around overlaps</strong><small>Visible text pixels</small></span></button>
         <button role="menuitem" onClick={() => runMenuAction(() => void exportWorkspace())}><Download size={15} />Export workspace</button>
         <button role="menuitem" onClick={() => runMenuAction(() => workspaceImportInput.current?.click())}><Upload size={15} />Import workspace</button>
       </div>}
@@ -3713,13 +3946,15 @@ export function Workspace() {
         <div className="command-divider" />
         <select aria-label="Font" value={selectedFont} disabled={!selectedTextBlock} onChange={(event) => applyTextStyle("font-family", event.target.value)}><option>Inter</option><option>Source Serif 4</option><option>Georgia</option><option>Monospace</option></select>
         <label className="font-size-control"><span>Size</span><input aria-label="Font size" type="number" min="8" max="96" step="1" inputMode="numeric" value={fontSizeDraft ?? String(Math.round(selectedFontSize))} disabled={!selectedTextBlock} onFocus={(event) => { setFontSizeDraft(event.currentTarget.value); event.currentTarget.select(); }} onChange={(event) => { setFontSizeDraft(event.target.value); applyLiveFontSize(event.target.value); }} onBlur={(event) => commitFontSizeDraft(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commitFontSizeDraft(event.currentTarget.value); event.currentTarget.blur(); } }} /></label>
-        <button className="format-button" aria-label="Bold" aria-pressed={formatState.bold} disabled={!activeEditorMatchesSelection} onMouseDown={(event) => { event.preventDefault(); runFormat("bold"); }}><strong>B</strong></button>
-        <button className="format-button italic" aria-label="Italic" aria-pressed={formatState.italic} disabled={!activeEditorMatchesSelection} onMouseDown={(event) => { event.preventDefault(); runFormat("italic"); }}>I</button>
-        <button className="format-button underline" aria-label="Underline" aria-pressed={formatState.underline} disabled={!activeEditorMatchesSelection} onMouseDown={(event) => { event.preventDefault(); runFormat("underline"); }}>U</button>
-        <button className="format-button" aria-label="Highlight" disabled={!activeEditorMatchesSelection} onMouseDown={(event) => { event.preventDefault(); applyInlineStyle("background-color", "#fff0a8"); }}><Highlighter size={16} /></button>
+        <button className="format-button" aria-label="Bold" title="Toggle bold" aria-pressed={formatState.bold} disabled={!activeEditorMatchesSelection} onMouseDown={(event) => { event.preventDefault(); runFormat("bold"); }} onKeyDown={(event) => handleFormatKeyDown(event, () => runFormat("bold"))}><strong>B</strong></button>
+        <button className="format-button italic" aria-label="Italic" title="Toggle italic" aria-pressed={formatState.italic} disabled={!activeEditorMatchesSelection} onMouseDown={(event) => { event.preventDefault(); runFormat("italic"); }} onKeyDown={(event) => handleFormatKeyDown(event, () => runFormat("italic"))}>I</button>
+        <button className="format-button underline" aria-label="Underline" title="Toggle underline" aria-pressed={formatState.underline} disabled={!activeEditorMatchesSelection} onMouseDown={(event) => { event.preventDefault(); runFormat("underline"); }} onKeyDown={(event) => handleFormatKeyDown(event, () => runFormat("underline"))}>U</button>
+        <button className="format-button" aria-label="Bulleted list" title="Toggle bulleted list" aria-pressed={formatState.unorderedList} disabled={!activeEditorMatchesSelection} onMouseDown={(event) => { event.preventDefault(); runFormat("insertUnorderedList"); }} onKeyDown={(event) => handleFormatKeyDown(event, () => runFormat("insertUnorderedList"))}><ListIcon size={16} /></button>
+        <button className="format-button" aria-label="Numbered list" title="Toggle numbered list" aria-pressed={formatState.orderedList} disabled={!activeEditorMatchesSelection} onMouseDown={(event) => { event.preventDefault(); runFormat("insertOrderedList"); }} onKeyDown={(event) => handleFormatKeyDown(event, () => runFormat("insertOrderedList"))}><ListOrdered size={16} /></button>
+        <button className="format-button" aria-label="Highlight" title="Highlight selected text" aria-pressed={formatState.highlight} disabled={!activeEditorMatchesSelection} onMouseDown={(event) => { event.preventDefault(); applyInlineStyle("background-color", "#fff0a8"); }} onKeyDown={(event) => handleFormatKeyDown(event, () => applyInlineStyle("background-color", "#fff0a8"))}><Highlighter size={16} /></button>
         <label className="color-control" aria-label="Text color"><input type="color" defaultValue="#354153" disabled={!activeEditorMatchesSelection} onChange={(event) => applyInlineStyle("color", event.target.value)} /></label>
         <div className="command-divider" />
-        <select aria-label="Line spacing" value={selectedLineHeight} disabled={!selectedTextBlock} onChange={(event) => { const lineHeight = Number(event.target.value); updatePage((page) => ({ ...page, blocks: page.blocks.map((block) => block.id === selectedTextBlock?.id ? { ...block, lineHeight } : block) })); }}><option value="1.4">Compact</option><option value="1.55">Balanced</option><option value="1.6">Comfortable</option><option value="1.65">Relaxed</option><option value="1.7">Airy</option><option value="1.8">Spacious</option></select>
+        <select aria-label="Line spacing" value={selectedLineHeight} disabled={!selectedTextBlock} onChange={(event) => { const lineHeight = Number(event.target.value); updatePage((page) => ({ ...page, blocks: page.blocks.map((block) => block.id === selectedTextBlock?.id ? { ...block, lineHeight } : block) })); }}>{lineSpacingOptionsFor(selectedLineHeight).map((preset) => <option key={preset.value} value={preset.value}>{preset.label}</option>)}</select>
         <button className="command-icon" aria-label="Create deep link" title="Link selected text or the selected object" onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()} onClick={openLinkDialog}><Link2 size={17} /></button>
         </>}
         <div className="command-spacer" />
@@ -3920,12 +4155,15 @@ export function Workspace() {
             onLostPointerCapture={endPointerGesture}
           ><div className="canvas-world" style={{ transform: `translate(${activeNote.canvas.panX}px,${activeNote.canvas.panY}px) scale(${activeNote.canvas.zoom})`, fontFamily: fontStack(activeNote.font), lineHeight: activeNote.lineHeight }}>{renderPageObjects()}</div><div className="canvas-origin" style={{ left: activeNote.canvas.panX, top: activeNote.canvas.panY }} /></div>}
 
-          <div className="zoom-controls" aria-label={activeNote.mode === "canvas" ? "Canvas zoom controls" : "Notebook zoom controls"} title={activeNote.mode === "canvas" ? "Mouse wheel or trackpad pinch to zoom; two-finger scroll pans" : "Trackpad pinch or Ctrl/Command + wheel to zoom"}>
-            <button aria-label="Zoom out" onClick={() => activeNote.mode === "canvas" ? updateCanvasZoom(activeNote.canvas.zoom - .1) : updateNotebookZoom(notebookZoom - 10)}><ZoomOut size={15} /></button>
-            <label className="zoom-value"><input aria-label={activeNote.mode === "canvas" ? "Canvas zoom percentage" : "Notebook zoom percentage"} type="number" min={zoomMin} max={zoomMax} step="1" value={zoomDraft ?? String(zoomPercent)} onFocus={(event) => { setZoomDraft(String(zoomPercent)); event.currentTarget.select(); }} onChange={(event) => setZoomDraft(event.currentTarget.value)} onBlur={commitZoomDraft} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commitZoomDraft(); event.currentTarget.blur(); } }} /><span aria-hidden="true">%</span></label>
-            <button aria-label="Zoom in" onClick={() => activeNote.mode === "canvas" ? updateCanvasZoom(activeNote.canvas.zoom + .1) : updateNotebookZoom(notebookZoom + 10)}><ZoomIn size={15} /></button>
-            {activeNote.mode === "canvas" && <button aria-label="Fit canvas content" onClick={fitCanvasContent}><Maximize2 size={15} /></button>}
-          </div>
+          <ZoomControls
+            mode={activeNote.mode}
+            value={zoomPercent}
+            minimum={zoomMin}
+            maximum={zoomMax}
+            onZoomChange={updateZoomPercent}
+            onActualSize={() => updateZoomPercent(100)}
+            onFit={activeNote.mode === "canvas" ? fitCanvasContent : fitNotebookPage}
+          />
           {activeNote.mode === "notebook" && <div ref={filmstripRef} className={`page-filmstrip ${filmstripNear ? "is-proximity-visible" : ""}`} aria-label="Notebook pages">
             <div ref={filmstripPagesRef} className="filmstrip-pages">{activeNote.pages.map((page, index) => <div className={`filmstrip-page ${page.id === activePage.id ? "active" : ""}`} key={page.id} draggable onDragStart={() => setDraggedPageId(page.id)} onDragOver={(event) => event.preventDefault()} onDrop={() => { if (draggedPageId) updateNote(activeNote.id, (note) => reorderPage(note, draggedPageId, index)); setDraggedPageId(null); }}><button data-testid={`filmstrip-page-${page.id}`} aria-label={`Open ${page.title}`} aria-current={page.id === activePage.id ? "page" : undefined} onClick={() => navigateTo(activeNote.id, page.id)}><span className={`filmstrip-preview template-${page.template}`}><strong>{stripHtml(page.blocks.find((block) => block.kind === "title")?.html ?? page.title)}</strong><i /><i /><i />{!!page.attachments.length && <ImageIcon size={11} />}</span><small>{index + 1}</small></button><span className="filmstrip-actions"><button aria-label={`Duplicate ${page.title}`} onClick={() => duplicatePage(page.id)}><Copy size={11} /></button><button aria-label={`Delete ${page.title}`} onClick={() => removePage(page.id)}><Trash2 size={11} /></button></span></div>)}</div>
             <div className="filmstrip-navigation"><span className="filmstrip-position" aria-label="Notebook page position">Page {activeNote.pages.findIndex((page) => page.id === activePage.id) + 1} of {activeNote.pages.length}</span><button aria-label="Previous notebook page" disabled={activeNote.pages[0].id === activePage.id} onClick={() => { const index = activeNote.pages.findIndex((page) => page.id === activePage.id); if (index > 0) navigateTo(activeNote.id, activeNote.pages[index - 1].id); }}><ChevronLeft size={16} /></button><button aria-label="Next notebook page" disabled={activeNote.pages.at(-1)?.id === activePage.id} onClick={() => { const index = activeNote.pages.findIndex((page) => page.id === activePage.id); if (index < activeNote.pages.length - 1) navigateTo(activeNote.id, activeNote.pages[index + 1].id); }}><ChevronRight size={16} /></button><button data-testid="filmstrip-new-page" aria-label="Add page" onClick={addPage}><Plus size={16} /></button></div>
@@ -3933,7 +4171,7 @@ export function Workspace() {
           </>}
         </section>}
 
-        {!fileSystemOpen && !globalSurfaceOpen && rightOpen && <aside id="page-settings-panel" className="right-panel" aria-label="Page settings">
+        {!fileSystemOpen && !globalSurfaceOpen && rightOpen && <aside ref={inspectorRef} id="page-settings-panel" className="right-panel" aria-label="Page settings">
           <div className="inspector-tabs">
             <div className="inspector-tablist" role="tablist" aria-label="Inspector">
               {(["references", "properties"] as InspectorTab[]).map((tab) => <button key={tab} role="tab" aria-selected={inspectorTab === tab} className={inspectorTab === tab ? "active" : ""} onClick={() => setInspectorTab(tab)}>{tab === "references" ? "Connections" : "Properties"}</button>)}
@@ -3949,7 +4187,7 @@ export function Workspace() {
               {!openedFile && <section className="inspector-section" aria-label={`Connections across ${documentKind(activeNote)} ${activeNote.title}`}><div className="inspector-heading"><span>Connections across this {documentKind(activeNote)}</span><small>{otherNotebookConnections.length}</small></div>{otherNotebookConnections.length ? otherNotebookConnections.map(renderNotebookConnection) : <div className="empty-references"><Link2 size={19} /><p>No connections on other pages yet.</p><span>Current page and whole-item links remain above so each connection is listed once.</span></div>}</section>}
             </>}
             {inspectorTab === "properties" && <>
-              <section className="inspector-section settings-section"><div className="inspector-heading"><span>{documentKindTitle(activeNote)}</span></div><label>Folder<select value={activeNote.folderId} onChange={(event) => applyWorkspace((current) => moveNote(current, activeNote.id, event.target.value))}>{workspace.folders.map((folder) => <option key={folder.id} value={folder.id}>{getFolderName(workspace, folder.id)}</option>)}</select></label><label>Page title<input value={activePage.title} onChange={(event) => updatePage((page) => ({ ...page, title: event.target.value }))} /></label><label>Template<select value={activePage.template} onChange={(event) => updatePage((page) => ({ ...page, template: event.target.value as PageTemplate, backgroundAssetId: undefined }))}><option value="plain">Plain</option><option value="ruled">Ruled</option><option value="grid">Grid</option><option value="dots">Dotted</option></select></label><button className="secondary-action" onClick={() => templateInput.current?.click()}><ImageIcon size={15} />Use image as template</button>{activePage.backgroundAssetId && <button className="remove-background" onClick={() => updatePage((page) => ({ ...page, backgroundAssetId: undefined }))}><Trash2 size={14} />Remove custom template</button>}</section>
+              <section className="inspector-section settings-section"><div className="inspector-heading"><span>{documentKindTitle(activeNote)}</span></div><label>Folder<select value={activeNote.folderId} onChange={(event) => applyWorkspace((current) => moveNote(current, activeNote.id, event.target.value))}>{workspace.folders.map((folder) => <option key={folder.id} value={folder.id}>{getFolderName(workspace, folder.id)}</option>)}</select></label><label>Page title<input value={activePage.title} onChange={(event) => updatePage((page) => renamePage(page, event.target.value))} /></label><label>Template<select value={activePage.template} onChange={(event) => updatePage((page) => ({ ...page, template: event.target.value as PageTemplate, backgroundAssetId: undefined }))}><option value="plain">Plain</option><option value="ruled">Ruled</option><option value="grid">Grid</option><option value="dots">Dotted</option></select></label><label className="page-wrap-toggle"><input type="checkbox" checked={activePage.wrapTextAroundImages === true} onChange={(event) => updatePage((page) => ({ ...page, wrapTextAroundImages: event.target.checked }))} /><span><strong>Wrap text around images on this page</strong><small>Image-only obstacles; narrow columns flow below.</small></span></label><button className="secondary-action" onClick={() => templateInput.current?.click()}><ImageIcon size={15} />Use image as template</button>{activePage.backgroundAssetId && <button className="remove-background" onClick={() => updatePage((page) => ({ ...page, backgroundAssetId: undefined }))}><Trash2 size={14} />Remove custom template</button>}</section>
               <section className="inspector-section writing-layouts-section" aria-label="Writing layouts"><div className="inspector-heading"><span>Writing layout</span><small>{matchingLayouts.length}</small></div><button className="secondary-action" onClick={() => openLayoutDesigner()}><BoxSelect size={15} />Design layout</button><button className="secondary-action" onClick={() => void suggestWritingFields()} disabled={!!templateAnalysis}><Sparkles size={15} />Suggest fields</button>{matchingLayouts.length > 0 && <button className="secondary-action" onClick={openLayoutApplyDialog}><Plus size={15} />Apply layout</button>}{matchingLayouts.map((layout) => <div className="writing-layout-row" key={layout.id}><span><strong>{layout.name}</strong><small>v{layout.version} · {layout.pages.reduce((count, entry) => count + entry.fields.length, 0)} fields</small></span><button aria-label={`Edit ${layout.name}`} onClick={() => openLayoutDesigner(layout)}>Edit</button></div>)}<small>Layouts are local, page-aware, and only update empty unchanged instances.</small></section>
               {selected && selectedTransform && <section className="inspector-section transform-properties"><div className="inspector-heading"><span>Selected {selected.kind}</span></div>{(["x", "y", "width", "height", "rotation"] as const).map((key) => <label key={key}>{key[0].toUpperCase() + key.slice(1)}<input type="number" value={Math.round(selectedTransform[key])} onChange={(event) => updateSelectedTransform(selected, { [key]: Number(event.target.value) }, true)} /></label>)}</section>}
               <section className="inspector-section local-card"><div className="local-icon"><Sparkles size={18} /></div><div><strong>Durable and local</strong><p>Notes and canvases use IndexedDB; attachments are separate blobs. Export a .lattice file for backup or transfer.</p></div></section>
