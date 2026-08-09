@@ -1,5 +1,12 @@
 # Lattice V1 project plan
 
+## Current work: document worktree isolation
+
+- [x] Add repository guidance requiring worktree tasks to stay inside the worktree folder
+- [x] Explicitly prohibit touching the main repository folder from a duplicate worktree
+
+Completed on 2026-07-26. The repository-level agent guidance now requires all work associated with a duplicate Git worktree to be performed only inside that worktree repository folder, without modifying the main repository folder.
+
 ## Current work: protect directory navigation from Workspace sheet auto-reveal
 
 - [x] Identify the global left-edge proximity trigger that interrupts access to Back
