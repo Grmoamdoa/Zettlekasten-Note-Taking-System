@@ -20,7 +20,7 @@ Completed on 2026-07-26. The repository-level agent guidance now requires all wo
 - [ ] Select a live lasso/link-drawing direction and define candidate feedback, counts, cancellation, accessibility, and legacy-region treatment
 - [x] Decide to retain the current `.lattice` v1 gzip/base64 container and original-asset policy for this pass; keep v2 and import-hardening notes as future options
 - [ ] Implement any later-approved link-lasso changes, then complete focused, full-suite, and live visual verification for that separate pass
-- [ ] Integrate this completed tweak branch into the live project from a task rooted in the main project directory
+- [x] Integrate this completed tweak branch into the live project from a task rooted in the main project directory
 
 Implementation checkpoint on 2026-08-09: line spacing remains a numeric value
 per text block and now presents four perceptibly distinct choices: Tight `1.3`,
@@ -87,6 +87,18 @@ planning file, verify the integrated build, and only then consider publishing.
 Final handoff verification passed the production build, both rendered HTML
 checks, all 288 tests across 27 files, TypeScript, and ESLint with zero errors
 and the six existing navigation-prototype warnings.
+
+Local integration follow-up on 2026-08-09: the live repository's worktree
+guidance and planning update were preserved separately in `3ab0dab`, the
+prepared branch was fetched directly from the local tweaks repository, and its
+tip was verified as `4aa6e06c498549fe5bb78be5df4140871f430852` before merge.
+The expected `PROJECT_PLAN.md` overlap was resolved in `0010974` by retaining
+both the live repository's worktree-isolation history and this branch's full
+spacing, wrapping, zoom, and integration-handoff history. No other file
+conflicted, and the `.lattice` storage/compression implementation remained
+unchanged. The completed local integration is ready for a separate,
+user-approved publishing and deployment task; nothing was pushed, published,
+or deployed during integration.
 
 The current lasso is a blue dashed polygon with no live candidate feedback.
 The recommended visual base is a thin graphite live path with a cobalt start
@@ -457,21 +469,30 @@ of being clipped by the panel's right edge.
 - [x] Make explorer Delete/Backspace and delete actions honor the full multi-selection
 - [x] Add focused graph, layout, map-interaction, model, and workspace regressions
 - [x] Complete visual and automated verification before integration
+- [x] Integrate the exact prepared tip while preserving the live repository's safety guidance and planning history
+- [x] Re-run the complete automated gate and local browser smoke test in the integrated repository
+- [ ] Publish and deploy the verified local main only in a separate user-approved task
 
 Started on 2026-07-26 in
 `/Users/gregggeorge/Downloads/Zettlekasten Note Taking System-tweaks` on
 `codex/tweaks-and-fine-tuning`, based on `main` at `b26b23d`. The worktree is
-isolated and contains the completed refinement batch: a generated References
+isolated and produced the completed refinement batch: a generated References
 map with deterministic graph projection, bounded layout, filters, focus,
 navigation, broken-link repair/removal access, and keyboard interaction, plus
 selection-aware explorer trashing that preserves the existing folder, note,
-link, and restore semantics. The remaining next step is to commit this batch
-from this worktree and integrate it through the requested Git workflow.
+link, and restore semantics. The exact prepared tip was integrated locally on
+2026-08-09 without modifying or deleting the source repository.
 
-Final verification on 2026-07-30 passed `npm test` (production build, both
-rendered checks, and 255 Vitest tests across 25 files), `npx tsc --noEmit`, and
-`npm run lint` with zero errors and the same six pre-existing prototype
-warnings.
+Integrated verification on 2026-08-09 passed `npm test` (production build,
+both rendered checks, and 288 Vitest tests across 27 files), `npx tsc --noEmit`,
+and `npm run lint` with zero errors and the same six pre-existing prototype
+warnings. The local browser smoke test covered notebook opening and page
+navigation, all four line-spacing presets, page-scoped image-only wrapping,
+the compact two-row zoom disclosure, Actual Size, Fit Page/Fit Content, and
+Command-E fitting in Notebook and Canvas. It reported no console warnings or
+errors, and temporary wrapping, spacing, zoom, panel, toolbar, and navigation
+state was restored afterward. Publishing and deployment remain the only next
+release step and require separate user approval.
 ## Current work: protect directory navigation from Workspace sheet auto-reveal
 
 - [x] Identify the global left-edge proximity trigger that interrupts access to Back
