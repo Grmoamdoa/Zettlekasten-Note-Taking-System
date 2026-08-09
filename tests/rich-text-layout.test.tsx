@@ -105,6 +105,19 @@ describe("rich text layout", () => {
     expect(onChange.mock.lastCall?.[0]).not.toContain("wrap-exclusion");
   });
 
+  it("flows below a generated image reservation without serializing the reservation", () => {
+    const onChange = vi.fn();
+    render(<RichTextBlock id="below-image" html="<div>Authored text starts below the image.</div>" label="Below image" className="rich-editor" onChange={onChange} availableHeight={180} wrapExclusions={[{ side: "below", width: 372, top: 36, height: 116 }]} />);
+    const editor = screen.getByRole("textbox", { name: "Below image" });
+    const exclusion = editor.querySelector<HTMLElement>('[data-wrap-exclusion="below"]');
+
+    expect(exclusion).toBeInTheDocument();
+    expect(exclusion).toHaveStyle({ display: "block", clear: "both", width: "100%", height: "116px", marginTop: "36px" });
+    fireEvent.input(editor);
+    expect(onChange).toHaveBeenLastCalledWith("<div>Authored text starts below the image.</div>");
+    expect(onChange.mock.lastCall?.[0]).not.toContain("wrap-exclusion");
+  });
+
   it("keeps authored blocks and the text selection stable when wrap geometry is rebuilt", () => {
     const { rerender } = render(<RichTextBlock id="stable-wrap" html="<div>Alpha</div><div>Beta</div>" label="Stable wrapped text" className="rich-editor" onChange={() => undefined} availableHeight={140} wrapExclusions={[{ side: "left", width: 40, top: 8, height: 60 }]} />);
     const editor = screen.getByRole("textbox", { name: "Stable wrapped text" });

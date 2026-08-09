@@ -358,23 +358,28 @@ describe("workspace interactions", () => {
     await waitFor(() => expect(screen.queryByRole("menu", { name: "Workspace menu" })).not.toBeInTheDocument());
   });
 
-  it("persists the rectangular overlap-wrapping preference locally", async () => {
-    window.localStorage.removeItem("lattice:rectangular-text-wrap");
+  it("stores wrapping per page through Page Settings and ignores the retired global preference", async () => {
+    window.localStorage.setItem("lattice:rectangular-text-wrap", "true");
     const user = userEvent.setup();
     const view = render(<Workspace />);
     await screen.findByRole("navigation", { name: "Current location" });
-    await user.click(screen.getByRole("button", { name: "Workspace menu" }));
-    const setting = screen.getByRole("menuitemcheckbox", { name: /Wrap text around overlapsVisible text pixels/ });
-    expect(setting).toHaveAttribute("aria-checked", "false");
-    await user.click(setting);
-    expect(setting).toHaveAttribute("aria-checked", "true");
+    await openSystemNote(user);
+    await user.click(screen.getByRole("button", { name: "Page settings" }));
+    await user.click(screen.getByRole("tab", { name: "Properties" }));
+    const setting = screen.getByRole("checkbox", { name: /Wrap text around images/ });
+    expect(setting).toHaveProperty("checked", false);
     expect(window.localStorage.getItem("lattice:rectangular-text-wrap")).toBe("true");
-    view.unmount();
-    render(<Workspace />);
-    await screen.findByRole("navigation", { name: "Current location" });
+    await user.click(setting);
+    expect(setting).toHaveProperty("checked", true);
+
+    await user.click(screen.getByRole("button", { name: "Next notebook page" }));
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: /Wrap text around images/ })).toHaveProperty("checked", false));
+    await user.click(screen.getByRole("button", { name: "Previous notebook page" }));
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: /Wrap text around images/ })).toHaveProperty("checked", true));
+
     await user.click(screen.getByRole("button", { name: "Workspace menu" }));
-    expect(screen.getByRole("menuitemcheckbox", { name: /Wrap text around overlaps/ })).toHaveAttribute("aria-checked", "true");
-    window.localStorage.removeItem("lattice:rectangular-text-wrap");
+    expect(screen.queryByRole("menuitemcheckbox")).not.toBeInTheDocument();
+    view.unmount();
   });
 
   it("applies font family, font size, and line spacing to the active text box", async () => {

@@ -26,7 +26,6 @@ import {
   FolderTrashPayload, ViewMode, WORKSPACE_SCHEMA_VERSION, WorkspaceDocument, WorkspaceFile,
 } from "./workspace-model";
 import { AttachmentWrite, createWorkspaceStorage, dataUrlToBlob } from "./workspace-storage";
-import { readRectangularWrapPreference, writeRectangularWrapPreference } from "./workspace-preferences";
 import { renderedFirstLineBaselineOffset } from "./baseline-metrics";
 import { objectSnapGuides, pageSnapGuides, resolveResizeSnap, resolveSnap, SnapGuide } from "./snap-engine";
 import { alignGeometry, distributeGeometry, equalizeGeometry, repeatGeometry } from "./multi-selection";
@@ -551,7 +550,6 @@ export function Workspace() {
   const assetRefreshGenerationRef = useRef(0);
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
   const [directoryMenuCollision, setDirectoryMenuCollision] = useState(false);
-  const [rectangularTextWrap, setRectangularTextWrap] = useState(readRectangularWrapPreference);
   const [noteDraft, setNoteDraft] = useState<NoteDraft | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [pendingMaterialImport, setPendingMaterialImport] = useState<PendingMaterialImport | null>(null);
@@ -795,8 +793,6 @@ export function Workspace() {
     const targetLeft = Math.max(0, Math.min(centeredLeft, strip.scrollWidth - strip.clientWidth));
     if (Math.abs(strip.scrollLeft - targetLeft) > 1) strip.scrollTo({ left: targetLeft, behavior: "smooth" });
   }, [activeNoteId, activePageId, activeNote.pages.length]);
-
-  useEffect(() => { writeRectangularWrapPreference(rectangularTextWrap); }, [rectangularTextWrap]);
 
   useEffect(() => {
     const rememberSelection = () => {
@@ -2940,7 +2936,7 @@ export function Workspace() {
               onLinkPreview={(target) => { const ref = resolveInlineLink(target); if (ref) previewLink(ref, authoredLinkForInlineTarget(target, ref)); }}
               selectionRestore={editorSelectionRestore?.id === block.id ? editorSelectionRestore : undefined}
               onSelectionRestored={() => setEditorSelectionRestore((current) => current?.id === block.id ? null : current)}
-              wrapExclusions={rectangularTextWrap ? rectangularTextWrapExclusions(activePage, block) : []}
+              wrapExclusions={activePage.wrapTextAroundImages ? rectangularTextWrapExclusions(activePage, block) : []}
               availableHeight={block.height}
               overflow={block.overflow ?? "grow"}
               onHeightRequest={block.overflow === "clip" || block.overflow === "shrink" ? undefined : (height) => updatePage((page) => {
@@ -3531,7 +3527,6 @@ export function Workspace() {
         <button role="menuitem" onClick={() => runMenuAction(() => showSidebar("files"))}><ListTree size={15} />Show workspace sheet</button>
         <button role="menuitem" onClick={() => runMenuAction(() => addNote())}><FilePlus2 size={15} />New note or canvas</button>
         <button role="menuitem" onClick={() => runMenuAction(addFolder)}><FolderPlus size={15} />New folder</button>
-        <button className="wrap-preference" role="menuitemcheckbox" aria-checked={rectangularTextWrap} onClick={() => setRectangularTextWrap((enabled) => !enabled)}><span className="menu-check" aria-hidden="true">{rectangularTextWrap ? "✓" : ""}</span><span><strong>Wrap text around overlaps</strong><small>Visible text pixels</small></span></button>
         <button role="menuitem" onClick={() => runMenuAction(() => void exportWorkspace())}><Download size={15} />Export workspace</button>
         <button role="menuitem" onClick={() => runMenuAction(() => workspaceImportInput.current?.click())}><Upload size={15} />Import workspace</button>
       </div>}
@@ -3784,7 +3779,7 @@ export function Workspace() {
               {!openedFile && <section className="inspector-section" aria-label={`Connections across ${documentKind(activeNote)} ${activeNote.title}`}><div className="inspector-heading"><span>Connections across this {documentKind(activeNote)}</span><small>{otherNotebookConnections.length}</small></div>{otherNotebookConnections.length ? otherNotebookConnections.map(renderNotebookConnection) : <div className="empty-references"><Link2 size={19} /><p>No connections on other pages yet.</p><span>Current page and whole-item links remain above so each connection is listed once.</span></div>}</section>}
             </>}
             {inspectorTab === "properties" && <>
-              <section className="inspector-section settings-section"><div className="inspector-heading"><span>{documentKindTitle(activeNote)}</span></div><label>Folder<select value={activeNote.folderId} onChange={(event) => applyWorkspace((current) => moveNote(current, activeNote.id, event.target.value))}>{workspace.folders.map((folder) => <option key={folder.id} value={folder.id}>{getFolderName(workspace, folder.id)}</option>)}</select></label><label>Page title<input value={activePage.title} onChange={(event) => updatePage((page) => ({ ...page, title: event.target.value }))} /></label><label>Template<select value={activePage.template} onChange={(event) => updatePage((page) => ({ ...page, template: event.target.value as PageTemplate, backgroundAssetId: undefined }))}><option value="plain">Plain</option><option value="ruled">Ruled</option><option value="grid">Grid</option><option value="dots">Dotted</option></select></label><button className="secondary-action" onClick={() => templateInput.current?.click()}><ImageIcon size={15} />Use image as template</button>{activePage.backgroundAssetId && <button className="remove-background" onClick={() => updatePage((page) => ({ ...page, backgroundAssetId: undefined }))}><Trash2 size={14} />Remove custom template</button>}</section>
+              <section className="inspector-section settings-section"><div className="inspector-heading"><span>{documentKindTitle(activeNote)}</span></div><label>Folder<select value={activeNote.folderId} onChange={(event) => applyWorkspace((current) => moveNote(current, activeNote.id, event.target.value))}>{workspace.folders.map((folder) => <option key={folder.id} value={folder.id}>{getFolderName(workspace, folder.id)}</option>)}</select></label><label>Page title<input value={activePage.title} onChange={(event) => updatePage((page) => ({ ...page, title: event.target.value }))} /></label><label>Template<select value={activePage.template} onChange={(event) => updatePage((page) => ({ ...page, template: event.target.value as PageTemplate, backgroundAssetId: undefined }))}><option value="plain">Plain</option><option value="ruled">Ruled</option><option value="grid">Grid</option><option value="dots">Dotted</option></select></label><label className="page-wrap-toggle"><input type="checkbox" checked={activePage.wrapTextAroundImages === true} onChange={(event) => updatePage((page) => ({ ...page, wrapTextAroundImages: event.target.checked }))} /><span><strong>Wrap text around images on this page</strong><small>Keep image-only obstacles on this page; narrow columns flow below.</small></span></label><button className="secondary-action" onClick={() => templateInput.current?.click()}><ImageIcon size={15} />Use image as template</button>{activePage.backgroundAssetId && <button className="remove-background" onClick={() => updatePage((page) => ({ ...page, backgroundAssetId: undefined }))}><Trash2 size={14} />Remove custom template</button>}</section>
               <section className="inspector-section writing-layouts-section" aria-label="Writing layouts"><div className="inspector-heading"><span>Writing layout</span><small>{matchingLayouts.length}</small></div><button className="secondary-action" onClick={() => openLayoutDesigner()}><BoxSelect size={15} />Design layout</button><button className="secondary-action" onClick={() => void suggestWritingFields()} disabled={!!templateAnalysis}><Sparkles size={15} />Suggest fields</button>{matchingLayouts.length > 0 && <button className="secondary-action" onClick={openLayoutApplyDialog}><Plus size={15} />Apply layout</button>}{matchingLayouts.map((layout) => <div className="writing-layout-row" key={layout.id}><span><strong>{layout.name}</strong><small>v{layout.version} · {layout.pages.reduce((count, entry) => count + entry.fields.length, 0)} fields</small></span><button aria-label={`Edit ${layout.name}`} onClick={() => openLayoutDesigner(layout)}>Edit</button></div>)}<small>Layouts are local, page-aware, and only update empty unchanged instances.</small></section>
               {selected && selectedTransform && <section className="inspector-section transform-properties"><div className="inspector-heading"><span>Selected {selected.kind}</span></div>{(["x", "y", "width", "height", "rotation"] as const).map((key) => <label key={key}>{key[0].toUpperCase() + key.slice(1)}<input type="number" value={Math.round(selectedTransform[key])} onChange={(event) => updateSelectedTransform(selected, { [key]: Number(event.target.value) }, true)} /></label>)}</section>}
               <section className="inspector-section local-card"><div className="local-icon"><Sparkles size={18} /></div><div><strong>Durable and local</strong><p>Notes and canvases use IndexedDB; attachments are separate blobs. Export a .lattice file for backup or transfer.</p></div></section>

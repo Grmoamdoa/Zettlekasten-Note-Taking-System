@@ -21,6 +21,7 @@ describe("workspace storage", () => {
   it("persists workspace data and attachment blobs separately", async () => {
     const store = makeStorage(`lattice-test-${crypto.randomUUID()}`);
     const workspace = structuredClone(starterWorkspace);
+    workspace.notes[0].pages[0].wrapTextAroundImages = true;
     workspace.notes[0].pages[0].blocks[1].fontFamily = "Georgia";
     workspace.notes[0].pages[0].blocks[1].fontSize = 32;
     workspace.notes[0].pages[0].blocks[1].lineHeight = 1.8;
@@ -36,6 +37,7 @@ describe("workspace storage", () => {
     const attachment = await store.getAttachment("asset-1");
     expect(loaded.source).toBe("indexeddb");
     expect(loaded.workspace.id).toBe(starterWorkspace.id);
+    expect(loaded.workspace.notes[0].pages[0].wrapTextAroundImages).toBe(true);
     expect(loaded.workspace.notes[0].pages[0].blocks[1]).toMatchObject({ fontFamily: "Georgia", fontSize: 32, lineHeight: 1.8 });
     expect(loaded.workspace.notes[0].pages[1].blocks[1]).toMatchObject({ fontFamily: "Source Serif 4", fontSize: 20, lineHeight: 1.4 });
     expect(loaded.workspace.notes[0].pages[0].blocks[1].html).toContain("background-color:#fff0a8");
@@ -48,6 +50,7 @@ describe("workspace storage", () => {
   it("round-trips a portable workspace without changing IDs", async () => {
     const source = makeStorage(`lattice-source-${crypto.randomUUID()}`);
     const workspace = structuredClone(starterWorkspace);
+    workspace.notes[0].pages[0].wrapTextAroundImages = true;
     workspace.links.push({ id: "portable-external-link", source: { kind: "page", id: "systems-1", noteId: "systems-note", pageId: "systems-1" }, target: { kind: "web", id: "https://example.com/guide" }, label: "example.com/guide", context: "Portable external source", createdAt: "2026-07-16T00:00:00.000Z" });
     await source.saveWorkspace(workspace);
     await source.putAttachment({ id: "asset-roundtrip", blob: new Blob(["image"], { type: "image/png" }), name: "image.png" });
@@ -58,6 +61,7 @@ describe("workspace storage", () => {
     const destination = makeStorage(`lattice-destination-${crypto.randomUUID()}`);
     const imported = await destination.importPortable(portable);
     expect(imported.workspace.notes[0].pages[0].blocks[0].id).toBe("block-1");
+    expect(imported.workspace.notes[0].pages[0].wrapTextAroundImages).toBe(true);
     expect(imported.workspace.links.find((link) => link.id === "portable-external-link")?.target.id).toBe("https://example.com/guide");
     expect(await (await destination.getAttachment("asset-roundtrip"))?.blob.text()).toBe("image");
     source.close(); destination.close();

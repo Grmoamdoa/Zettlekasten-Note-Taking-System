@@ -92,8 +92,8 @@ test("keeps the complete local-first V1 capabilities wired", async () => {
   assert.doesNotMatch(styles, /\.attachment-card > div:last-child/);
   assert.match(styles, /\.workspace-menu \{[^}]*gap:\s*0;/s);
   assert.match(styles, /\.workspace-menu button \{[^}]*height:\s*31px;/s);
-  assert.match(styles, /\.workspace-menu \.wrap-preference \{[^}]*height:\s*31px;/s);
-  assert.doesNotMatch(styles, /\.workspace-menu \.wrap-preference \{[^}]*border-block:/s);
+  assert.doesNotMatch(styles, /\.wrap-preference/);
+  assert.doesNotMatch(workspace, /Wrap text around overlaps/);
   assert.match(styles, /\.topbar:hover, \.topbar:focus-within \{[^}]*width:\s*max-content;[^}]*padding:\s*3px 5px;/s);
   assert.match(styles, /@media \(max-width:\s*1050px\)[\s\S]*?\.right-panel \{[^}]*position:\s*fixed;[^}]*width:\s*min\(320px, calc\(100vw - 32px\)\)/s);
   assert.match(styles, /@media \(max-width:\s*1200px\)[\s\S]*?\.navigation-cluster \{[^}]*right:\s*max\(76px, 8vw\);[^}]*width:\s*auto;/s);

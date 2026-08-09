@@ -245,6 +245,7 @@ export function RichTextBlock({ id, html, label, className, onChange, onFocus, o
     // Every obstacle stays in canonical editor/page coordinates. Filtering from
     // an earlier line layout is unsafe: a preceding wrap can push later text
     // into an obstacle that did not initially overlap a measured glyph.
+    const generated: HTMLElement[] = [];
     (["left", "right"] as const).forEach((side) => {
       const items = wrapExclusions.filter((item) => item.side === side && item.width > 0 && item.height > 0)
         .map((item) => ({ ...item, top: Math.max(0, item.top), height: Math.max(0, item.height) }))
@@ -257,8 +258,23 @@ export function RichTextBlock({ id, html, label, className, onChange, onFocus, o
       exclusion.contentEditable = "false";
       exclusion.setAttribute("aria-hidden", "true");
       exclusion.style.cssText = `display:block;float:${side};width:${shape.width}px;height:${floatHeight}px;shape-outside:${shape.shape};pointer-events:none;`;
-      editor.insertBefore(exclusion, editor.firstChild);
+      generated.push(exclusion);
     });
+    const belowItems = wrapExclusions.filter((item) => item.side === "below" && item.height > 0)
+      .map((item) => ({ ...item, top: Math.max(0, item.top), height: Math.max(0, item.height) }))
+      .filter((item) => item.height > 0);
+    if (belowItems.length) {
+      const top = Math.min(...belowItems.map((item) => item.top));
+      const bottom = Math.max(...belowItems.map((item) => item.top + item.height));
+      const exclusion = document.createElement("span");
+      exclusion.dataset.wrapExclusion = "below";
+      exclusion.contentEditable = "false";
+      exclusion.setAttribute("aria-hidden", "true");
+      exclusion.style.cssText = `display:block;clear:both;width:100%;height:${Math.max(1, bottom - top)}px;margin-top:${top}px;pointer-events:none;`;
+      generated.push(exclusion);
+    }
+    const firstAuthoredNode = editor.firstChild;
+    generated.forEach((exclusion) => editor.insertBefore(exclusion, firstAuthoredNode));
     editor.classList.toggle("has-wrap-exclusions", !!editor.querySelector("[data-wrap-exclusion]"));
     editor.dataset.wrapSignature = signature;
     restoreSelectionOffsets(editor, savedOffsets);
