@@ -39,7 +39,7 @@ describe("workspace model", () => {
     note.pages[0].templateContentReset = true;
     note.pages[0].blocks[1].fontFamily = "Georgia";
     note.pages[0].blocks[1].fontSize = 32;
-    note.pages[0].blocks[1].lineHeight = 1.8;
+    note.pages[0].blocks[1].lineHeight = 2.15;
     note.pages[0].blocks.push({ id: "shape-1", type: "shape", kind: "callout", html: "<div>Do not copy</div>", x: 10, y: 20, width: 30, height: 40, rotation: 5 });
     note.pages[0].strokes.push({ id: "stroke-1", color: "#000", size: 2, points: [{ x: 1, y: 2 }], rotation: 0 });
     note.pages[0].attachments.push({ id: "attachment-1", assetId: "asset-1", name: "source.pdf", mime: "application/pdf", size: 10, x: 12, y: 14, width: 100, height: 120, rotation: 0 });
@@ -52,7 +52,7 @@ describe("workspace model", () => {
     expect(duplicated.page?.blocks).toHaveLength(4);
     expect(duplicated.page?.blocks[0].html).toBe(note.pages[0].blocks[0].html);
     expect(duplicated.page?.blocks.slice(1).every((block) => block.html === "<div><br></div>")).toBe(true);
-    expect(duplicated.page?.blocks[1]).toMatchObject({ x: 82, y: 165, width: 650, height: 150, rotation: 0, fontFamily: "Georgia", fontSize: 32, lineHeight: 1.8 });
+    expect(duplicated.page?.blocks[1]).toMatchObject({ x: 82, y: 165, width: 650, height: 150, rotation: 0, fontFamily: "Georgia", fontSize: 32, lineHeight: 2.15 });
     expect(duplicated.page?.blocks.map((block) => block.id)).not.toEqual(note.pages[0].blocks.filter((block) => block.type === "text").map((block) => block.id));
     expect(duplicated.page).toMatchObject({
       template: "ruled",

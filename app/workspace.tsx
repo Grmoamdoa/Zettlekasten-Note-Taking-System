@@ -217,6 +217,18 @@ const fontStack = (font: string) => font === "Monospace"
 
 const defaultBlockFontSize = (kind: TextBlock["kind"]) => kind === "title" ? 54 : kind === "body" ? 24 : 17;
 
+const LINE_SPACING_PRESETS = [
+  { label: "Tight", value: 1.3 },
+  { label: "Normal", value: 1.55 },
+  { label: "Relaxed", value: 1.85 },
+  { label: "Airy", value: 2.15 },
+] as const;
+
+const lineSpacingOptionsFor = (currentValue: number) => [
+  ...(LINE_SPACING_PRESETS.some((preset) => preset.value === currentValue) ? [] : [{ label: `Current (${currentValue})`, value: currentValue }]),
+  ...LINE_SPACING_PRESETS,
+];
+
 const fieldGuides = (field: TemplateFieldDefinition, layoutId: string): SnapGuide[] => [
   { id: `${layoutId}-${field.id}-left`, axis: "x", position: field.rect.x, kind: "field", priority: 0 },
   { id: `${layoutId}-${field.id}-center-x`, axis: "x", position: field.rect.x + field.rect.width / 2, kind: "field", priority: 0 },
@@ -3559,7 +3571,7 @@ export function Workspace() {
         <button className="format-button" aria-label="Highlight" disabled={!activeEditorMatchesSelection} onMouseDown={(event) => { event.preventDefault(); applyInlineStyle("background-color", "#fff0a8"); }}><Highlighter size={16} /></button>
         <label className="color-control" aria-label="Text color"><input type="color" defaultValue="#354153" disabled={!activeEditorMatchesSelection} onChange={(event) => applyInlineStyle("color", event.target.value)} /></label>
         <div className="command-divider" />
-        <select aria-label="Line spacing" value={selectedLineHeight} disabled={!selectedTextBlock} onChange={(event) => { const lineHeight = Number(event.target.value); updatePage((page) => ({ ...page, blocks: page.blocks.map((block) => block.id === selectedTextBlock?.id ? { ...block, lineHeight } : block) })); }}><option value="1.4">Compact</option><option value="1.55">Balanced</option><option value="1.6">Comfortable</option><option value="1.65">Relaxed</option><option value="1.7">Airy</option><option value="1.8">Spacious</option></select>
+        <select aria-label="Line spacing" value={selectedLineHeight} disabled={!selectedTextBlock} onChange={(event) => { const lineHeight = Number(event.target.value); updatePage((page) => ({ ...page, blocks: page.blocks.map((block) => block.id === selectedTextBlock?.id ? { ...block, lineHeight } : block) })); }}>{lineSpacingOptionsFor(selectedLineHeight).map((preset) => <option key={preset.value} value={preset.value}>{preset.label}</option>)}</select>
         <button className="command-icon" aria-label="Create deep link" title="Link selected text or the selected object" onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()} onClick={openLinkDialog}><Link2 size={17} /></button>
         </>}
         <div className="command-spacer" />

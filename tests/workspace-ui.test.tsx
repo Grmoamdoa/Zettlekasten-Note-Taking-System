@@ -390,11 +390,19 @@ describe("workspace interactions", () => {
     await user.click(editor);
     expect(screen.getByRole("combobox", { name: "Font" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Bold" })).toBeEnabled();
+    const initialLineSpacing = screen.getByRole("combobox", { name: "Line spacing" });
+    expect(within(initialLineSpacing).getAllByRole("option").map((option) => [option.textContent, option.getAttribute("value")])).toEqual([
+      ["Current (1.65)", "1.65"],
+      ["Tight", "1.3"],
+      ["Normal", "1.55"],
+      ["Relaxed", "1.85"],
+      ["Airy", "2.15"],
+    ]);
     await user.selectOptions(screen.getByRole("combobox", { name: "Font" }), "Georgia");
     const initialFontSize = screen.getByRole("spinbutton", { name: "Font size" });
     fireEvent.change(initialFontSize, { target: { value: "32" } });
     fireEvent.blur(initialFontSize);
-    await user.selectOptions(screen.getByRole("combobox", { name: "Line spacing" }), "1.8");
+    await user.selectOptions(initialLineSpacing, "2.15");
     const range = document.createRange();
     range.selectNodeContents(editor);
     const selection = window.getSelection()!;
@@ -408,7 +416,7 @@ describe("workspace interactions", () => {
     const block = editor.closest<HTMLElement>(".note-block")!;
     expect(block.style.fontFamily).toContain("Georgia");
     expect(block.style.fontSize).toBe("32px");
-    expect(block.style.lineHeight).toBe("1.8");
+    expect(block.style.lineHeight).toBe("2.15");
     expect(editor.querySelector('[style*="background-color"]')).not.toBeNull();
     expect(hasCustomColor(editor)).toBe(true);
 
@@ -424,10 +432,10 @@ describe("workspace interactions", () => {
     await user.selectOptions(font, "Source Serif 4");
     fireEvent.change(fontSize, { target: { value: "20" } });
     fireEvent.blur(fontSize);
-    await user.selectOptions(lineSpacing, "1.4");
+    await user.selectOptions(lineSpacing, "1.3");
     expect(nextEditor.closest<HTMLElement>(".note-block")!.style.fontFamily).toContain("Source Serif 4");
     expect(nextEditor.closest<HTMLElement>(".note-block")!.style.fontSize).toBe("20px");
-    expect(nextEditor.closest<HTMLElement>(".note-block")!.style.lineHeight).toBe("1.4");
+    expect(nextEditor.closest<HTMLElement>(".note-block")!.style.lineHeight).toBe("1.3");
     expect(nextEditor.querySelector('[style*="background-color"]')).toBeNull();
     expect(hasCustomColor(nextEditor)).toBe(false);
 
@@ -436,10 +444,10 @@ describe("workspace interactions", () => {
     await user.click(restoredEditor);
     expect(screen.getByRole("combobox", { name: "Font" })).toHaveValue("Georgia");
     expect(screen.getByRole("spinbutton", { name: "Font size" })).toHaveValue(32);
-    expect(screen.getByRole("combobox", { name: "Line spacing" })).toHaveValue("1.8");
+    expect(screen.getByRole("combobox", { name: "Line spacing" })).toHaveValue("2.15");
     expect(restoredEditor.closest<HTMLElement>(".note-block")!.style.fontFamily).toContain("Georgia");
     expect(restoredEditor.closest<HTMLElement>(".note-block")!.style.fontSize).toBe("32px");
-    expect(restoredEditor.closest<HTMLElement>(".note-block")!.style.lineHeight).toBe("1.8");
+    expect(restoredEditor.closest<HTMLElement>(".note-block")!.style.lineHeight).toBe("2.15");
     expect(restoredEditor.querySelector('[style*="background-color"]')).not.toBeNull();
     expect(hasCustomColor(restoredEditor)).toBe(true);
   });

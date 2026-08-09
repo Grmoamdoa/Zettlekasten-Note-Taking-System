@@ -23,11 +23,11 @@ describe("workspace storage", () => {
     const workspace = structuredClone(starterWorkspace);
     workspace.notes[0].pages[0].blocks[1].fontFamily = "Georgia";
     workspace.notes[0].pages[0].blocks[1].fontSize = 32;
-    workspace.notes[0].pages[0].blocks[1].lineHeight = 1.8;
+    workspace.notes[0].pages[0].blocks[1].lineHeight = 2.15;
     workspace.notes[0].pages[0].blocks[1].html = '<div><strong>Bold</strong> <em>italic</em> <u>underlined</u> <span style="background-color:#fff0a8;color:#123456">styled</span></div>';
     workspace.notes[0].pages[1].blocks[1].fontFamily = "Source Serif 4";
     workspace.notes[0].pages[1].blocks[1].fontSize = 20;
-    workspace.notes[0].pages[1].blocks[1].lineHeight = 1.4;
+    workspace.notes[0].pages[1].blocks[1].lineHeight = 1.3;
     workspace.links[0].target.pdfPage = 37;
     workspace.links.push({ id: "external-link", source: { kind: "page", id: "systems-1", noteId: "systems-note", pageId: "systems-1" }, target: { kind: "web", id: "https://openai.com/research" }, label: "openai.com/research", context: "External source", createdAt: "2026-07-16T00:00:00.000Z" });
     await store.saveWorkspace(workspace);
@@ -36,8 +36,8 @@ describe("workspace storage", () => {
     const attachment = await store.getAttachment("asset-1");
     expect(loaded.source).toBe("indexeddb");
     expect(loaded.workspace.id).toBe(starterWorkspace.id);
-    expect(loaded.workspace.notes[0].pages[0].blocks[1]).toMatchObject({ fontFamily: "Georgia", fontSize: 32, lineHeight: 1.8 });
-    expect(loaded.workspace.notes[0].pages[1].blocks[1]).toMatchObject({ fontFamily: "Source Serif 4", fontSize: 20, lineHeight: 1.4 });
+    expect(loaded.workspace.notes[0].pages[0].blocks[1]).toMatchObject({ fontFamily: "Georgia", fontSize: 32, lineHeight: 2.15 });
+    expect(loaded.workspace.notes[0].pages[1].blocks[1]).toMatchObject({ fontFamily: "Source Serif 4", fontSize: 20, lineHeight: 1.3 });
     expect(loaded.workspace.notes[0].pages[0].blocks[1].html).toContain("background-color:#fff0a8");
     expect(loaded.workspace.links[0].target.pdfPage).toBe(37);
     expect(loaded.workspace.links.find((link) => link.id === "external-link")?.target).toEqual({ kind: "web", id: "https://openai.com/research" });
