@@ -22,6 +22,10 @@ produces a meaningful candidate. The feature title now uses a descender-safe
 line box, preventing letters such as g, j, p, q, and y from being clipped at
 Large UI sizing while retaining its single-line ellipsis.
 
+Published publicly on 2026-08-10 together with the collision-driven directory
+positioning and stronger UI-size typography at
+`https://lattice-connected-notes.jetbooster91.chatgpt.site`.
+
 ## Current work: preserve directory clearance across UI sizes
 
 - [x] Replace the Workspace sheet's stale fixed directory offset with the active panel-width token
