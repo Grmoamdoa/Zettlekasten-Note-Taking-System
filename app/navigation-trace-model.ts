@@ -1,9 +1,5 @@
 import {
   folderPath,
-  linkedNotePathsFor,
-  LinkedNotePath,
-  LinkedNotePathsResult,
-  LinkedNotePathStep,
   Note,
   Page,
   WorkspaceDocument,
@@ -268,30 +264,6 @@ export function seedTraceFromOrigin(workspace: WorkspaceDocument, projectId: str
   return { projectId, cursor: stations.length - 1, seed: chain.length > 1 ? "origin" : "direct-entry", stations, transitions, originUnavailable: originUnavailable || targetNote.originLinkId === null || (typeof targetNote.originLinkId === "string" && !workspace.links.some((link) => link.id === targetNote.originLinkId && !link.broken)) };
 }
 
-/** @deprecated Kept as a compatibility shim while callers migrate to origins. */
-export const seedTraceFromSavedPath = seedTraceFromOrigin;
-
-export function routeFromSavedPath(workspace: WorkspaceDocument, path: LinkedNotePath, targetNoteId: string, targetPageId?: string): { stations: TraceStation[]; transitions: TraceTransition[] } {
-  // The endpoint is occurrence-qualified by the saved path itself. Keep the
-  // entry-page arguments for callers that already have them, but do not let an
-  // exact-page mismatch create a second or missing current station.
-  void targetNoteId;
-  void targetPageId;
-  const stations = path.steps.map((step: LinkedNotePathStep, index) => {
-    const note = workspace.notes.find((candidate) => candidate.id === step.noteId);
-    const page = note?.pages.find((candidate) => candidate.id === step.pageId) ?? note?.pages[0];
-    const isTarget = index === path.steps.length - 1;
-    if (!note || !page) return { occurrenceId: `${canonical("note", step.noteId)}:${step.occurrence}`, canonicalId: canonical("note", step.noteId), kind: "note" as const, label: "Unavailable item", pageId: step.pageId, pageLabel: "Page unavailable", location: [], unavailable: true, current: isTarget, cycleRevisit: step.repeated };
-    return { ...stationForNote(workspace, note, page, isTarget), occurrenceId: `${canonical("note", note.id)}:${step.occurrence}`, cycleRevisit: step.repeated, viaLinkIds: step.viaLinkIds, viaSourceKind: step.viaSourceKind, viaTargetKind: step.viaTargetKind };
-  });
-  const transitions = stations.slice(1).map((station, index) => {
-    const step = path.steps[index + 1];
-    const link = step.viaLinkId ? workspace.links.find((candidate) => candidate.id === step.viaLinkId) : undefined;
-    return { id: ["saved-route", path.id, stations[index].occurrenceId, station.occurrenceId, ...(step.viaLinkIds ?? [])].map((part) => encodeURIComponent(part)).join(":"), fromOccurrenceId: stations[index].occurrenceId, toOccurrenceId: station.occurrenceId, mode: "saved-link" as const, action: "followed-link" as const, label: link?.label ? `via “${link.label}”` : "Saved connection", viaLinkIds: step.viaLinkIds, sourceKind: step.viaSourceKind, targetKind: step.viaTargetKind, railFrom: "saved" as const, railTo: "saved" as const };
-  });
-  return { stations, transitions };
-}
-
 /** Refresh trace snapshots after authored items are renamed, moved, or removed. */
 export function repairProjectTrace(workspace: WorkspaceDocument, trace: ActiveProjectTrace): ActiveProjectTrace {
   const stations = trace.stations.map((station) => {
@@ -316,5 +288,3 @@ export function repairProjectTrace(workspace: WorkspaceDocument, trace: ActivePr
   const cursor = Math.max(0, Math.min(trace.cursor, Math.max(0, stations.length - 1)));
   return { ...trace, cursor, stations: applyCurrent(stations, cursor) };
 }
-
-export const savedPathsFor = (workspace: WorkspaceDocument, noteId: string, pageId: string): LinkedNotePathsResult => linkedNotePathsFor(workspace, noteId, pageId);

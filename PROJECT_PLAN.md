@@ -1,5 +1,43 @@
 # Lattice V1 project plan
 
+## Current work: preserve directory clearance across UI sizes
+
+- [x] Replace the Workspace sheet's stale fixed directory offset with the active panel-width token
+- [x] Preserve the established 18px sheet-to-directory gap in Compact, Standard, and Large
+- [x] Add a rendered-source regression for the token-derived position
+- [ ] Publish the accumulated cleanup and UI-sizing follow-ups
+
+Corrected on 2026-08-10: revealing the Workspace sheet no longer positions
+the directory bar against the old 300px Standard panel assumption. Its desktop
+left edge now resolves to the sheet's 18px inset, the selected UI size's panel
+width, and the established 18px clearance. Large therefore reserves 406px,
+Standard 336px, and Compact 284px without overlapping the sheet.
+
+## Current work: remove unintended starter and retired scaffolding
+
+- [x] Remove the unused ChatGPT authentication helper
+- [x] Remove the inactive D1/Drizzle starter example, empty schema, migration metadata, dependency declarations, and worker binding
+- [x] Remove the retired path-weave geometry audit and its synthetic test harness
+- [x] Remove saved-path compatibility exports and their obsolete focused regression after the completed origin-navigation migration
+- [x] Preserve the explicitly retained path-rail developer labs and design-reference archive
+- [x] Complete lint, TypeScript, production build, rendered checks, and full Vitest verification
+
+Cleanup started on 2026-08-09 after a clean-main retention audit. The deleted
+files had no production callers: authentication was never connected to the
+public local-first workspace, Sites has no D1 binding, the geometry audit was
+used only by its fabricated-snapshot test, and saved-path rendering had already
+been replaced by origin-based navigation. The two path-rail developer routes
+remain because the project plan explicitly retained them as ongoing mechanical
+geometry tools.
+
+Verification completed on 2026-08-09: TypeScript passed; the production build
+and both rendered-server checks passed; and all 293 retained Vitest regressions
+across 26 files passed. The first full parallel run had one transient
+folder-navigation timeout; that case passed immediately in isolation and the
+complete Vitest suite then passed cleanly. ESLint reports zero errors and the
+same six warnings inside the deliberately retained navigation-trace design
+prototype.
+
 ## Current work: anchored workspace menu and guarded reset
 
 - [x] Make the workspace menu part of the hamburger bauble instead of a detached fixed popover
@@ -161,6 +199,31 @@ The final 1280×720 browser pass confirmed consistent inner padding and row
 alignment across Compact, Standard, and Large. The production build, both
 rendered HTML checks, and all 296 Vitest tests across 27 files passed against
 the final capture.
+
+UI-size contrast follow-up started on 2026-08-10:
+
+- [x] Widen Compact and Large beyond the previous subtle one-step scale
+- [x] Resize the hamburger bauble, controls, icons, menus, panels, navigation, tool rail, zoom controls, dashboard typography, cards, and settings chrome through scoped tokens
+- [x] Keep notebook-authored text and canvas-world geometry outside the UI-size scope
+- [x] Complete focused, full-suite, and live visual verification at all three sizes
+
+Completed on 2026-08-10. Compact now uses an 8px interface label, 36px
+hamburger bauble, 248px workspace panel, and 13px dashboard-panel padding;
+Standard remains 10px, 42px, 300px, and 18px; Large now uses 13px, 52px,
+370px, and 25px. Live browser measurements confirmed those values, distinct
+dashboard heading scales, and zero horizontal or vertical overflow in every
+workspace-menu row at both extremes. All three settings states rendered without
+clipping or console errors. The production build, rendered-server checks,
+TypeScript, and all 293 Vitest tests across 26 files pass. ESLint reports zero
+errors and the same six warnings in the retained navigation design prototype.
+
+Large-typography follow-up on 2026-08-10: every Large typography token was
+increased by exactly 25%, including primary and secondary interface labels,
+dashboard headings and body copy, feature titles, dialog titles, and the
+settings heading. The Large workspace menu widened from 210px to 242px solely
+to preserve label fit; its control and icon sizing remains unchanged. Broader
+verification was intentionally omitted at the user's request for this scoped
+token adjustment.
 
 Workspace-menu interaction follow-up on 2026-08-09:
 

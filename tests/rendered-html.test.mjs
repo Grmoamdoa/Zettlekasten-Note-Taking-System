@@ -124,9 +124,10 @@ test("keeps the complete local-first V1 capabilities wired", async () => {
   assert.doesNotMatch(styles, /\.wrap-preference/);
   assert.doesNotMatch(workspace, /Wrap text around overlaps/);
   assert.match(styles, /\.topbar:not\(\.is-menu-open\):hover \{[^}]*border-radius:\s*999px;/s);
-  assert.match(styles, /\.topbar:not\(\.is-menu-open\):has\(\.top-actions :focus-visible\) \{[^}]*width:\s*max-content;[^}]*padding:\s*3px 45px 3px 5px;/s);
+  assert.match(styles, /\.topbar:not\(\.is-menu-open\):has\(\.top-actions :focus-visible\) \{[^}]*width:\s*max-content;[^}]*padding:\s*3px calc\(var\(--ui-topbar-button-size\) \+ 5px\) 3px 5px;/s);
   assert.match(styles, /@media \(max-width:\s*1050px\)[\s\S]*?\.right-panel \{[^}]*position:\s*fixed;[^}]*width:\s*min\(var\(--ui-panel-width\), calc\(100vw - 32px\)\)/s);
   assert.match(styles, /@media \(max-width:\s*1200px\)[\s\S]*?\.navigation-cluster \{[^}]*right:\s*max\(76px, 8vw\);[^}]*width:\s*auto;/s);
+  assert.match(styles, /@media \(min-width:\s*761px\)[\s\S]*?\.bottom-navigation\.workspace-sheet-open \.navigation-cluster \{[^}]*left:\s*calc\(36px \+ var\(--ui-panel-width\)\);/s);
   assert.match(styles, /\.app-shell:has\(\.topbar:hover\) \.navigation-cluster, \.app-shell:has\(\.topbar:focus-within\) \.navigation-cluster \{[^}]*right:\s*min\(200px, 46vw\);/s);
   assert.match(styles, /@media \(max-width:\s*620px\)[\s\S]*?\.path-dialog\.navigation-trace-popover \{[^}]*position:\s*fixed;[^}]*right:\s*8px;[^}]*left:\s*8px;/s);
   assert.match(workspace, /const inRevealZone = event\.clientX <= 48/);
@@ -148,12 +149,14 @@ test("keeps the complete local-first V1 capabilities wired", async () => {
   assert.match(styles, /\.page-stage\.has-bitmap-template \{[^}]*background-size:\s*100% 100%;[^}]*background-position:\s*left top;[^}]*background-repeat:\s*no-repeat;/s);
   assert.match(workspace, /<main className="app-shell" data-ui-size=\{uiSize\}/s);
   assert.match(workspace, /className="[^"]*ui-chrome[^"]*"/s);
-  assert.match(styles, /\.app-shell\[data-ui-size="compact"\]\s*\{[\s\S]*--ui-menu-item-height:\s*29px;/s);
-  assert.match(styles, /\.app-shell\[data-ui-size="large"\]\s*\{[\s\S]*--ui-menu-width:\s*171px;/s);
+  assert.match(styles, /\.app-shell\[data-ui-size="compact"\]\s*\{[\s\S]*--ui-topbar-size:\s*36px;[\s\S]*--ui-label-size:\s*8px;[\s\S]*--ui-menu-item-height:\s*25px;/s);
+  assert.match(styles, /\.app-shell\[data-ui-size="large"\]\s*\{[\s\S]*--ui-topbar-size:\s*52px;[\s\S]*--ui-label-size:\s*16\.25px;[\s\S]*--ui-menu-width:\s*242px;[\s\S]*--ui-menu-item-height:\s*41px;/s);
   assert.doesNotMatch(styles, /\.app-shell[^{}]*\{[^{}]*\b(?:zoom|transform)\s*:/s);
   assert.doesNotMatch(styles, /\.rich-editor[^{}]*\{[^{}]*var\(--ui-/s);
   assert.doesNotMatch(styles, /\.canvas-world[^{}]*\{[^{}]*var\(--ui-/s);
   assert.match(styles, /\.ui-chrome \.panel-heading h2 \{[^}]*font-size:\s*calc\(var\(--ui-label-size\)/s);
+  assert.match(styles, /\.ui-chrome \.dashboard-hero h1 \{[^}]*font-size:\s*var\(--ui-dashboard-hero-title-size\)/s);
+  assert.match(styles, /\.ui-chrome \.dashboard-panel \{[^}]*padding:\s*var\(--ui-dashboard-panel-padding\)/s);
   assert.match(styles, /\.topbar \.icon-button > svg, \.topbar \.menu-button > svg \{[^}]*width:\s*var\(--ui-topbar-icon-size\);[^}]*height:\s*var\(--ui-topbar-icon-size\)/s);
   assert.match(styles, /\.application-settings-size-card\.active:focus-visible \{[^}]*outline:\s*1px solid #777;[^}]*outline-offset:\s*2px;/s);
 });

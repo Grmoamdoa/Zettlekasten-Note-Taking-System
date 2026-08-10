@@ -3,7 +3,6 @@ import { starterWorkspace } from "../app/starter-workspace";
 import {
   appendProjectTrace,
   repairProjectTrace,
-  routeFromSavedPath,
   seedTraceFromOrigin,
   stationForFile,
   stationForFolder,
@@ -177,14 +176,4 @@ describe("active project navigation trace", () => {
     expect(repairProjectTrace(deleted, repaired).stations[0]).toMatchObject({ unavailable: true });
   });
 
-  it("marks only the final cycle-qualified endpoint current", () => {
-    const workspace = structuredClone(starterWorkspace);
-    const target = workspace.notes.find((note) => note.id === "source-note")!;
-    const cycle = { ...workspace.links[0], id: "cycle-link", source: { kind: "page" as const, id: "source-1", noteId: "source-note", pageId: "source-1" }, target: { kind: "page" as const, id: "systems-1", noteId: "systems-note", pageId: "systems-1" }, label: "Cycle back" };
-    const paths = { ...workspace, links: [...workspace.links, cycle] };
-    const path = { id: "cycle-preview", rootNoteId: "systems-note", targetMatch: "note-generic" as const, cycleCut: true, repeatedNoteIds: ["systems-note"], steps: [{ noteId: "systems-note", pageId: "systems-1", occurrence: 1, repeated: false }, { noteId: target.id, pageId: target.pages[0].id, occurrence: 1, repeated: false }, { noteId: "systems-note", pageId: "systems-1", occurrence: 2, repeated: true }] };
-    const route = routeFromSavedPath(paths, path, "systems-note", "missing-page");
-    expect(route.stations.filter((station) => station.current)).toHaveLength(1);
-    expect(route.stations.at(-1)?.current).toBe(true);
-  });
 });

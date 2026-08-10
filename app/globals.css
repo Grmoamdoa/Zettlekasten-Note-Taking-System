@@ -49,62 +49,92 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   --ui-zoom-width: 96px;
   --ui-zoom-height: 36px;
   --ui-dashboard-panel-title-size: 15px;
+  --ui-dashboard-hero-title-size: clamp(34px, 3.3vw, 48px);
+  --ui-dashboard-body-size: 13px;
+  --ui-dashboard-feature-title-size: 25px;
+  --ui-dashboard-panel-padding: 18px;
+  --ui-dashboard-icon-size: 30px;
   --ui-dialog-title-size: 17px;
+  --ui-settings-heading-size: 22px;
+  --ui-tool-icon-row-height: 31px;
+  --ui-tool-label-row-height: 16px;
   position: relative;
   height: 100vh;
   overflow: hidden;
   background: var(--paper);
 }
 .app-shell[data-ui-size="compact"] {
-  --ui-compact-control-size: 25px;
-  --ui-topbar-icon-size: 17px;
-  --ui-command-icon-size: 16px;
-  --ui-panel-icon-size: 14px;
-  --ui-navigation-icon-size: 13px;
-  --ui-tool-icon-size: 18px;
-  --ui-label-size: 9px;
-  --ui-small-label-size: 8px;
-  --ui-menu-item-height: 29px;
-  --ui-panel-width: 282px;
-  --ui-panel-header-height: 43px;
-  --ui-panel-gutter: 15px;
-  --ui-navigation-height: 35px;
-  --ui-tool-rail-height: 66px;
-  --ui-tool-button-width: 58px;
-  --ui-tool-button-height: 54px;
-  --ui-zoom-width: 92px;
-  --ui-zoom-height: 34px;
-  --ui-dashboard-panel-title-size: 14px;
-  --ui-dialog-title-size: 16px;
+  --ui-control-size: 26px;
+  --ui-compact-control-size: 22px;
+  --ui-topbar-size: 36px;
+  --ui-topbar-button-size: 34px;
+  --ui-topbar-icon-size: 15px;
+  --ui-command-icon-size: 14px;
+  --ui-panel-icon-size: 12px;
+  --ui-navigation-icon-size: 11px;
+  --ui-tool-icon-size: 16px;
+  --ui-label-size: 8px;
+  --ui-small-label-size: 7px;
+  --ui-menu-width: 140px;
+  --ui-menu-item-height: 25px;
+  --ui-panel-width: 248px;
+  --ui-panel-header-height: 38px;
+  --ui-panel-gutter: 12px;
+  --ui-navigation-height: 30px;
+  --ui-tool-rail-height: 58px;
+  --ui-tool-button-width: 50px;
+  --ui-tool-button-height: 48px;
+  --ui-tool-icon-row-height: 25px;
+  --ui-tool-label-row-height: 14px;
+  --ui-zoom-width: 82px;
+  --ui-zoom-height: 29px;
+  --ui-dashboard-panel-title-size: 12px;
+  --ui-dashboard-hero-title-size: clamp(28px, 2.8vw, 39px);
+  --ui-dashboard-body-size: 10px;
+  --ui-dashboard-feature-title-size: 20px;
+  --ui-dashboard-panel-padding: 13px;
+  --ui-dashboard-icon-size: 25px;
+  --ui-dialog-title-size: 14px;
+  --ui-settings-heading-size: 18px;
 }
 .app-shell[data-ui-size="large"] {
-  --ui-control-size: 32px;
-  --ui-compact-control-size: 29px;
-  --ui-topbar-icon-size: 19px;
-  --ui-command-icon-size: 18px;
-  --ui-panel-icon-size: 16px;
-  --ui-navigation-icon-size: 15px;
-  --ui-tool-icon-size: 20px;
-  --ui-label-size: 11px;
-  --ui-small-label-size: 10px;
-  --ui-menu-width: 171px;
-  --ui-menu-item-height: 33px;
-  --ui-panel-width: 318px;
-  --ui-panel-header-height: 49px;
-  --ui-panel-gutter: 19px;
-  --ui-navigation-height: 41px;
-  --ui-tool-rail-height: 74px;
-  --ui-tool-button-width: 69px;
-  --ui-tool-button-height: 62px;
-  --ui-zoom-width: 100px;
-  --ui-zoom-height: 38px;
-  --ui-dashboard-panel-title-size: 16px;
-  --ui-dialog-title-size: 18px;
+  --ui-control-size: 38px;
+  --ui-compact-control-size: 34px;
+  --ui-topbar-size: 52px;
+  --ui-topbar-button-size: 50px;
+  --ui-topbar-icon-size: 23px;
+  --ui-command-icon-size: 22px;
+  --ui-panel-icon-size: 20px;
+  --ui-navigation-icon-size: 18px;
+  --ui-tool-icon-size: 25px;
+  --ui-label-size: 16.25px;
+  --ui-small-label-size: 13.75px;
+  --ui-menu-width: 242px;
+  --ui-menu-item-height: 41px;
+  --ui-panel-width: 370px;
+  --ui-panel-header-height: 58px;
+  --ui-panel-gutter: 24px;
+  --ui-navigation-height: 49px;
+  --ui-tool-rail-height: 88px;
+  --ui-tool-button-width: 78px;
+  --ui-tool-button-height: 74px;
+  --ui-tool-icon-row-height: 39px;
+  --ui-tool-label-row-height: 20px;
+  --ui-zoom-width: 118px;
+  --ui-zoom-height: 47px;
+  --ui-dashboard-panel-title-size: 25px;
+  --ui-dashboard-hero-title-size: clamp(52.5px, 5vw, 75px);
+  --ui-dashboard-body-size: 21.25px;
+  --ui-dashboard-feature-title-size: 40px;
+  --ui-dashboard-panel-padding: 25px;
+  --ui-dashboard-icon-size: 39px;
+  --ui-dialog-title-size: 28.75px;
+  --ui-settings-heading-size: 35px;
 }
 .topbar { isolation: isolate; position: fixed; top: 20px; right: 20px; z-index: 34; width: var(--ui-topbar-size); min-height: var(--ui-topbar-size); max-height: var(--ui-topbar-size); display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 2px; padding: 3px 5px; overflow: hidden; border: 1px solid transparent; border-radius: 999px; background: transparent; box-shadow: 0 8px 24px rgba(30,30,30,.08); transform-origin: top right; transition: box-shadow .12s ease; }
 .topbar-surface { position: absolute; top: 0; right: 0; z-index: 0; width: var(--ui-topbar-size); height: var(--ui-topbar-size); pointer-events: none; border: 1px solid var(--line); border-radius: 999px; background: rgba(252,252,252,.98); }
 .topbar:not(.is-menu-open):hover { border-radius: 999px; box-shadow: 0 12px 32px rgba(30,30,30,.13); }
-.topbar:not(.is-menu-open):has(.top-actions :focus-visible) { width: max-content; padding: 3px 45px 3px 5px; border-radius: 12px; box-shadow: 0 12px 32px rgba(30,30,30,.13); }
+.topbar:not(.is-menu-open):has(.top-actions :focus-visible) { width: max-content; padding: 3px calc(var(--ui-topbar-button-size) + 5px) 3px 5px; border-radius: 12px; box-shadow: 0 12px 32px rgba(30,30,30,.13); }
 .topbar:not(.is-menu-open):has(.top-actions :focus-visible) > .topbar-surface { width: 100%; height: 100%; border-radius: 12px; }
 .topbar.is-menu-open { z-index: 70; width: var(--ui-menu-width); max-height: calc(100dvh - 40px); overflow-y: auto; padding: 3px 5px 5px; border-radius: 12px; box-shadow: 0 15px 40px rgba(25,25,25,.18); }
 .topbar.is-menu-open > .topbar-surface { width: 100%; height: 100%; border-radius: 12px; }
@@ -371,7 +401,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .mode-notebook .tool-rail, .mode-notebook .page-filmstrip { opacity: 0; pointer-events: none; transition: opacity .16s ease; }
 .mode-notebook .tool-rail.is-proximity-visible, .mode-notebook .tool-rail:focus-within { opacity: 1; pointer-events: auto; }
 .mode-notebook .page-filmstrip.is-proximity-visible, .mode-notebook .page-filmstrip:focus-within { opacity: 1; pointer-events: none; }
-.tool-rail button { width: var(--ui-tool-button-width); height: var(--ui-tool-button-height); position: relative; display: grid; grid-template-rows: 31px 16px; place-items: center; border: 0; border-radius: 7px; padding: 4px 2px 2px; color: #3c3c3c; background: transparent; cursor: pointer; }
+.tool-rail button { width: var(--ui-tool-button-width); height: var(--ui-tool-button-height); position: relative; display: grid; grid-template-rows: var(--ui-tool-icon-row-height) var(--ui-tool-label-row-height); place-items: center; border: 0; border-radius: 7px; padding: 4px 2px 2px; color: #3c3c3c; background: transparent; cursor: pointer; }
 .tool-rail button:hover { background: #ededed; color: #111; }.tool-rail button.active { color: #111; background: #e9e9e9; }
 .tool-rail button:disabled { cursor: default; color: #aaa; opacity: .48; background: transparent; }
 .tool-rail .delete-object-tool:not(:disabled) { color: #9b3f35; }
@@ -729,17 +759,17 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .application-settings-body { min-height: 0; display: grid; grid-template-columns: 188px minmax(0, 1fr); }
 .application-settings-nav { min-width: 0; overflow: auto; padding: 16px 14px; border-right: 1px solid var(--line-soft); background: #fcfcfc; }
 .application-settings-category-list { display: grid; gap: 3px; }
-.application-settings-category { width: 100%; min-height: 42px; display: grid; grid-template-columns: 19px minmax(0, 1fr); align-items: center; gap: 8px; border: 0; border-radius: 8px; padding: 0 10px; color: #606060; background: transparent; text-align: left; font-size: 12px; cursor: pointer; }
+.application-settings-category { width: 100%; min-height: calc(var(--ui-control-size) + 12px); display: grid; grid-template-columns: 19px minmax(0, 1fr); align-items: center; gap: 8px; border: 0; border-radius: 8px; padding: 0 10px; color: #606060; background: transparent; text-align: left; font-size: calc(var(--ui-label-size) + 2px); cursor: pointer; }
 .application-settings-category:hover:not(:disabled) { color: #222; background: #f1f1f1; }
 .application-settings-category.active { color: #1c1c1c; background: #f0f0f0; box-shadow: inset 0 0 0 1px rgba(40,40,40,.04); font-weight: 700; }
 .application-settings-category:disabled { color: #727272; cursor: default; opacity: .72; }
 .application-settings-category small { color: #aaa; font-size: var(--ui-small-label-size); font-weight: 500; }
 .application-settings-content { min-width: 0; min-height: 0; overflow: auto; padding: 25px 42px 34px 29px; }
 .application-settings-title-block { display: grid; gap: 0; }
-.application-settings-title-block h3 { margin: 0; color: #171717; font-family: Georgia, "Times New Roman", serif; font-size: 22px; font-weight: 500; letter-spacing: -.035em; }
+.application-settings-title-block h3 { margin: 0; color: #171717; font-family: Georgia, "Times New Roman", serif; font-size: var(--ui-settings-heading-size); font-weight: 500; letter-spacing: -.035em; }
 .application-settings-title-block p { max-width: 510px; margin: 0; color: #777; font-size: var(--ui-label-size); line-height: 1.5; }
 .application-settings-group { min-width: 0; margin: 30px 0 0; border: 0; padding: 0; }
-.application-settings-group legend { margin-bottom: 10px; padding: 0; color: #666; font-size: 11px; font-weight: 700; }
+.application-settings-group legend { margin-bottom: 10px; padding: 0; color: #666; font-size: calc(var(--ui-label-size) + 1px); font-weight: 700; }
 .application-settings-size-options { min-width: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
 .application-settings-size-card { min-width: 0; min-height: 168px; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 14px; border: 1px solid #dedede; border-radius: 9px; padding: 14px; color: #6c6c6c; background: #fff; text-align: left; cursor: pointer; }
 .application-settings-size-card:hover { border-color: #a9a9a9; background: #fdfdfd; }
@@ -747,7 +777,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .application-settings-size-card:focus-visible { outline-offset: 3px; }
 .application-settings-size-card.active:focus-visible { outline: 1px solid #777; outline-offset: 2px; }
 .application-settings-size-card-header { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.application-settings-size-card-header strong { overflow: hidden; color: #333; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.application-settings-size-card-header strong { overflow: hidden; color: #333; font-size: calc(var(--ui-label-size) + 1px); text-overflow: ellipsis; white-space: nowrap; }
 .application-settings-check { width: 18px; height: 18px; display: grid; place-items: center; flex: none; border-radius: 50%; color: #fff; background: #151515; }
 .application-settings-size-preview { min-width: 0; min-height: 108px; display: grid; grid-template-columns: 25% minmax(0, 1fr); overflow: hidden; border: 1px solid #e2e2e2; border-radius: 8px; background: #fff; }
 .application-settings-size-preview-rail { min-width: 0; display: grid; align-content: center; justify-items: center; gap: 13px; padding: 10px 7px; background: #f1f1f1; }
@@ -765,7 +795,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .application-settings-size-preview.is-large .application-settings-size-preview-row { grid-template-columns: 10px minmax(0, 1fr); }
 .application-settings-size-preview.is-large .application-settings-size-preview-row i { width: 10px; height: 10px; }
 .application-settings-size-preview.is-large .application-settings-size-preview-row b { height: 3px; }
-.application-settings-note { margin: 17px 0 0; color: #666; font-size: 11px; line-height: 1.45; }
+.application-settings-note { margin: 17px 0 0; color: #666; font-size: calc(var(--ui-label-size) + 1px); line-height: 1.45; }
 .application-settings-placeholder { margin-top: 25px; border: 1px dashed #d8d8d8; border-radius: 9px; padding: 18px; color: #777; background: #fcfcfc; }
 .application-settings-placeholder strong { color: #444; font-size: var(--ui-label-size); }.application-settings-placeholder p { margin: 5px 0 0; font-size: var(--ui-small-label-size); line-height: 1.45; }
 
@@ -776,8 +806,15 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .ui-chrome .folder-row, .ui-chrome .note-row strong, .ui-chrome .workspace-locations small { font-size: var(--ui-label-size); }
 .ui-chrome .inspector-heading, .ui-chrome .inspector-tabs button { font-size: var(--ui-small-label-size); }
 .ui-chrome .dashboard-panel-title h2 { font-size: var(--ui-dashboard-panel-title-size); }
+.ui-chrome .dashboard-hero h1 { font-size: var(--ui-dashboard-hero-title-size); }
+.ui-chrome .dashboard-hero p { font-size: var(--ui-dashboard-body-size); }
+.ui-chrome .dashboard-panel { padding: var(--ui-dashboard-panel-padding); }
+.ui-chrome .continue-copy > strong { font-size: var(--ui-dashboard-feature-title-size); }
+.ui-chrome .entry-icon, .ui-chrome .awaiting-icon, .ui-chrome .source-type { width: var(--ui-dashboard-icon-size); height: var(--ui-dashboard-icon-size); }
+.ui-chrome .dashboard-kicker, .ui-chrome .text-action, .ui-chrome .continue-copy p, .ui-chrome .continue-copy small, .ui-chrome .last-edited-row strong, .ui-chrome .workspace-entry-list strong, .ui-chrome .awaiting-list strong, .ui-chrome .source-list strong, .ui-chrome .dashboard-folder-list button, .ui-chrome .empty-dashboard-state p, .ui-chrome .empty-dashboard-state button { font-size: var(--ui-label-size); }
+.ui-chrome .card-eyebrow, .ui-chrome .last-edited-row small, .ui-chrome .last-edited-row time, .ui-chrome .workspace-entry-list small, .ui-chrome .recent-note-header, .ui-chrome .recent-note-table > button, .ui-chrome .recent-note-table time, .ui-chrome .awaiting-list small, .ui-chrome .source-list small, .ui-chrome .template-card strong, .ui-chrome .template-card small, .ui-chrome .dashboard-folder-list b { font-size: var(--ui-small-label-size); }
 .ui-chrome .dashboard-search input, .ui-chrome .primary-action, .ui-chrome .dashboard-action { font-size: var(--ui-label-size); }
-.ui-chrome .primary-action, .ui-chrome .dashboard-action { min-height: calc(var(--ui-control-size) + 9px); }
+.ui-chrome .dashboard-search, .ui-chrome .primary-action, .ui-chrome .dashboard-action { height: calc(var(--ui-control-size) + 9px); }
 .ui-chrome .explorer-title-block h1 { font-size: calc(var(--ui-label-size) + 10px); }
 .ui-chrome .explorer-nav > button, .ui-chrome .explorer-nav-folders button, .ui-chrome .explorer-pathbar nav button { font-size: var(--ui-label-size); }
 .ui-chrome .explorer-search input, .ui-chrome .explorer-sort, .ui-chrome .explorer-sort select { font-size: var(--ui-small-label-size); }
@@ -802,7 +839,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .application-settings-category { min-width: max-content; min-height: 32px; padding-inline: 9px; }
   .application-settings-category small { display: none; }
   .application-settings-content { padding: 22px 16px 25px; }
-  .application-settings-title-block h3 { font-size: 20px; }
+  .application-settings-title-block h3 { font-size: var(--ui-settings-heading-size); }
   .application-settings-size-options { grid-template-columns: 1fr; gap: 8px; }
   .application-settings-size-card { min-height: 106px; grid-template-columns: minmax(0, 1fr) 106px; grid-template-rows: auto 1fr; gap: 5px 10px; padding: 9px; }
   .application-settings-size-card.active { padding: 8px; }
@@ -1092,7 +1129,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
    the sheet begins below the locator (see the 760px rule), so it can retain
    the full-width compact layout. */
 @media (min-width: 761px) {
-  .bottom-navigation.workspace-sheet-open .navigation-cluster { left: 336px; right: max(76px, 8vw); width: auto; max-width: none; transform: none; }
+  .bottom-navigation.workspace-sheet-open .navigation-cluster { left: calc(36px + var(--ui-panel-width)); right: max(76px, 8vw); width: auto; max-width: none; transform: none; }
   .app-shell:has(.topbar:hover) .bottom-navigation.workspace-sheet-open .navigation-cluster, .app-shell:has(.topbar:focus-within) .bottom-navigation.workspace-sheet-open .navigation-cluster { right: min(200px, 46vw); }
 }
 
