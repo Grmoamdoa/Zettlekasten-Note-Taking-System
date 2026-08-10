@@ -3,14 +3,16 @@
 ## Current work: preserve directory clearance across UI sizes
 
 - [x] Replace the Workspace sheet's stale fixed directory offset with the active panel-width token
-- [x] Preserve the established 18px sheet-to-directory gap in Compact, Standard, and Large
-- [x] Add a rendered-source regression for the token-derived position
+- [x] Keep the directory naturally centered until the rendered sheet actually reaches it
+- [x] Shift by only the overlap plus the established 18px clearance, shrinking only when the remaining right-side space requires it
+- [x] Add focused geometry and rendered-source regressions for collision-driven positioning
 
-Corrected on 2026-08-10: revealing the Workspace sheet no longer positions
-the directory bar against the old 300px Standard panel assumption. Its desktop
-left edge now resolves to the sheet's 18px inset, the selected UI size's panel
-width, and the established 18px clearance. Large therefore reserves 406px,
-Standard 336px, and Compact 284px without overlapping the sheet.
+Corrected on 2026-08-10: revealing the Workspace sheet no longer moves the
+directory bar to a preset coordinate. The application measures the sheet's
+rendered edge and the directory's natural centered rectangle. If those remain
+clear, the directory does not move; if they intersect, it shifts right by only
+the overlap plus 18px. It retains its natural width whenever the right-side
+space permits and contracts only as a final collision fallback.
 
 ## Current work: remove unintended starter and retired scaffolding
 

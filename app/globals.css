@@ -1124,14 +1124,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .mode-notebook .canvas-wrap { left: 0; }
 }
 
-/* The desktop sheet is an overlay, so the persistent locator must reserve its
-   horizontal footprint instead of relying on a centered position. On phones
-   the sheet begins below the locator (see the 760px rule), so it can retain
-   the full-width compact layout. */
-@media (min-width: 761px) {
-  .bottom-navigation.workspace-sheet-open .navigation-cluster { left: calc(36px + var(--ui-panel-width)); right: max(76px, 8vw); width: auto; max-width: none; transform: none; }
-  .app-shell:has(.topbar:hover) .bottom-navigation.workspace-sheet-open .navigation-cluster, .app-shell:has(.topbar:focus-within) .bottom-navigation.workspace-sheet-open .navigation-cluster { right: min(200px, 46vw); }
-}
+/* The desktop Workspace sheet is an overlay. Its actual rendered edge is
+   measured in Workspace so the centered locator moves only on collision. */
 
 @media (max-width: 780px) {
   .template-layout-backdrop { padding: 10px; }.template-layout-designer { width: 100%; max-height: calc(100vh - 20px); }.layout-designer-body { grid-template-columns: 1fr; }.layout-designer-canvas-wrap { min-height: 360px; }.layout-field-list { border-top: 1px solid #dedede; border-left: 0; }.layout-designer-toolbar .layout-auto-instantiate { margin-right: 0; }.layout-designer-page { transform-origin: top left; }

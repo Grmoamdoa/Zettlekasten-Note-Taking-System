@@ -9,7 +9,7 @@ import {
   Upload, X, ZoomIn, ZoomOut,
 } from "lucide-react";
 import {
-  CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent, useCallback, useEffect, useMemo, useRef, useState,
+  CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
 } from "react";
 import { PdfPreview } from "./pdf-preview";
 import { RichTextBlock, InlineLinkTarget, sanitizeRichText } from "./rich-text-block";
@@ -37,7 +37,7 @@ import { TemplateLayoutDesigner, TemplateLayoutDraft } from "./template-layout-d
 import { analyzeImageTemplate, analyzePdfTemplate, FieldSuggestion } from "./template-analysis";
 import { PathWeaveDialog } from "./path-weave-dialog";
 import { ActiveProjectTrace, appendProjectTrace, repairProjectTrace, seedTraceFromOrigin, TraceNavigation, traceNavigationForFile, updateCurrentTraceStation } from "./navigation-trace-model";
-import { centeredNavigationCollides } from "./navigation-chrome-geometry";
+import { centeredNavigationCollides, constrainNavigationAroundSheet } from "./navigation-chrome-geometry";
 import { canvasWheelIntent, zoomCanvasAtPoint, zoomCanvasWithWheel } from "./canvas-viewport";
 import { ZoomControls } from "./zoom-controls";
 import { canvasContentBounds, fitCanvasViewport, notebookFitZoomPercent } from "./zoom-geometry";
@@ -991,6 +991,59 @@ export function Workspace() {
     return () => document.removeEventListener("pointerdown", closeOutsideMenu);
   }, [workspaceMenuOpen]);
 
+  useLayoutEffect(() => {
+    const cluster = navigationClusterRef.current;
+    const sidebar = sidebarRef.current;
+    const topbar = topbarRef.current;
+    if (!cluster) return;
+
+    const resetConstraint = () => {
+      cluster.style.removeProperty("left");
+      cluster.style.removeProperty("right");
+      cluster.style.removeProperty("width");
+      cluster.style.removeProperty("max-width");
+      cluster.style.removeProperty("transform");
+    };
+    const measure = () => {
+      resetConstraint();
+      if (!sidebarShown || !sidebar || window.innerWidth <= 760) return;
+
+      const naturalRect = cluster.getBoundingClientRect();
+      const sheetRect = sidebar.getBoundingClientRect();
+      const topbarLeft = topbar?.getBoundingClientRect().left ?? window.innerWidth;
+      const constraint = constrainNavigationAroundSheet({
+        naturalLeft: naturalRect.left,
+        naturalWidth: naturalRect.width,
+        sheetRight: sheetRect.right,
+        rightBoundary: Math.min(window.innerWidth - 12, topbarLeft - 12),
+      });
+      if (!constraint.adjusted) return;
+
+      cluster.style.left = `${constraint.left}px`;
+      cluster.style.right = "auto";
+      cluster.style.width = `${constraint.width}px`;
+      cluster.style.maxWidth = "none";
+      cluster.style.transform = "none";
+    };
+    let frame = 0;
+    const scheduleMeasure = () => {
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(measure);
+    };
+
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(scheduleMeasure);
+    if (sidebar) observer?.observe(sidebar);
+    if (topbar) observer?.observe(topbar);
+    window.addEventListener("resize", scheduleMeasure);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer?.disconnect();
+      window.removeEventListener("resize", scheduleMeasure);
+      resetConstraint();
+    };
+  }, [sidebarShown, uiSize, workspaceMenuOpen]);
+
   useEffect(() => {
     const cluster = navigationClusterRef.current;
     const topbar = topbarRef.current;
@@ -998,7 +1051,7 @@ export function Workspace() {
     let frame = 0;
     const measure = () => {
       const clusterRect = cluster.getBoundingClientRect();
-      if (!workspaceMenuOpen && clusterRect.width > 0) naturalNavigationWidthRef.current = clusterRect.width;
+      if (!workspaceMenuOpen && !sidebarShown && clusterRect.width > 0) naturalNavigationWidthRef.current = clusterRect.width;
       const naturalClusterWidth = naturalNavigationWidthRef.current || clusterRect.width;
       const nextCollision = workspaceMenuOpen && centeredNavigationCollides({
         viewportWidth: window.innerWidth,
@@ -1021,7 +1074,7 @@ export function Workspace() {
       observer?.disconnect();
       window.removeEventListener("resize", scheduleMeasure);
     };
-  }, [workspaceMenuOpen]);
+  }, [sidebarShown, workspaceMenuOpen]);
 
   useEffect(() => {
     if (!sidebarOpen || fileSystemOpen) return;

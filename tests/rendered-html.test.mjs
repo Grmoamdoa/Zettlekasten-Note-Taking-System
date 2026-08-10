@@ -127,7 +127,8 @@ test("keeps the complete local-first V1 capabilities wired", async () => {
   assert.match(styles, /\.topbar:not\(\.is-menu-open\):has\(\.top-actions :focus-visible\) \{[^}]*width:\s*max-content;[^}]*padding:\s*3px calc\(var\(--ui-topbar-button-size\) \+ 5px\) 3px 5px;/s);
   assert.match(styles, /@media \(max-width:\s*1050px\)[\s\S]*?\.right-panel \{[^}]*position:\s*fixed;[^}]*width:\s*min\(var\(--ui-panel-width\), calc\(100vw - 32px\)\)/s);
   assert.match(styles, /@media \(max-width:\s*1200px\)[\s\S]*?\.navigation-cluster \{[^}]*right:\s*max\(76px, 8vw\);[^}]*width:\s*auto;/s);
-  assert.match(styles, /@media \(min-width:\s*761px\)[\s\S]*?\.bottom-navigation\.workspace-sheet-open \.navigation-cluster \{[^}]*left:\s*calc\(36px \+ var\(--ui-panel-width\)\);/s);
+  assert.doesNotMatch(styles, /\.bottom-navigation\.workspace-sheet-open \.navigation-cluster \{[^}]*left:/s);
+  assert.match(workspace, /constrainNavigationAroundSheet\(\{[\s\S]*?naturalLeft:\s*naturalRect\.left,[\s\S]*?sheetRight:\s*sheetRect\.right/s);
   assert.match(styles, /\.app-shell:has\(\.topbar:hover\) \.navigation-cluster, \.app-shell:has\(\.topbar:focus-within\) \.navigation-cluster \{[^}]*right:\s*min\(200px, 46vw\);/s);
   assert.match(styles, /@media \(max-width:\s*620px\)[\s\S]*?\.path-dialog\.navigation-trace-popover \{[^}]*position:\s*fixed;[^}]*right:\s*8px;[^}]*left:\s*8px;/s);
   assert.match(workspace, /const inRevealZone = event\.clientX <= 48/);
