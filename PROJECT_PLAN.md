@@ -5,7 +5,6 @@
 - [x] Replace the Workspace sheet's stale fixed directory offset with the active panel-width token
 - [x] Preserve the established 18px sheet-to-directory gap in Compact, Standard, and Large
 - [x] Add a rendered-source regression for the token-derived position
-- [ ] Publish the accumulated cleanup and UI-sizing follow-ups
 
 Corrected on 2026-08-10: revealing the Workspace sheet no longer positions
 the directory bar against the old 300px Standard panel assumption. Its desktop
