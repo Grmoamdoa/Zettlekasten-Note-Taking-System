@@ -1,5 +1,16 @@
 # Lattice V1 project plan
 
+## Current work: synchronize the future-tweaks branch
+
+- [x] Bring the complete current `main` history into `codex/ZNTS-Tweaks`
+- [x] Preserve a linear history with a fast-forward rather than a duplicate merge commit
+- [x] Leave the project checked out on `codex/ZNTS-Tweaks` for future tweak work
+
+Completed on 2026-08-10. The existing tweaks branch was a direct ancestor of
+`main`, so it was advanced to the same synchronization commit without conflicts
+or rewritten history. Future tweak work can begin from `codex/ZNTS-Tweaks`
+with the published dashboard updates and Electric Ink lasso already present.
+
 ## Current work: replace redundant dashboard recency with useful activity
 
 - [x] Remove the repeated Last edited row beneath Continue working
