@@ -4,6 +4,8 @@ import axe from "axe-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Workspace, workspaceStorage } from "../app/workspace";
 import { starterWorkspace } from "../app/starter-workspace";
+import { UI_SIZE_STORAGE_KEY } from "../app/interface-settings";
+import { WORKSPACE_LOCATION_STORAGE_KEY } from "../app/workspace-location";
 
 const openSidebar = async (user: ReturnType<typeof userEvent.setup>) => {
   if (!screen.queryByRole("complementary", { name: "Workspace" })) {
@@ -74,6 +76,60 @@ describe("workspace interactions", () => {
     await user.click(screen.getByRole("textbox", { name: "Search dashboard" }));
     expect(screen.getByRole("complementary", { name: "Workspace" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Search" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("restores the active note, page, and inspector after a reload", async () => {
+    const user = userEvent.setup();
+    const view = render(<Workspace />);
+    await screen.findByRole("heading", { name: "Welcome back.", level: 1 });
+    await openSystemNote(user);
+    await user.click(screen.getByRole("button", { name: "Next notebook page" }));
+    expect(screen.getByLabelText("Notebook page position")).toHaveTextContent("Page 2 of 3");
+
+    await waitFor(() => expect(JSON.parse(window.localStorage.getItem(WORKSPACE_LOCATION_STORAGE_KEY) ?? "null")).toMatchObject({
+      version: 1,
+      workspaceId: starterWorkspace.id,
+      location: { kind: "note", noteId: "systems-note", pageId: "systems-2", rightOpen: true, inspectorTab: "references" },
+    }));
+
+    view.unmount();
+    render(<Workspace />);
+
+    expect(await screen.findByLabelText("Notebook page position")).toHaveTextContent("Page 2 of 3");
+    expect(screen.getByTestId("filmstrip-page-systems-2")).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("button", { name: "Page settings" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.queryByRole("heading", { name: "Welcome back.", level: 1 })).not.toBeInTheDocument();
+  });
+
+  it("falls back to the dashboard when the saved location no longer exists", async () => {
+    window.localStorage.setItem(WORKSPACE_LOCATION_STORAGE_KEY, JSON.stringify({
+      version: 1,
+      workspaceId: starterWorkspace.id,
+      location: { kind: "note", noteId: "missing-note", pageId: "missing-page", rightOpen: true, inspectorTab: "properties" },
+    }));
+
+    render(<Workspace />);
+
+    expect(await screen.findByRole("heading", { name: "Welcome back.", level: 1 })).toBeInTheDocument();
+    await waitFor(() => expect(JSON.parse(window.localStorage.getItem(WORKSPACE_LOCATION_STORAGE_KEY) ?? "null")).toMatchObject({
+      version: 1,
+      workspaceId: starterWorkspace.id,
+      location: { kind: "dashboard" },
+    }));
+  });
+
+  it("restores the active file-system folder and view after a reload", async () => {
+    window.localStorage.setItem(WORKSPACE_LOCATION_STORAGE_KEY, JSON.stringify({
+      version: 1,
+      workspaceId: starterWorkspace.id,
+      location: { kind: "directory", folderId: "folder-ideas", scope: "all", view: "list", sort: "updated" },
+    }));
+
+    render(<Workspace />);
+
+    const fileSystem = await screen.findByRole("region", { name: "File system" });
+    expect(within(fileSystem).getByRole("heading", { name: "Ideas", level: 1 })).toBeInTheDocument();
+    expect(within(fileSystem).getByRole("button", { name: "List view" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("returns one canonical result when a note-name search matches several pages", async () => {
@@ -435,10 +491,220 @@ describe("workspace interactions", () => {
     const menu = await screen.findByRole("button", { name: "Workspace menu" });
     await user.click(menu);
     const menuPopup = screen.getByRole("menu", { name: "Workspace menu" });
-    expect(menuPopup.closest(".topbar")).toBeNull();
+    expect(menuPopup.closest(".topbar")).toBe(menu.closest(".topbar"));
+    expect(menu.closest(".topbar")).toHaveClass("is-menu-open");
     await user.click(screen.getByRole("menuitem", { name: "Dashboard" }));
     expect(menu).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("button", { name: "Export workspace" })).not.toBeInTheDocument();
+  });
+
+  it("opens the workspace menu on mouse hover and closes after leaving its shared surface", async () => {
+    render(<Workspace />);
+    const menuButton = await screen.findByRole("button", { name: "Workspace menu" });
+    const topbar = menuButton.closest(".topbar")!;
+    expect(topbar.querySelector(".topbar-surface")).toBeInTheDocument();
+
+    fireEvent.mouseEnter(topbar);
+    expect(menuButton).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("menu", { name: "Workspace menu" })).toBeInTheDocument();
+
+    fireEvent.mouseLeave(topbar);
+    await waitFor(() => expect(menuButton).toHaveAttribute("aria-expanded", "false"));
+    expect(screen.queryByRole("menu", { name: "Workspace menu" })).not.toBeInTheDocument();
+  });
+
+  it("keeps utility controls clickable while the workspace menu is expanded", async () => {
+    render(<Workspace />);
+    const menuButton = await screen.findByRole("button", { name: "Workspace menu" });
+    const topbar = menuButton.closest(".topbar")!;
+
+    fireEvent.mouseEnter(topbar);
+    const helpButton = screen.getByRole("button", { name: "Help" });
+    fireEvent.pointerDown(helpButton, { pointerType: "mouse" });
+
+    expect(menuButton).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("menu", { name: "Workspace menu" })).toBeInTheDocument();
+
+    fireEvent.click(helpButton);
+    expect(screen.getByRole("dialog", { name: "Work locally, link deeply." })).toBeInTheDocument();
+  });
+
+  it("opens application settings separately from Page settings and contains focus without clearing selection", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    const selectedObject = screen.getByTestId("object-block-2");
+    fireEvent.pointerDown(selectedObject, { clientX: 240, clientY: 250 });
+    await waitFor(() => expect(selectedObject).toHaveClass("selected"));
+
+    const menuButton = screen.getByRole("button", { name: "Workspace menu" });
+    await user.click(menuButton);
+    const applicationSettings = screen.getByRole("button", { name: "Application settings" });
+    const pageSettings = screen.getByRole("button", { name: "Page settings" });
+    expect(applicationSettings).not.toBe(pageSettings);
+    await user.click(applicationSettings);
+
+    const dialog = await screen.findByRole("dialog", { name: "Settings" });
+    expect(screen.queryByRole("menu", { name: "Workspace menu" })).not.toBeInTheDocument();
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(dialog).toHaveAttribute("id", "application-settings-dialog");
+    expect(within(dialog).getByRole("tab", { name: "Interface" })).toHaveAttribute("aria-controls", "settings-panel-interface");
+    const sizePreviews = dialog.querySelectorAll(".application-settings-size-preview");
+    expect(sizePreviews).toHaveLength(3);
+    for (const preview of sizePreviews) {
+      expect(preview.querySelectorAll(".application-settings-size-preview-rail i")).toHaveLength(4);
+      expect(preview.querySelectorAll(".application-settings-size-preview-row")).toHaveLength(3);
+      expect(preview.querySelectorAll(".application-settings-size-preview-row i")).toHaveLength(3);
+      expect(preview.querySelectorAll(".application-settings-size-preview-row b")).toHaveLength(3);
+    }
+    for (const category of ["Editor", "Canvas", "Storage", "Shortcuts"]) {
+      expect(within(dialog).queryByRole("tab", { name: category })).not.toBeInTheDocument();
+    }
+    await waitFor(() => expect(within(dialog).getByRole("radio", { name: /Standard/ })).toHaveFocus());
+
+    const closeButton = within(dialog).getByRole("button", { name: "Close application settings" });
+    closeButton.focus();
+    await user.keyboard("{Shift>}{Tab}{/Shift}");
+    expect(within(dialog).getByRole("radio", { name: /Standard/ })).toHaveFocus();
+    await user.keyboard("{Tab}");
+    expect(closeButton).toHaveFocus();
+    await user.keyboard("{Escape}");
+
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument());
+    await waitFor(() => expect(menuButton).toHaveFocus());
+    expect(selectedObject).toHaveClass("selected");
+    expect(screen.getByRole("button", { name: "Page settings" })).toBeInTheDocument();
+  });
+
+  it("applies UI size immediately and persists the selected preset across reloads", async () => {
+    const user = userEvent.setup();
+    const view = render(<Workspace />);
+    await screen.findByRole("heading", { name: "Welcome back.", level: 1 });
+    const shell = screen.getByRole("main");
+    expect(shell).toHaveAttribute("data-ui-size", "standard");
+
+    const menuButton = screen.getByRole("button", { name: "Workspace menu" });
+    await user.click(menuButton);
+    await user.click(screen.getByRole("button", { name: "Application settings" }));
+    const dialog = await screen.findByRole("dialog", { name: "Settings" });
+    await user.click(within(dialog).getByRole("radio", { name: /Compact/ }));
+    expect(shell).toHaveAttribute("data-ui-size", "compact");
+    expect(window.localStorage.getItem(UI_SIZE_STORAGE_KEY)).toBe("compact");
+    expect(screen.getByText("Adjust the size of application controls, icons, and interface text.")).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "Close application settings" }));
+    await waitFor(() => expect(menuButton).toHaveFocus());
+    view.unmount();
+    render(<Workspace />);
+    await screen.findByRole("heading", { name: "Welcome back.", level: 1 });
+    await waitFor(() => expect(screen.getByRole("main")).toHaveAttribute("data-ui-size", "compact"));
+    await user.click(screen.getByRole("button", { name: "Workspace menu" }));
+    await user.click(screen.getByRole("button", { name: "Application settings" }));
+    const reloadedDialog = await screen.findByRole("dialog", { name: "Settings" });
+    expect(within(reloadedDialog).getByRole("radio", { name: /Compact/ })).toHaveAttribute("aria-checked", "true");
+    expect(within(reloadedDialog).getByRole("radio", { name: /Standard/ })).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("moves the UI size radiogroup with arrow keys and persists the focused choice", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    const menuButton = await screen.findByRole("button", { name: "Workspace menu" });
+    await user.click(menuButton);
+    await user.click(screen.getByRole("button", { name: "Application settings" }));
+    const dialog = await screen.findByRole("dialog", { name: "Settings" });
+    const standard = within(dialog).getByRole("radio", { name: /Standard/ });
+    const large = within(dialog).getByRole("radio", { name: /Large/ });
+    await waitFor(() => expect(standard).toHaveFocus());
+
+    await user.keyboard("{ArrowRight}");
+
+    await waitFor(() => expect(large).toHaveFocus());
+    expect(large).toHaveAttribute("aria-checked", "true");
+    expect(standard).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("main")).toHaveAttribute("data-ui-size", "large");
+    expect(window.localStorage.getItem(UI_SIZE_STORAGE_KEY)).toBe("large");
+  });
+
+  it("closes application settings from the backdrop and returns focus to the hamburger", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    const menuButton = await screen.findByRole("button", { name: "Workspace menu" });
+    await user.click(menuButton);
+    await user.click(screen.getByRole("button", { name: "Application settings" }));
+    await screen.findByRole("dialog", { name: "Settings" });
+    const backdrop = document.querySelector<HTMLElement>(".application-settings-backdrop");
+    expect(backdrop).not.toBeNull();
+    fireEvent.mouseDown(backdrop!);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument());
+    await waitFor(() => expect(menuButton).toHaveFocus());
+  });
+
+  it("requires confirmation before replacing the workspace and its attachments", async () => {
+    await workspaceStorage.saveWorkspace(starterWorkspace);
+    await workspaceStorage.putAttachment({ id: "asset-before-reset", blob: new Blob(["local file"], { type: "text/plain" }), name: "local.txt" });
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("heading", { name: "Welcome back.", level: 1 });
+
+    const menuButton = screen.getByRole("button", { name: "Workspace menu" });
+    await user.click(menuButton);
+    await user.click(screen.getByRole("menuitem", { name: "Clear workspace…" }));
+    const dialog = screen.getByRole("dialog", { name: "Clear this workspace?" });
+    expect(dialog).toHaveTextContent("This cannot be undone");
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus());
+    expect((await workspaceStorage.loadWorkspace(starterWorkspace)).workspace.id).toBe(starterWorkspace.id);
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Clear this workspace?" })).not.toBeInTheDocument();
+    await waitFor(() => expect(menuButton).toHaveFocus());
+    expect((await workspaceStorage.listAttachments()).map((attachment) => attachment.id)).toContain("asset-before-reset");
+
+    await user.click(menuButton);
+    await user.click(screen.getByRole("menuitem", { name: "Clear workspace…" }));
+    await user.click(screen.getByRole("button", { name: "Clear workspace" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Clear this workspace?" })).not.toBeInTheDocument());
+    expect(await screen.findByText("Fresh workspace created")).toBeInTheDocument();
+
+    const loaded = await workspaceStorage.loadWorkspace(starterWorkspace);
+    expect(loaded.source).toBe("indexeddb");
+    expect(loaded.workspace.id).not.toBe(starterWorkspace.id);
+    expect(loaded.workspace.folders).toHaveLength(2);
+    expect(loaded.workspace.notes.map((note) => note.title)).toEqual(["Untitled note"]);
+    expect(loaded.workspace).toMatchObject({ files: [], notebookTemplates: [], templateLayouts: [], links: [], trash: [] });
+    expect(await workspaceStorage.listAttachments()).toEqual([]);
+  });
+
+  it("lets an in-flight autosave finish before the fresh workspace replacement", async () => {
+    await workspaceStorage.saveWorkspace(starterWorkspace);
+    const originalSave = workspaceStorage.saveWorkspace.bind(workspaceStorage);
+    let releaseSave!: () => void;
+    const delayedSave = new Promise<void>((resolve) => { releaseSave = resolve; });
+    const saveSpy = vi.spyOn(workspaceStorage, "saveWorkspace").mockImplementationOnce(async (document) => {
+      await delayedSave;
+      await originalSave(document);
+    });
+
+    try {
+      const user = userEvent.setup();
+      render(<Workspace />);
+      await screen.findByRole("heading", { name: "Welcome back.", level: 1 });
+      await waitFor(() => expect(saveSpy).toHaveBeenCalledTimes(1));
+
+      await user.click(screen.getByRole("button", { name: "Workspace menu" }));
+      await user.click(screen.getByRole("menuitem", { name: "Clear workspace…" }));
+      await user.click(screen.getByRole("button", { name: "Clear workspace" }));
+      expect(screen.getByRole("button", { name: "Clearing…" })).toBeDisabled();
+
+      releaseSave();
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Clear this workspace?" })).not.toBeInTheDocument());
+      const loaded = await workspaceStorage.loadWorkspace(starterWorkspace);
+      expect(loaded.workspace.id).not.toBe(starterWorkspace.id);
+      expect(loaded.workspace.notes.map((note) => note.title)).toEqual(["Untitled note"]);
+    } finally {
+      saveSpy.mockRestore();
+      releaseSave();
+    }
   });
 
   it("starts with the workspace sheet auto-hidden and keeps its reveal behavior after a reload", async () => {
@@ -1627,8 +1893,8 @@ describe("workspace interactions", () => {
     await user.click(screen.getByRole("button", { name: "Workspace menu" }));
     expect(document.querySelector(".bottom-navigation")).toHaveClass("menu-open");
     expect(directory).toContainElement(traceButton);
-    await user.click(screen.getByRole("button", { name: "Workspace menu" }));
-    expect(document.querySelector(".surface-actions")).not.toBeInTheDocument();
+    fireEvent.mouseLeave(screen.getByRole("button", { name: "Workspace menu" }).closest(".topbar")!);
+    await waitFor(() => expect(document.querySelector(".surface-actions")).not.toBeInTheDocument());
 
     const toolbar = screen.getByRole("region", { name: "Formatting toolbar" });
     expect(toolbar).toHaveClass("is-collapsed");

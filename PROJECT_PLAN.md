@@ -1,5 +1,200 @@
 # Lattice V1 project plan
 
+## Current work: anchored workspace menu and guarded reset
+
+- [x] Make the workspace menu part of the hamburger bauble instead of a detached fixed popover
+- [x] Preserve one stable hamburger glyph while the shared container unfolds down and left
+- [x] Add a separated destructive `Clear workspace…` action
+- [x] Require an accessible confirmation with Cancel, backup export, and explicit final deletion
+- [x] Replace workspace records and attachments atomically with a minimal fresh workspace
+- [x] Serialize reset behind in-flight autosaves so stale content cannot be restored afterward
+- [x] Add focused storage, interaction, focus-restoration, Escape, and autosave-race regressions
+- [x] Complete the full production build and test verification
+
+Implementation checkpoint on 2026-08-09: the hamburger bauble and workspace
+menu now share one top-right container. Opening the menu expands that container
+from the same visual origin, retains the existing utility controls, and removes
+the detached fixed-panel treatment. `Clear workspace…` sits below a separator
+and opens a custom modal; no data changes until the user selects the final red
+confirmation. The dialog also offers a portable backup export and keeps Cancel
+as the initial focus target.
+
+Reset now creates a fresh workspace with only the required New Notes and
+Imported Material folders plus one blank Untitled note. Workspace JSON and all
+attachment blobs are replaced in one IndexedDB transaction. Pending and active
+autosaves are invalidated or allowed to finish before that transaction, so an
+older snapshot cannot write itself back after the reset.
+
+Verification completed on 2026-08-09: the production build and both rendered
+HTML checks passed; all 291 Vitest tests across 27 files passed; TypeScript
+passed; ESLint reported zero errors with the same six existing navigation
+prototype warnings; and `git diff --check` passed. Nothing was published or
+deployed from this worktree.
+
+Visual follow-up completed on 2026-08-09 after live review:
+
+- [x] Keep the hamburger fixed at the bauble's original top-right coordinates throughout opening
+- [x] Remove pointer-hover expansion so the panel begins from the single closed bauble
+- [x] Eliminate open-state dead space to the right of the hamburger
+- [x] Replace the fixed 360px height ceiling with a viewport-aware limit and overflow fallback
+- [x] Re-run focused, build, and live visual verification
+
+The burger now remains absolutely anchored at the bauble's original top-right
+coordinates for the entire interaction. A separate background layer grows left
+into the utility row and then down into the command list, so neither the glyph
+nor its hit target is recreated or displaced during the transition. Removing
+the simultaneous container width/height interpolation also eliminates the few
+frames that previously showed a detached blank capsule. The open panel's right
+edge ends directly behind the burger, and its height is capped against the live
+viewport with internal scrolling instead of clipping at 360px.
+
+Live frame-by-frame inspection at `localhost:3002` confirmed the anchored
+origin, stable burger coordinates, complete bottom edge, and absence of right
+dead space. Focused verification passed both rendered checks and all 67
+workspace UI tests. Final verification passed the production build, both
+rendered checks, all 291 Vitest tests across 27 files, TypeScript, and ESLint
+with zero errors and the same six existing navigation-prototype warnings.
+
+Screenshot alignment follow-up on 2026-08-09:
+
+- [x] Center the hamburger button and SVG exactly within the closed bauble
+- [x] Right-align Help, Settings, and the avatar immediately beside the anchored hamburger
+- [x] Remove the menu button's transient hover fill that appeared as a second square surface
+- [x] Keep the keyboard focus indicator inside a circular button boundary instead of overlapping the panel
+- [x] Confirm the corrected closed, transition, and open states in the live browser
+- [x] Re-run the complete production and regression verification
+
+The supplied high-resolution crops identified state styling that was obscured
+in the earlier full-window checks. The absolute button's one-pixel inset made
+its glyph visibly off-center at Retina scale, the generic icon hover fill
+painted a competing rounded square during opening, and the global external
+focus outline overlapped the panel border. The top utility cluster was also
+still laid out at the left edge, merely moving the empty area beside the newly
+anchored burger. The corrected row shares an exact center across the bauble,
+button, and SVG; keeps only 7px between the avatar and burger; uses no hover
+surface; and draws its accessible focus treatment inward.
+
+Final follow-up verification passed the production build, both rendered checks,
+all 291 Vitest tests across 27 files, TypeScript, and ESLint with zero errors
+and the same six existing navigation-prototype warnings.
+
+Hover and frame-continuity follow-up on 2026-08-09:
+
+- [x] Open the workspace menu immediately when a mouse enters the shared bauble/menu region
+- [x] Keep touch toggling and Enter/Space keyboard toggling available
+- [x] Add a short mouse-leave grace period so moving into a newly opened menu item cannot close it prematurely
+- [x] Replace the composited pseudo-surface with one persistent DOM surface below the controls
+- [x] Remove geometry, content-delay, and border-radius animations that produced blank or oval-clipped frames
+- [x] Add focused hover-open, hover-leave, DOM-surface, and source regressions
+- [x] Re-run the complete production and regression verification
+- [x] Reduce the open panel to a compact width and retain natural top-row spacing without clipping commands
+
+The menu now opens from mouse hover without requiring a click. A 90ms leave
+grace period applies only when exiting, allowing the pointer to move throughout
+the shared panel while menu actions remain clickable. The bauble and open panel
+use the same permanently mounted surface element. The former opening animations
+have been removed because the parent radius transition clipped the full panel
+into an oval and the animated background layer could temporarily composite over
+the hamburger. With geometry switching atomically, the hamburger and complete
+menu remain painted from the first open frame.
+
+Final hover follow-up verification passed the production build, both rendered
+checks, all 292 Vitest tests across 27 files, TypeScript, and ESLint with zero
+errors and the same six existing navigation-prototype warnings.
+
+The final spacing correction narrows the open panel from 220px to 160px and
+removes the artificial distribution slot. Help, Settings, avatar, and hamburger
+now use their natural compact gaps. The command rows use the 15px left
+border-to-glyph inset as their standard; the widest label ends approximately
+15.6px from the right border. Live measurements confirmed that every command
+remains on one line and that none of the menu buttons has horizontal overflow
+or clipping.
+
+## Current work: application-wide settings
+
+- [x] Replace the inert Local profile avatar with a distinct Application settings gear while preserving Page settings
+- [x] Add a responsive Concept A settings dialog with an extensible category rail and Interface UI-size cards
+- [x] Persist Compact, Standard, and Large locally, hydrate deterministically after the Standard SSR render, and apply scoped chrome tokens immediately
+- [x] Keep authored editor typography and canvas-world geometry outside the UI-size token scope
+- [x] Add dialog semantics, initial focus, focus containment, Escape/backdrop/X closing, visible hamburger focus restoration, reduced-motion rules, and focused regressions
+- [x] Refine the active UI-size card's keyboard focus treatment to a single strong selection border plus a restrained outer focus ring
+- [x] Remove speculative Editor, Canvas, Storage, and Shortcuts entries from production while retaining them in the concept image as future reference
+- [x] Rebuild the Interface preview samples with aligned sidebar marks and control-and-label rows matching Concept A
+- [x] Complete focused tests, full build/render/Vitest gates, lint, and desktop/mobile browser inspection
+- [ ] Add new settings categories only after their scope is explicitly approved
+
+Implemented on 2026-08-09: Application settings now opens from the hamburger
+utility row as a separate centered dialog. Interface is the only production
+category, with visual Compact, Standard, and Large choices; Standard is the
+deterministic default and a locally stored choice is applied after hydration.
+The sizing system uses explicit variables on `.app-shell` and named `.ui-chrome`
+surfaces only, so notebook-authored text, `.rich-editor` typography, and
+`.canvas-world` geometry are not resized by the preference. The standard
+hamburger remains a 42px bauble with its center fixed; Large's open-menu width
+was measured and tuned independently so its widest command has balanced edge
+padding without clipping.
+
+Final verification on 2026-08-09: focused workspace UI tests passed 72 tests;
+the full Vitest suite passed 296 tests across 27 files; the production build
+and both rendered HTML/source checks passed; and ESLint passed with zero errors
+and six existing warnings in the navigation-trace prototype. Browser checks at
+1280×720 measured Standard's 15.000px left / 15.625px right menu edge distances
+and Large's 15.000px / 14.992px, with equal `scrollWidth` and `clientWidth` and
+no row overflow. The clean Standard desktop capture is saved at
+`settings-standard-desktop.jpg` in this worktree. Nothing was deployed or
+published.
+
+Focus polish follow-up on 2026-08-09: the selected Standard card keeps its
+2px selection border while its keyboard focus state uses a 1px gray outline at
+a 2px offset, removing the previous concentric heavy ring without hiding focus.
+The focused UI suite remains 72/72, the rendered source checks pass 2/2, and
+the clean Standard screenshot was regenerated.
+
+Reference-fidelity follow-up on 2026-08-09: production no longer advertises
+speculative Editor, Canvas, Storage, or Shortcuts categories. Those ideas remain
+visible only in the approved concept image for possible future use. The three
+Interface cards now match the concept structure: concise labels, equal-height
+preview frames, a stable gray sidebar with four aligned marks, and three aligned
+control-and-label rows. The extra production-only card descriptions and header
+eyebrows were removed so the modal hierarchy follows the selected reference.
+The final 1280×720 browser pass confirmed consistent inner padding and row
+alignment across Compact, Standard, and Large. The production build, both
+rendered HTML checks, and all 296 Vitest tests across 27 files passed against
+the final capture.
+
+Workspace-menu interaction follow-up on 2026-08-09:
+
+- [x] Treat the complete expanded topbar as the inside-click boundary
+- [x] Keep Help, Page settings, and Application settings active through pointer-down and click
+- [x] Add a regression covering pointer activation of a topbar utility while the menu is expanded
+- [x] Reproduce and verify the corrected behavior with real browser pointer input
+
+The native outside-pointer listener previously recognized only the hamburger
+button and command-list subtree, even though the utility controls are visibly
+part of the same expanded surface. A pointer-down on a utility could therefore
+collapse and reposition the surface before its click completed. The boundary
+now follows the shared topbar container itself, matching the visual and
+interactive model. Final verification passed the production build, both
+rendered HTML checks, and all 297 Vitest tests across 27 files.
+
+## Current work: restore the last workspace location
+
+- [x] Persist the active dashboard, References map, file-system folder, or note page locally
+- [x] Restore note inspector state plus file-system view and sorting context
+- [x] Validate the saved workspace, note, page, and folder before restoration
+- [x] Fall back to the dashboard when the saved destination is stale or belongs to another workspace
+- [x] Add reload regressions for note/page restoration, invalid destinations, and file-system folders
+- [x] Complete the final production build and full regression suite
+
+Implemented on 2026-08-09: reloads now return to the last durable workspace
+location instead of unconditionally opening the dashboard. The session record
+is intentionally separate from workspace content, scoped to the workspace ID,
+and limited to navigational state; transient dialogs, selections, and editing
+gestures are not resurrected. Live browser reloads restored both page 2 of a
+notebook with its inspector open and the Ideas file-system folder. Final
+verification passed the production build, both rendered HTML checks,
+TypeScript, and all 300 Vitest tests across 27 files.
+
 ## Current work: document worktree isolation
 
 - [x] Add repository guidance requiring worktree tasks to stay inside the worktree folder

@@ -735,6 +735,27 @@ export function createWorkspaceStorage<TWorkspace>(options: WorkspaceStorageOpti
     await transactionComplete(transaction);
   };
 
+  /** Atomically replaces the active workspace and removes every stored attachment. */
+  const resetWorkspace = async (workspace: TWorkspace): Promise<void> => {
+    const replacement = cloneWorkspace(validate(workspace));
+    const database = await openDatabase();
+    const transaction = database.transaction([WORKSPACES_STORE, ATTACHMENTS_STORE], "readwrite");
+    transaction.objectStore(ATTACHMENTS_STORE).clear();
+    transaction.objectStore(WORKSPACES_STORE).put({
+      key: workspaceKey,
+      schemaVersion: options.schemaVersion,
+      updatedAt: new Date().toISOString(),
+      data: replacement,
+    } satisfies WorkspaceRecord);
+    await transactionComplete(transaction);
+
+    try {
+      (options.legacyStorage ?? defaultLegacyStorage())?.removeItem(legacyStorageKey);
+    } catch {
+      // The replacement is already durable; inaccessible legacy storage cannot restore over it.
+    }
+  };
+
   const collectAttachments = async (ids?: Iterable<string>): Promise<StoredAttachment[]> => {
     if (!ids) {
       const database = await openDatabase();
@@ -852,6 +873,7 @@ export function createWorkspaceStorage<TWorkspace>(options: WorkspaceStorageOpti
     loadWorkspace,
     saveWorkspace,
     clearWorkspace,
+    resetWorkspace,
     putAttachment,
     getAttachment,
     listAttachments,

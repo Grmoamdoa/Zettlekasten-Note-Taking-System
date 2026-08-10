@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import "fake-indexeddb/auto";
 import { afterEach, vi } from "vitest";
 import { cleanup } from "@testing-library/react";
+import { WORKSPACE_LOCATION_STORAGE_KEY } from "../app/workspace-location";
 
 if (!URL.createObjectURL) URL.createObjectURL = () => "blob:test-object";
 if (!URL.revokeObjectURL) URL.revokeObjectURL = () => undefined;
@@ -14,4 +15,7 @@ if (typeof HTMLCanvasElement !== "undefined") {
   })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
 }
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  if (typeof window !== "undefined") window.localStorage.removeItem(WORKSPACE_LOCATION_STORAGE_KEY);
+});

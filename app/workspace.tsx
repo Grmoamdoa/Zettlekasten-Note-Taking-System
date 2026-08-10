@@ -5,7 +5,7 @@ import {
   CircleHelp, Clock3, Copy, Download, FilePlus2, FileStack, FileText, Folder, FolderOpen, Globe2,
   FolderInput, FolderPlus, GripVertical, Highlighter, Image as ImageIcon, LayoutGrid, Link2, List as ListIcon, ListOrdered, ListTree,
   LayoutDashboard, Maximize2, Menu, Minimize2, MoreHorizontal, MousePointer2, PanelLeftClose, PenLine, Pin, Plus, Redo2,
-  AlignCenter, AlignJustify, AlignLeft, AlignRight, Columns3, CopyPlus, RotateCw, Rows3, Search, Settings2, Shapes, Sparkles, StickyNote, Trash2, Type, Undo2,
+  AlignCenter, AlignJustify, AlignLeft, AlignRight, Columns3, CopyPlus, RotateCw, Rows3, Search, Settings, Settings2, Shapes, Sparkles, StickyNote, Trash2, Type, Undo2,
   Upload, X, ZoomIn, ZoomOut,
 } from "lucide-react";
 import {
@@ -17,6 +17,7 @@ import { formatElementAtRange, inlineCaretRangeAtBoundary, listTypeAtRange, togg
 import { contiguousHitTextSlices, expandHitIndexesToWholeWords, lassoContainsTextCharacter, rectangularTextWrapExclusions } from "./text-layout";
 import { clampGroupTranslation, clampTransformPositionToBounds, clampTransformToBounds, NOTEBOOK_PAGE_BOUNDS, pointInPolygon, polylineIntersectsPolygon } from "./geometry";
 import { starterWorkspace } from "./starter-workspace";
+import { createFreshWorkspace } from "./fresh-workspace";
 import {
   addNotebookTemplate, applyNotebookTemplate, expandNotebookTemplatePages, Attachment, backlinksFor, commitHistory, createEmptyNote, createFolder, createHistory, createId,
   createPage as createModelPage, directOutgoingFor, duplicatePage as duplicateModelPage, folderPath, getFolderName,
@@ -42,6 +43,9 @@ import { ZoomControls } from "./zoom-controls";
 import { canvasContentBounds, fitCanvasViewport, notebookFitZoomPercent } from "./zoom-geometry";
 import { buildReferencesGraph } from "./references-graph";
 import { ReferencesMap, type ReferencesMapConnection, type ReferencesMapNode } from "./references-map";
+import { ApplicationSettingsDialog } from "./application-settings";
+import { readUiSize, UiSize, writeUiSize } from "./interface-settings";
+import { readWorkspaceLocation, writeWorkspaceLocation } from "./workspace-location";
 
 const shortDateFormatter = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "numeric", day: "numeric", timeZone: "UTC" });
 const dateTimeFormatter = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC" });
@@ -612,6 +616,11 @@ export function Workspace() {
   const assetUrlsRef = useRef<Record<string, string>>({});
   const assetRefreshGenerationRef = useRef(0);
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
+  const [applicationSettingsOpen, setApplicationSettingsOpen] = useState(false);
+  const [uiSize, setUiSize] = useState<UiSize>("standard");
+  const [clearWorkspaceDialogOpen, setClearWorkspaceDialogOpen] = useState(false);
+  const [workspaceResetting, setWorkspaceResetting] = useState(false);
+  const [workspaceResetError, setWorkspaceResetError] = useState<string | null>(null);
   const [directoryMenuCollision, setDirectoryMenuCollision] = useState(false);
   const [noteDraft, setNoteDraft] = useState<NoteDraft | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -669,7 +678,10 @@ export function Workspace() {
   const explorerFileInput = useRef<HTMLInputElement>(null);
   const linkDialogRef = useRef<HTMLDivElement>(null);
   const workspaceMenuButtonRef = useRef<HTMLButtonElement>(null);
+  const applicationSettingsButtonRef = useRef<HTMLButtonElement>(null);
   const workspaceMenuRef = useRef<HTMLDivElement>(null);
+  const clearWorkspaceDialogRef = useRef<HTMLElement>(null);
+  const clearWorkspaceCancelRef = useRef<HTMLButtonElement>(null);
   const topbarRef = useRef<HTMLElement>(null);
   const navigationClusterRef = useRef<HTMLDivElement>(null);
   const naturalNavigationWidthRef = useRef(0);
@@ -689,6 +701,20 @@ export function Workspace() {
   const surfacePointerIdRef = useRef<number | null>(null);
   const surfacePointerCaptureRef = useRef<HTMLElement | null>(null);
   const materialImportQueueRef = useRef(Promise.resolve());
+  const workspaceSaveGenerationRef = useRef(0);
+  const workspaceSaveQueueRef = useRef(Promise.resolve());
+  const workspaceResetInProgressRef = useRef(false);
+  const workspaceMenuCloseTimerRef = useRef<number | null>(null);
+
+  const closeApplicationSettings = useCallback(() => {
+    setApplicationSettingsOpen(false);
+    window.requestAnimationFrame(() => workspaceMenuButtonRef.current?.focus());
+  }, []);
+
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => setUiSize(readUiSize()));
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
 
   useEffect(() => {
     const resizePreview = (event: PointerEvent) => {
@@ -711,6 +737,7 @@ export function Workspace() {
       window.removeEventListener("pointermove", resizePreview);
       window.removeEventListener("pointerup", finishResize);
       window.removeEventListener("pointercancel", finishResize);
+      if (workspaceMenuCloseTimerRef.current !== null) window.clearTimeout(workspaceMenuCloseTimerRef.current);
     };
   }, []);
 
@@ -816,7 +843,42 @@ export function Workspace() {
       const loadedWorkspace = ensureWorkspaceDefaults(result.workspace);
       setHistory(createHistory(loadedWorkspace));
       const firstNote = loadedWorkspace.notes[0];
-      if (!loadedWorkspace.notes.some((note) => note.id === activeNoteId)) {
+      const restoredLocation = readWorkspaceLocation(loadedWorkspace);
+      if (restoredLocation?.kind === "note") {
+        const restoredNote = loadedWorkspace.notes.find((note) => note.id === restoredLocation.noteId)!;
+        setActiveNoteId(restoredLocation.noteId);
+        setActivePageId(restoredLocation.pageId);
+        setDashboardOpen(false);
+        setReferencesMapOpen(false);
+        setFileSystemOpen(false);
+        setRightOpen(restoredLocation.rightOpen);
+        setInspectorTab(restoredLocation.inspectorTab);
+        setNavHistory([{ kind: "note", noteId: restoredLocation.noteId, pageId: restoredLocation.pageId, canvas: { ...restoredNote.canvas }, notebookZoom, scrollX: 0, scrollY: 0, linkTrace: [] }]);
+      } else if (restoredLocation?.kind === "directory") {
+        setDashboardOpen(false);
+        setReferencesMapOpen(false);
+        setFileSystemOpen(true);
+        setFileSystemFolderId(restoredLocation.folderId);
+        setFileSystemScope(restoredLocation.scope);
+        setFileSystemView(restoredLocation.view);
+        setFileSystemSort(restoredLocation.sort);
+        setRightOpen(false);
+        setNavHistory([{ kind: "directory", folderId: restoredLocation.folderId, selection: null, scope: restoredLocation.scope }]);
+      } else if (restoredLocation?.kind === "references") {
+        setDashboardOpen(false);
+        setReferencesMapOpen(true);
+        setFileSystemOpen(false);
+        setRightOpen(false);
+        setNavHistory([{ kind: "references" }]);
+      } else {
+        setDashboardOpen(true);
+        setReferencesMapOpen(false);
+        setFileSystemOpen(false);
+        setRightOpen(false);
+        setNavHistory([{ kind: "dashboard" }]);
+      }
+      setHistoryIndex(0);
+      if (restoredLocation?.kind !== "note" && !loadedWorkspace.notes.some((note) => note.id === activeNoteId)) {
         setActiveNoteId(firstNote.id);
         setActivePageId(firstNote.pages[0].id);
       }
@@ -835,18 +897,34 @@ export function Workspace() {
   }, []);
 
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || workspaceResetting) return;
+    const generation = workspaceSaveGenerationRef.current;
     const timer = window.setTimeout(() => {
-      void workspaceStorage.saveWorkspace(workspace).then(() => {
+      if (workspaceResetInProgressRef.current || generation !== workspaceSaveGenerationRef.current) return;
+      const save = workspaceSaveQueueRef.current.then(async () => {
+        if (workspaceResetInProgressRef.current || generation !== workspaceSaveGenerationRef.current) return false;
+        await workspaceStorage.saveWorkspace(workspace);
+        return true;
+      });
+      workspaceSaveQueueRef.current = save.then(() => undefined, () => undefined);
+      void save.then((didSave) => {
+        if (!didSave || generation !== workspaceSaveGenerationRef.current) return;
         setSaveState("saved");
         setSaveError(null);
       }).catch((error: unknown) => {
+        if (generation !== workspaceSaveGenerationRef.current) return;
         setSaveState("error");
         setSaveError(error instanceof Error ? error.message : "Changes could not be saved.");
       });
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [workspace, ready]);
+  }, [workspace, ready, workspaceResetting]);
+
+  useEffect(() => {
+    if (!clearWorkspaceDialogOpen || workspaceResetting) return;
+    const frame = window.requestAnimationFrame(() => clearWorkspaceCancelRef.current?.focus());
+    return () => window.cancelAnimationFrame(frame);
+  }, [clearWorkspaceDialogOpen, workspaceResetting]);
 
   useEffect(() => {
     if (!toast) return;
@@ -906,7 +984,7 @@ export function Workspace() {
     if (!workspaceMenuOpen) return;
     const closeOutsideMenu = (event: PointerEvent) => {
       const target = event.target as Node | null;
-      if (target && (workspaceMenuButtonRef.current?.contains(target) || workspaceMenuRef.current?.contains(target))) return;
+      if (target && topbarRef.current?.contains(target)) return;
       setWorkspaceMenuOpen(false);
     };
     document.addEventListener("pointerdown", closeOutsideMenu);
@@ -1052,6 +1130,23 @@ export function Workspace() {
         linkTrace: [...linkTrace], activeTrace: trace,
       };
   }, [activeNote, activePage.id, activeProjectTrace, dashboardOpen, fileSystemFolderId, fileSystemOpen, fileSystemScope, linkTrace, notebookZoom, openedFileId, referencesMapOpen, selected, selectedExplorer]);
+
+  useEffect(() => {
+    if (!ready || workspaceResetting) return;
+    if (fileSystemOpen) {
+      writeWorkspaceLocation(workspace.id, { kind: "directory", folderId: fileSystemFolderId, scope: fileSystemScope, view: fileSystemView, sort: fileSystemSort });
+      return;
+    }
+    if (referencesMapOpen) {
+      writeWorkspaceLocation(workspace.id, { kind: "references" });
+      return;
+    }
+    if (dashboardOpen) {
+      writeWorkspaceLocation(workspace.id, { kind: "dashboard" });
+      return;
+    }
+    writeWorkspaceLocation(workspace.id, { kind: "note", noteId: activeNote.id, pageId: activePage.id, rightOpen, inspectorTab });
+  }, [activeNote.id, activePage.id, dashboardOpen, fileSystemFolderId, fileSystemOpen, fileSystemScope, fileSystemSort, fileSystemView, inspectorTab, ready, referencesMapOpen, rightOpen, workspace.id, workspaceResetting]);
 
   const navigateTo = useCallback((noteId: string, pageId?: string, object?: ObjectRef, options?: { record?: boolean; viaLinkFrom?: LinkTraceStep; linkTrace?: LinkTraceStep[]; fileId?: string }) => {
     const note = historyRef.current.present.notes.find((item) => item.id === noteId);
@@ -2100,6 +2195,13 @@ export function Workspace() {
       const editing = target instanceof HTMLElement && target.matches("input, textarea, select, [contenteditable=true]");
       const nativeTextField = target instanceof HTMLElement && target.matches("input, textarea, select");
       const mod = event.metaKey || event.ctrlKey;
+      if (applicationSettingsOpen) {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          closeApplicationSettings();
+        }
+        return;
+      }
       if (zoomShortcutRef.current(event)) return;
       if (mod && event.key.toLowerCase() === "z") {
         // Keep a number/search input's own temporary-edit history intact. Rich
@@ -2121,6 +2223,15 @@ export function Workspace() {
         return;
       }
       if (event.key === "Escape") {
+        if (clearWorkspaceDialogOpen) {
+          event.preventDefault();
+          if (!workspaceResetting) {
+            setClearWorkspaceDialogOpen(false);
+            setWorkspaceResetError(null);
+            window.requestAnimationFrame(() => workspaceMenuButtonRef.current?.focus());
+          }
+          return;
+        }
         const restoreTraceFocus = navigationTraceOpen;
         if (navigationTraceOpen) setNavigationTraceOpen(false);
         if (linkPeek) { setLinkPeek(null); suppressNextLinkActivationRef.current = false; }
@@ -2171,7 +2282,7 @@ export function Workspace() {
     window.addEventListener("keydown", keydown);
     window.addEventListener("keyup", keyup);
     return () => { window.removeEventListener("keydown", keydown); window.removeEventListener("keyup", keyup); };
-  }, [activeNote.mode, activePage, clearCanvasSelection, closeLinkDialog, deleteSelected, linkPeek, moveNavigationHistory, navigationTraceOpen, openLinkDialog, redo, runFormat, selected, selectedTextIds, undo, updatePage, updateSelectedTransform]);
+  }, [activeNote.mode, activePage, applicationSettingsOpen, clearCanvasSelection, clearWorkspaceDialogOpen, closeApplicationSettings, closeLinkDialog, deleteSelected, linkPeek, moveNavigationHistory, navigationTraceOpen, openLinkDialog, redo, runFormat, selected, selectedTextIds, undo, updatePage, updateSelectedTransform, workspaceResetting]);
 
   const enqueueMaterialImport = (work: () => Promise<void>) => {
     const queued = materialImportQueueRef.current.then(work, work);
@@ -2357,6 +2468,169 @@ export function Workspace() {
       setToast(`Workspace imported with ${result.attachmentCount} attachment${result.attachmentCount === 1 ? "" : "s"}`);
     } catch (error) {
       setToast(error instanceof Error ? error.message : "Import failed");
+    }
+  };
+
+  const requestClearWorkspace = () => {
+    setWorkspaceMenuOpen(false);
+    setWorkspaceResetError(null);
+    setClearWorkspaceDialogOpen(true);
+  };
+
+  const openApplicationSettings = () => {
+    if (workspaceMenuCloseTimerRef.current !== null) window.clearTimeout(workspaceMenuCloseTimerRef.current);
+    workspaceMenuCloseTimerRef.current = null;
+    setWorkspaceMenuOpen(false);
+    setApplicationSettingsOpen(true);
+  };
+
+  const handleUiSizeChange = (next: UiSize) => {
+    setUiSize(next);
+    writeUiSize(next);
+  };
+
+  const closeClearWorkspaceDialog = () => {
+    if (workspaceResetting) return;
+    setClearWorkspaceDialogOpen(false);
+    setWorkspaceResetError(null);
+    window.requestAnimationFrame(() => workspaceMenuButtonRef.current?.focus());
+  };
+
+  const handleClearWorkspaceDialogKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeClearWorkspaceDialog();
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const dialog = clearWorkspaceDialogRef.current;
+    if (!dialog) return;
+    const focusable = [...dialog.querySelectorAll<HTMLElement>("button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])")];
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable.at(-1)!;
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+
+  const clearWorkspaceFromScratch = async () => {
+    if (workspaceResetInProgressRef.current) return;
+    const freshWorkspace = createFreshWorkspace();
+    const freshHistory = createHistory(freshWorkspace);
+    const initialNote = freshWorkspace.notes[0];
+    const generation = ++workspaceSaveGenerationRef.current;
+    workspaceResetInProgressRef.current = true;
+    setWorkspaceResetting(true);
+    setWorkspaceResetError(null);
+    setSaveState("saving");
+
+    try {
+      await materialImportQueueRef.current;
+      await workspaceSaveQueueRef.current;
+      await workspaceStorage.resetWorkspace(freshWorkspace);
+      if (generation !== workspaceSaveGenerationRef.current) return;
+
+      assetRefreshGenerationRef.current += 1;
+      Object.values(assetUrlsRef.current).forEach((url) => URL.revokeObjectURL(url));
+      assetUrlsRef.current = {};
+      setAssetUrls({});
+      if (exportUrlRef.current) {
+        URL.revokeObjectURL(exportUrlRef.current);
+        exportUrlRef.current = null;
+      }
+
+      historyRef.current = freshHistory;
+      setHistory(freshHistory);
+      setDashboardOpen(true);
+      setReferencesMapOpen(false);
+      setFileSystemOpen(false);
+      setFileSystemFolderId(null);
+      setFileSystemView("icons");
+      setFileSystemScope("all");
+      setFileSystemSearch("");
+      setFileSystemSort("name");
+      setActiveNoteId(initialNote.id);
+      setActivePageId(initialNote.pages[0].id);
+      setSelected(undefined);
+      setSelectedTextIds([]);
+      setActiveEditorId(null);
+      setFocusedEditorId(null);
+      setFontSizeDraft(null);
+      setEditorSelectionRestore(null);
+      setHighlightedId(undefined);
+      setSidebarTab("files");
+      setSidebarOpen(true);
+      setSidebarNear(false);
+      setRightOpen(false);
+      setInspectorTab("references");
+      setTool("select");
+      setSearchQuery("");
+      setNotebookZoom(78);
+      setLinkDraft(null);
+      setLinkSearch("");
+      setLinkPeek(null);
+      setLinkPeekExpanded(false);
+      setLinkPeekViewport({ zoom: 1 });
+      setLinkPeekFrame(null);
+      setNavHistory([{ kind: "dashboard" }]);
+      setHistoryIndex(0);
+      setLinkTrace([]);
+      setActiveProjectTrace(undefined);
+      setNavigationTraceOpen(false);
+      setNavigationTraceOpenedByKeyboard(false);
+      setTransformGesture(null);
+      transformGestureRef.current = null;
+      setTextCreationGesture(null);
+      setSelectionMarquee(null);
+      setActiveSnapGuides([]);
+      setPrecisionMeasurement(null);
+      setDrawingStrokeId(null);
+      setLassoPoints([]);
+      setPanning(null);
+      setSpaceDown(false);
+      setWorkspaceMenuOpen(false);
+      setNoteDraft(null);
+      setHelpOpen(false);
+      setPendingMaterialImport(null);
+      setQueuedTemplateAnalysis(null);
+      templateAnalysis?.controller.abort();
+      setTemplateAnalysis(null);
+      setLayoutDesigner(null);
+      setLayoutApplyDialog(null);
+      setPdfViewer(null);
+      setImageViewer(null);
+      setImageViewerZoom(1);
+      setPdfLinkDestination(null);
+      setFocusedFolderId(null);
+      setExpandedFolderIds(new Set(freshWorkspace.folders.map((folder) => folder.id)));
+      setSelectedExplorer(null);
+      setSelectedExplorerItems([]);
+      setOpenedFileId(null);
+      setRenamingExplorer(null);
+      setExplorerActionMenu(null);
+      setDraggedExplorer(null);
+      setDraggedExplorerItems([]);
+      setExplorerMoveDialog(null);
+      setDraggedPageId(null);
+      setFormatState(emptyFormatState());
+      setFormatToolbarPosition(null);
+      setClearWorkspaceDialogOpen(false);
+      setSaveState("saved");
+      setSaveError(null);
+      setToast("Fresh workspace created");
+      window.requestAnimationFrame(() => workspaceMenuButtonRef.current?.focus());
+    } catch (error) {
+      setWorkspaceResetError(error instanceof Error ? error.message : "The workspace could not be cleared.");
+      setSaveState("error");
+    } finally {
+      workspaceResetInProgressRef.current = false;
+      setWorkspaceResetting(false);
     }
   };
 
@@ -2997,7 +3271,7 @@ export function Workspace() {
   );
 
   const renderFileSystem = () => (
-    <section className="file-explorer-workspace" data-testid="file-system-surface" role="region" aria-label="File system">
+    <section className="file-explorer-workspace ui-chrome" data-testid="file-system-surface" role="region" aria-label="File system">
       <div className="explorer-toolbar">
         <div className="explorer-toolbar-nav">
           <button className="explorer-history-button" aria-label="Back from file system" title="Back" disabled={historyIndex === 0} onClick={() => moveNavigationHistory(-1)}><ArrowLeft size={17} /><span>Back</span></button>
@@ -3906,31 +4180,46 @@ export function Workspace() {
   };
 
   const globalSurfaceOpen = dashboardOpen || referencesMapOpen;
+  const openWorkspaceMenuFromHover = () => {
+    if (workspaceMenuCloseTimerRef.current !== null) window.clearTimeout(workspaceMenuCloseTimerRef.current);
+    workspaceMenuCloseTimerRef.current = null;
+    setWorkspaceMenuOpen(true);
+  };
+  const closeWorkspaceMenuAfterHover = () => {
+    if (workspaceMenuCloseTimerRef.current !== null) window.clearTimeout(workspaceMenuCloseTimerRef.current);
+    workspaceMenuCloseTimerRef.current = window.setTimeout(() => {
+      workspaceMenuCloseTimerRef.current = null;
+      setWorkspaceMenuOpen(false);
+    }, 90);
+  };
 
   return (
-    <main className="app-shell" dir="ltr">
-      <header ref={topbarRef} className={`topbar ${fileSystemOpen ? "is-file-system" : ""}`} aria-label="Workspace utilities">
-        {!fileSystemOpen && <button ref={workspaceMenuButtonRef} className="icon-button menu-button" aria-label="Workspace menu" aria-haspopup="menu" aria-controls="workspace-menu" aria-expanded={workspaceMenuOpen} onPointerDown={(event) => { event.stopPropagation(); setWorkspaceMenuOpen((open) => !open); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setWorkspaceMenuOpen((open) => !open); } }}><Menu size={18} /></button>}
+    <main className="app-shell" data-ui-size={uiSize} dir="ltr">
+      <header ref={topbarRef} className={`topbar ui-chrome ${workspaceMenuOpen ? "is-menu-open" : ""} ${fileSystemOpen ? "is-file-system" : ""}`} aria-label="Workspace utilities" onMouseEnter={openWorkspaceMenuFromHover} onMouseLeave={closeWorkspaceMenuAfterHover}>
+        {!fileSystemOpen && <button ref={workspaceMenuButtonRef} className="icon-button menu-button" aria-label="Workspace menu" aria-haspopup="menu" aria-controls="workspace-menu" aria-expanded={workspaceMenuOpen} onPointerDown={(event) => { event.stopPropagation(); if (event.pointerType === "touch") setWorkspaceMenuOpen((open) => !open); else setWorkspaceMenuOpen(true); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setWorkspaceMenuOpen((open) => !open); } }}><Menu size={18} /></button>}
+        <span className="topbar-surface" aria-hidden="true" />
         <div className="brand-lockup">
           <div className="brand-mark"><span /><span /><span /></div><strong>Lattice</strong><span className="version-pill">V1</span>
         </div>
         <div className="top-actions">
           <div className={`save-state is-${saveState}`} role="status" aria-label={saveState === "saved" ? "Saved locally" : saveState === "saving" ? "Saving" : "Save failed"}><i aria-hidden="true" />{saveState === "saved" ? <span className="sr-only">Saved locally</span> : saveState === "saving" ? "Saving…" : "Save failed"}</div>
-          <button className="icon-button" aria-label="Help" onClick={() => setHelpOpen(true)}><CircleHelp size={18} /></button><button type="button" className="icon-button" aria-label="Page settings" aria-controls="page-settings-panel" aria-expanded={!globalSurfaceOpen && !fileSystemOpen && rightOpen} onPointerDown={(event) => event.stopPropagation()} onClick={openPageSettings}><Settings2 size={18} /></button><div className="avatar" aria-label="Local profile">GG</div>
+          <button type="button" className="icon-button" aria-label="Help" onClick={() => setHelpOpen(true)}><CircleHelp size={18} /></button><button type="button" className="icon-button" aria-label="Page settings" aria-controls="page-settings-panel" aria-expanded={!globalSurfaceOpen && !fileSystemOpen && rightOpen} onPointerDown={(event) => event.stopPropagation()} onClick={openPageSettings}><Settings2 size={18} /></button><button ref={applicationSettingsButtonRef} type="button" className="icon-button" aria-label="Application settings" aria-controls="application-settings-dialog" aria-expanded={applicationSettingsOpen} onPointerDown={(event) => event.stopPropagation()} onClick={openApplicationSettings}><Settings size={18} /></button>
         </div>
+        {workspaceMenuOpen && <div id="workspace-menu" ref={workspaceMenuRef} className="workspace-menu" role="menu" aria-label="Workspace menu">
+          <button role="menuitem" onClick={() => runMenuAction(openDashboard)}><LayoutDashboard size={15} /><span>Dashboard</span></button>
+          <button role="menuitem" onClick={() => runMenuAction(() => openFileSystem())}><FolderOpen size={15} /><span>File system</span></button>
+          <button role="menuitem" onClick={() => runMenuAction(() => showSidebar("files"))}><ListTree size={15} /><span>Show workspace sheet</span></button>
+          <button role="menuitem" onClick={() => runMenuAction(() => addNote())}><FilePlus2 size={15} /><span>New note or canvas</span></button>
+          <button role="menuitem" onClick={() => runMenuAction(addFolder)}><FolderPlus size={15} /><span>New folder</span></button>
+          <button role="menuitem" onClick={() => runMenuAction(() => void exportWorkspace())}><Download size={15} /><span>Export workspace</span></button>
+          <button role="menuitem" onClick={() => runMenuAction(() => workspaceImportInput.current?.click())}><Upload size={15} /><span>Import workspace</span></button>
+          <div className="workspace-menu-separator" role="separator" />
+          <button className="workspace-menu-danger" role="menuitem" onClick={requestClearWorkspace}><Trash2 size={15} /><span>Clear workspace…</span></button>
+        </div>}
       </header>
-      {workspaceMenuOpen && <div id="workspace-menu" ref={workspaceMenuRef} className="workspace-menu" role="menu" aria-label="Workspace menu">
-        <button role="menuitem" onClick={() => runMenuAction(openDashboard)}><LayoutDashboard size={15} />Dashboard</button>
-        <button role="menuitem" onClick={() => runMenuAction(() => openFileSystem())}><FolderOpen size={15} />File system</button>
-        <button role="menuitem" onClick={() => runMenuAction(() => showSidebar("files"))}><ListTree size={15} />Show workspace sheet</button>
-        <button role="menuitem" onClick={() => runMenuAction(() => addNote())}><FilePlus2 size={15} />New note or canvas</button>
-        <button role="menuitem" onClick={() => runMenuAction(addFolder)}><FolderPlus size={15} />New folder</button>
-        <button role="menuitem" onClick={() => runMenuAction(() => void exportWorkspace())}><Download size={15} />Export workspace</button>
-        <button role="menuitem" onClick={() => runMenuAction(() => workspaceImportInput.current?.click())}><Upload size={15} />Import workspace</button>
-      </div>}
 
       <section
-        className={`commandbar ${globalSurfaceOpen || fileSystemOpen ? "is-global" : "is-contextual"} ${formatToolbarCollapsed ? "is-collapsed" : ""}`}
+        className={`commandbar ui-chrome ${globalSurfaceOpen || fileSystemOpen ? "is-global" : "is-contextual"} ${formatToolbarCollapsed ? "is-collapsed" : ""}`}
         aria-label="Formatting toolbar"
         style={formatToolbarPosition ? { left: formatToolbarPosition.x, top: formatToolbarPosition.y, transform: "none" } : undefined}
       >
@@ -3967,7 +4256,7 @@ export function Workspace() {
       <input ref={explorerFileInput} aria-label="Explorer file input" hidden multiple type="file" onChange={(event) => { if (event.target.files?.length) void importExplorerFiles(event.target.files); event.currentTarget.value = ""; }} />
       {!fileSystemOpen && sidebarOpen && !sidebarNear && <div className="workspace-sheet-reveal-zone" data-testid="workspace-sheet-reveal-zone" aria-hidden="true" onPointerEnter={() => setSidebarNear(true)} onPointerDown={() => setSidebarNear(true)} />}
       <div className={`workspace-grid ${sidebarOpen && !fileSystemOpen ? "with-sidebar" : ""} ${!globalSurfaceOpen && !fileSystemOpen && rightOpen ? "with-inspector" : ""} ${fileSystemOpen ? "file-system-mode" : ""}`}>
-        {!fileSystemOpen && sidebarOpen && <aside ref={sidebarRef} className={`left-panel is-autohide ${sidebarNear ? "is-proximity-visible" : ""}`} aria-label="Workspace" onPointerEnter={() => setSidebarNear(true)} onPointerLeave={() => setSidebarNear(false)}>
+        {!fileSystemOpen && sidebarOpen && <aside ref={sidebarRef} className={`left-panel ui-chrome is-autohide ${sidebarNear ? "is-proximity-visible" : ""}`} aria-label="Workspace" onPointerEnter={() => setSidebarNear(true)} onPointerLeave={() => setSidebarNear(false)}>
           <div className="workspace-sheet-header"><strong>Workspace</strong><button aria-label="Close workspace" onClick={() => { setSidebarOpen(false); setSidebarNear(false); }}><X size={16} /></button></div>
           <label className="workspace-sheet-search"><Search size={14} /><input aria-label="Search notes, canvases, pages, and files" value={searchQuery} onFocus={() => setSidebarTab("search")} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search notes, canvases, pages, files…" /><kbd>⌘ K</kbd></label>
           <div className="side-tabs" role="tablist" aria-label="Workspace panels">
@@ -4005,7 +4294,7 @@ export function Workspace() {
         </aside>}
 
         {fileSystemOpen ? renderFileSystem() : <section
-          className={`note-workspace ${referencesMapOpen ? "references-map-workspace" : dashboardOpen ? "dashboard-workspace" : `mode-${activeNote.mode}`}`}
+          className={`note-workspace ${referencesMapOpen ? "references-map-workspace ui-chrome" : dashboardOpen ? "dashboard-workspace ui-chrome" : `mode-${activeNote.mode}`}`}
           onPointerMove={(event) => {
             if (globalSurfaceOpen || activeNote.mode !== "notebook") return;
             const near = (element: HTMLElement | null) => {
@@ -4019,7 +4308,7 @@ export function Workspace() {
           onPointerLeave={() => { setToolRailNear(false); setFilmstripNear(false); }}
         >
           {!globalSurfaceOpen && <>
-            <div ref={toolRailRef} className={`tool-rail ${toolRailNear || activeNote.mode === "canvas" || tool !== "select" ? "is-proximity-visible" : ""}`} aria-label={`${documentKindTitle(activeNote)} tools`}>{toolItems.map((item) => { const Icon = item.icon; return <button data-testid={`tool-${item.id}`} key={item.id} className={`${tool === item.id ? "active" : ""} ${item.id === "delete" ? "delete-object-tool" : ""}`} aria-pressed={tool === item.id} onClick={() => { const activatingDelete = item.id === "delete" && tool !== "delete"; setTool(item.id === "delete" && tool === "delete" ? "select" : item.id); if (item.id === "delete") setSelected(undefined); if (activatingDelete) setToast("Quick delete on — click an object to move it to Trash. Press Esc to stop."); }} aria-label={item.id === "delete" ? "Quick delete objects" : item.label} title={`${item.id === "delete" ? "Toggle quick delete" : item.label} (${item.key})`}><Icon size={19} /><span>{item.label}</span></button>; })}<button aria-label="Import PDF or image" onClick={() => stickerInput.current?.click()}><Upload size={19} /><span>Import</span></button></div>
+            <div ref={toolRailRef} className={`tool-rail ui-chrome ${toolRailNear || activeNote.mode === "canvas" || tool !== "select" ? "is-proximity-visible" : ""}`} aria-label={`${documentKindTitle(activeNote)} tools`}>{toolItems.map((item) => { const Icon = item.icon; return <button data-testid={`tool-${item.id}`} key={item.id} className={`${tool === item.id ? "active" : ""} ${item.id === "delete" ? "delete-object-tool" : ""}`} aria-pressed={tool === item.id} onClick={() => { const activatingDelete = item.id === "delete" && tool !== "delete"; setTool(item.id === "delete" && tool === "delete" ? "select" : item.id); if (item.id === "delete") setSelected(undefined); if (activatingDelete) setToast("Quick delete on — click an object to move it to Trash. Press Esc to stop."); }} aria-label={item.id === "delete" ? "Quick delete objects" : item.label} title={`${item.id === "delete" ? "Toggle quick delete" : item.label} (${item.key})`}><Icon size={19} /><span>{item.label}</span></button>; })}<button aria-label="Import PDF or image" onClick={() => stickerInput.current?.click()}><Upload size={19} /><span>Import</span></button></div>
             {selectedMultiBlocks.length > 1 && <div className="multi-layout-actions" role="toolbar" aria-label={`${selectedMultiBlocks.length} selected writing fields`}>
               <button aria-label="Align selected fields left" title="Align left" onClick={() => applyMultiGeometry((items) => alignGeometry(items, "left"))}><AlignLeft size={15} /></button>
               <button aria-label="Align selected fields center" title="Align center" onClick={() => applyMultiGeometry((items) => alignGeometry(items, "center"))}><AlignCenter size={15} /></button>
@@ -4164,14 +4453,14 @@ export function Workspace() {
             onActualSize={() => updateZoomPercent(100)}
             onFit={activeNote.mode === "canvas" ? fitCanvasContent : fitNotebookPage}
           />
-          {activeNote.mode === "notebook" && <div ref={filmstripRef} className={`page-filmstrip ${filmstripNear ? "is-proximity-visible" : ""}`} aria-label="Notebook pages">
+          {activeNote.mode === "notebook" && <div ref={filmstripRef} className={`page-filmstrip ui-chrome ${filmstripNear ? "is-proximity-visible" : ""}`} aria-label="Notebook pages">
             <div ref={filmstripPagesRef} className="filmstrip-pages">{activeNote.pages.map((page, index) => <div className={`filmstrip-page ${page.id === activePage.id ? "active" : ""}`} key={page.id} draggable onDragStart={() => setDraggedPageId(page.id)} onDragOver={(event) => event.preventDefault()} onDrop={() => { if (draggedPageId) updateNote(activeNote.id, (note) => reorderPage(note, draggedPageId, index)); setDraggedPageId(null); }}><button data-testid={`filmstrip-page-${page.id}`} aria-label={`Open ${page.title}`} aria-current={page.id === activePage.id ? "page" : undefined} onClick={() => navigateTo(activeNote.id, page.id)}><span className={`filmstrip-preview template-${page.template}`}><strong>{stripHtml(page.blocks.find((block) => block.kind === "title")?.html ?? page.title)}</strong><i /><i /><i />{!!page.attachments.length && <ImageIcon size={11} />}</span><small>{index + 1}</small></button><span className="filmstrip-actions"><button aria-label={`Duplicate ${page.title}`} onClick={() => duplicatePage(page.id)}><Copy size={11} /></button><button aria-label={`Delete ${page.title}`} onClick={() => removePage(page.id)}><Trash2 size={11} /></button></span></div>)}</div>
             <div className="filmstrip-navigation"><span className="filmstrip-position" aria-label="Notebook page position">Page {activeNote.pages.findIndex((page) => page.id === activePage.id) + 1} of {activeNote.pages.length}</span><button aria-label="Previous notebook page" disabled={activeNote.pages[0].id === activePage.id} onClick={() => { const index = activeNote.pages.findIndex((page) => page.id === activePage.id); if (index > 0) navigateTo(activeNote.id, activeNote.pages[index - 1].id); }}><ChevronLeft size={16} /></button><button aria-label="Next notebook page" disabled={activeNote.pages.at(-1)?.id === activePage.id} onClick={() => { const index = activeNote.pages.findIndex((page) => page.id === activePage.id); if (index < activeNote.pages.length - 1) navigateTo(activeNote.id, activeNote.pages[index + 1].id); }}><ChevronRight size={16} /></button><button data-testid="filmstrip-new-page" aria-label="Add page" onClick={addPage}><Plus size={16} /></button></div>
           </div>}
           </>}
         </section>}
 
-        {!fileSystemOpen && !globalSurfaceOpen && rightOpen && <aside ref={inspectorRef} id="page-settings-panel" className="right-panel" aria-label="Page settings">
+        {!fileSystemOpen && !globalSurfaceOpen && rightOpen && <aside ref={inspectorRef} id="page-settings-panel" className="right-panel ui-chrome" aria-label="Page settings">
           <div className="inspector-tabs">
             <div className="inspector-tablist" role="tablist" aria-label="Inspector">
               {(["references", "properties"] as InspectorTab[]).map((tab) => <button key={tab} role="tab" aria-selected={inspectorTab === tab} className={inspectorTab === tab ? "active" : ""} onClick={() => setInspectorTab(tab)}>{tab === "references" ? "Connections" : "Properties"}</button>)}
@@ -4196,7 +4485,7 @@ export function Workspace() {
         </aside>}
       </div>
 
-      {!fileSystemOpen && <footer className={`bottom-navigation ${navigationTraceOpen ? "trace-open" : ""} ${sidebarShown ? "workspace-sheet-open" : ""} ${workspaceMenuOpen ? "menu-open" : ""} ${directoryMenuCollision ? "menu-collision" : ""}`} aria-label="File path and navigation">
+      {!fileSystemOpen && <footer className={`bottom-navigation ui-chrome ${navigationTraceOpen ? "trace-open" : ""} ${sidebarShown ? "workspace-sheet-open" : ""} ${workspaceMenuOpen ? "menu-open" : ""} ${directoryMenuCollision ? "menu-collision" : ""}`} aria-label="File path and navigation">
         <div ref={navigationClusterRef} className="navigation-cluster">
         <div className="bottom-history" aria-label="Navigation history">
           <button data-testid="back-button" className="history-bauble" aria-label="Back" title="Back" disabled={historyIndex === 0} onClick={() => moveNavigationHistory(-1)}><ArrowLeft size={16} /><span>Back</span></button>
@@ -4393,7 +4682,24 @@ export function Workspace() {
         </div>
       </div>}
 
+      {clearWorkspaceDialogOpen && <div className="modal-backdrop" role="presentation" onMouseDown={closeClearWorkspaceDialog}>
+        <section ref={clearWorkspaceDialogRef} className="clear-workspace-modal" role="dialog" aria-modal="true" aria-labelledby="clear-workspace-title" aria-describedby="clear-workspace-description" aria-busy={workspaceResetting} onKeyDown={handleClearWorkspaceDialogKeyDown} onMouseDown={(event) => event.stopPropagation()}>
+          <div className="modal-icon clear-workspace-icon"><Trash2 size={20} /></div>
+          <div className="modal-copy"><span className="eyebrow">Permanent reset</span><h2 id="clear-workspace-title">Clear this workspace?</h2><p id="clear-workspace-description">This permanently deletes every note, canvas, imported file, attachment, link, template, and item in Trash from this device.</p></div>
+          <button type="button" className="modal-close" aria-label="Close clear workspace confirmation" disabled={workspaceResetting} onClick={closeClearWorkspaceDialog}><X size={17} /></button>
+          <div className="clear-workspace-details"><strong>This cannot be undone.</strong><span>A fresh workspace will be created with the two required folders and one blank note.</span></div>
+          {workspaceResetError && <div className="clear-workspace-error" role="alert">{workspaceResetError}</div>}
+          <div className="clear-workspace-actions">
+            <button ref={clearWorkspaceCancelRef} type="button" className="secondary-action" disabled={workspaceResetting} onClick={closeClearWorkspaceDialog}>Cancel</button>
+            <button type="button" className="secondary-action" disabled={workspaceResetting} onClick={() => void exportWorkspace()}><Download size={14} />Export backup</button>
+            <button type="button" className="clear-workspace-confirm" disabled={workspaceResetting} onClick={() => void clearWorkspaceFromScratch()}>{workspaceResetting ? "Clearing…" : "Clear workspace"}</button>
+          </div>
+        </section>
+      </div>}
+
       {helpOpen && <div className="modal-backdrop" role="presentation" onMouseDown={() => setHelpOpen(false)}><div className="help-modal" role="dialog" aria-modal="true" aria-labelledby="help-title" onMouseDown={(event) => event.stopPropagation()}><div className="modal-icon"><CircleHelp size={20} /></div><div className="modal-copy"><span className="eyebrow">Lattice basics</span><h2 id="help-title">Work locally, link deeply.</h2><p>Use the File system surface for folders and imported material. Select text or an object and press ⌘K to create a durable connection. Hold a link to peek without navigating.</p></div><button className="modal-close" aria-label="Close help" onClick={() => setHelpOpen(false)}><X size={17} /></button><div className="help-grid"><span><kbd>V</kbd>Select</span><span><kbd>T</kbd>Text</span><span><kbd>D</kbd>Draw</span><span><kbd>L</kbd>Lasso link</span><span><kbd>⌘ K</kbd>Deep link</span><span><kbd>⇧ Enter</kbd>Pin link peek</span><span><kbd>⌥ ←/→</kbd>History</span><span><kbd>Esc</kbd>Close</span></div></div></div>}
+
+      {applicationSettingsOpen && <ApplicationSettingsDialog uiSize={uiSize} onUiSizeChange={handleUiSizeChange} onClose={closeApplicationSettings} />}
 
       {saveError && <div className="save-error-banner" role="alert">{saveError}<button onClick={() => setSaveError(null)} aria-label="Dismiss save error"><X size={14} /></button></div>}
       {toast && <div className="toast" role="status">{toast}</div>}

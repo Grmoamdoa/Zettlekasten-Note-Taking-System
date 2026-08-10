@@ -3,6 +3,7 @@ import "fake-indexeddb/auto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { starterWorkspace } from "../app/starter-workspace";
+import { createFreshWorkspace } from "../app/fresh-workspace";
 import { isWorkspaceDocument, migrateLegacyWorkspace, migrateWorkspaceV2, migrateWorkspaceV3, WORKSPACE_SCHEMA_VERSION } from "../app/workspace-model";
 import { createWorkspaceStorage, LATTICE_GZIP_MIME } from "../app/workspace-storage";
 import { applyTemplateLayout, createTemplateField, saveTemplateLayout } from "../app/template-layout-model";
@@ -19,6 +20,25 @@ const makeStorage = (name: string) => createWorkspaceStorage({
 });
 
 describe("workspace storage", () => {
+  it("atomically replaces workspace content and clears every attachment", async () => {
+    const store = makeStorage(`lattice-reset-${crypto.randomUUID()}`);
+    await store.saveWorkspace(starterWorkspace);
+    await store.putAttachment({ id: "asset-reset-one", blob: new Blob(["one"], { type: "text/plain" }), name: "one.txt" });
+    await store.putAttachment({ id: "asset-reset-two", blob: new Blob(["two"], { type: "text/plain" }), name: "two.txt" });
+
+    const fresh = createFreshWorkspace();
+    await store.resetWorkspace(fresh);
+
+    const loaded = await store.loadWorkspace(starterWorkspace);
+    expect(loaded).toMatchObject({ source: "indexeddb", workspace: { id: fresh.id, title: "My workspace" } });
+    expect(loaded.workspace.folders.map((folder) => folder.systemRole)).toEqual(["new-notes", "imported-material"]);
+    expect(loaded.workspace.notes).toHaveLength(1);
+    expect(loaded.workspace.notes[0].title).toBe("Untitled note");
+    expect(loaded.workspace).toMatchObject({ files: [], notebookTemplates: [], templateLayouts: [], links: [], trash: [] });
+    expect(await store.listAttachments()).toEqual([]);
+    store.close();
+  });
+
   it("persists workspace data and attachment blobs separately", async () => {
     const store = makeStorage(`lattice-test-${crypto.randomUUID()}`);
     const workspace = structuredClone(starterWorkspace);
