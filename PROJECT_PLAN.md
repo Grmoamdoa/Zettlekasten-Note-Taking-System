@@ -426,6 +426,12 @@ the same six navigation-prototype warnings. The complete Vitest run passed
 a file-only rerun, and both affected cases passed when run individually. No
 lasso or canvas regression failed on the newer branch.
 
+Public deployment completed on 2026-08-10. Sites version 28 was built from the
+committed Electric Ink source and published successfully to the existing
+production URL at `https://lattice-connected-notes.jetbooster91.chatgpt.site`.
+The local development server used for review was stopped after the production
+deployment succeeded.
+
 Local editing storage already keeps workspace JSON and original attachment
 blobs in separate IndexedDB stores, which avoids base64 inflation during normal
 use. Portable v1 exports convert attachments to base64 data URLs and gzip the
