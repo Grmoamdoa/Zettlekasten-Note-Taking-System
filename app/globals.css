@@ -377,7 +377,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .resize-handle::before { content: ""; position: absolute; inset: -6px; }
 .rotate-handle { left: 50%; top: var(--rotate-handle-top, -31px); transform: translateX(-50%); border-radius: 50%; cursor: grab; }
 .rotate-handle::after { content: ""; position: absolute; width: 1px; height: 12px; background: var(--blue); top: 17px; left: 8px; }
-.lasso-preview { position: absolute; z-index: 20; border: 1.5px dashed var(--blue); background: rgba(36,104,214,.08); pointer-events: none; }
 .precision-guide { position: absolute; z-index: 22; pointer-events: none; background: rgba(36,104,214,.72); }
 .precision-guide.axis-x { top: 0; bottom: 0; width: 1px; }
 .precision-guide.axis-y, .precision-guide.axis-baseline { left: 0; right: 0; height: 1px; }
@@ -861,7 +860,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .linked-region > span { top: -27px; left: 0; height: 23px; padding: 0 8px; border-radius: 7px 7px 7px 2px; background: var(--link); box-shadow: 0 5px 12px rgba(85,85,85,.18); font-size: 9px; }
 .linked-region.broken > span { background: #c55b4d; }
 .lasso-preview { position: absolute; z-index: 20; overflow: visible; pointer-events: none; }
-.lasso-preview polygon { fill: rgba(106,106,106,.1); stroke: var(--link); stroke-width: 2; stroke-dasharray: 8 5; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.lasso-ink-fill { fill: rgba(36,99,212,.055); stroke: none; }
+.lasso-ink-glow, .lasso-ink-stroke { fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.lasso-ink-glow { stroke: rgba(70,143,255,.5); stroke-width: 8; filter: blur(3px); animation: lasso-ink-breathe 1.15s ease-in-out infinite; }
+.lasso-ink-stroke { stroke: #1768ed; stroke-width: 2.6; filter: drop-shadow(0 0 1.5px rgba(39,119,255,.4)); }
+.lasso-ink-particle { fill: #68b8ff; stroke: #1768ed; stroke-width: .65; transform-box: fill-box; transform-origin: center; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 2px rgba(32,119,255,.72)); animation: lasso-particle-flicker .75s ease-in-out infinite alternate; }
+.lasso-ink-endpoint-halo { fill: rgba(61,142,255,.18); transform-box: fill-box; transform-origin: center; animation: lasso-endpoint-pulse 1.1s ease-out infinite; }
+.lasso-ink-endpoint { fill: #1768ed; stroke: #fff; stroke-width: 2.5; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 4px rgba(32,112,235,.7)); }
+@keyframes lasso-ink-breathe { 50% { opacity: .66; } }
+@keyframes lasso-particle-flicker { to { opacity: .18; transform: scale(.72); } }
+@keyframes lasso-endpoint-pulse { 70%,100% { opacity: 0; transform: scale(1.35); } }
 .drawing-layer.has-links { pointer-events: none; }
 .drawing-layer .drawing-stroke { pointer-events: none; transition: filter .15s, stroke .15s; }
 .drawing-layer .linked-stroke-overlay { stroke: var(--link); pointer-events: none; transition: filter .15s; }
@@ -881,6 +889,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 @media (prefers-reduced-motion: reduce) {
   .mode-notebook .tool-rail, .mode-notebook .page-filmstrip, .left-panel.is-autohide, .topbar { transition: none; }
   .topbar, .topbar-surface, .workspace-menu, .application-settings-modal, .application-settings-size-card { animation: none; transition: none; }
+  .lasso-ink-glow, .lasso-ink-particle, .lasso-ink-endpoint-halo { animation: none; }
 }
 
 @media (max-width: 1100px) {

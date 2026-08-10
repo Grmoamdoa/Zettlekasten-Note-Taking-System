@@ -3581,7 +3581,33 @@ export function Workspace() {
       {lassoPoints.length > 1 && (() => {
         const bounds = lassoBounds(lassoPoints);
         const points = lassoPoints.map((point) => `${point.x - bounds.x},${point.y - bounds.y}`).join(" ");
-        return <svg className="lasso-preview" viewBox={`0 0 ${bounds.width} ${bounds.height}`} preserveAspectRatio="none" style={{ left: bounds.x, top: bounds.y, width: bounds.width, height: bounds.height }}><polygon points={points} /></svg>;
+        const endpoint = lassoPoints.at(-1)!;
+        const trail = lassoPoints.slice(Math.max(1, lassoPoints.length - 8), -1).slice(-5);
+        return <svg
+          className="lasso-preview"
+          data-testid="lasso-preview"
+          aria-hidden="true"
+          viewBox={`0 0 ${bounds.width} ${bounds.height}`}
+          preserveAspectRatio="none"
+          style={{ left: bounds.x, top: bounds.y, width: bounds.width, height: bounds.height }}
+        >
+          <polygon className="lasso-ink-fill" points={points} />
+          <polyline className="lasso-ink-glow" points={points} />
+          <polyline className="lasso-ink-stroke" points={points} />
+          {trail.map((point, index) => {
+            const strength = (index + 1) / trail.length;
+            return <circle
+              className="lasso-ink-particle"
+              key={`${point.x}-${point.y}-${index}`}
+              cx={point.x - bounds.x}
+              cy={point.y - bounds.y}
+              r={1.4 + strength * 1.5}
+              style={{ opacity: .14 + strength * .42, animationDelay: `${index * -90}ms` }}
+            />;
+          })}
+          <circle className="lasso-ink-endpoint-halo" cx={endpoint.x - bounds.x} cy={endpoint.y - bounds.y} r="13" />
+          <circle className="lasso-ink-endpoint" cx={endpoint.x - bounds.x} cy={endpoint.y - bounds.y} r="7" />
+        </svg>;
       })()}
       {activeSnapGuides.map((guide) => <i key={guide.id} className={`precision-guide axis-${guide.axis}`} aria-hidden="true" style={guide.axis === "x" ? { left: guide.position } : { top: guide.position }} />)}
       {textCreationGesture && (() => {

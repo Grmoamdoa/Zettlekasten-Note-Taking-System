@@ -306,9 +306,12 @@ Completed on 2026-07-26. The repository-level agent guidance now requires all wo
 - [x] Implement a more perceptible line-spacing scale while preserving custom numeric values and baseline behavior
 - [x] Replace the global wrap preference with page-scoped, image-only wrapping; exclude PDFs, text, regions, strokes, shapes, and template backgrounds
 - [ ] Decide whether text-box collision avoidance is manual guidance, an opt-in one-shot arrangement action, or continuous automatic geometry
-- [ ] Select a live lasso/link-drawing direction and define candidate feedback, counts, cancellation, accessibility, and legacy-region treatment
+- [x] Select Electric Ink as the live lasso/link-drawing visual direction
+- [ ] Define candidate feedback, counts, cancellation, accessibility, and legacy-region treatment
 - [x] Decide to retain the current `.lattice` v1 gzip/base64 container and original-asset policy for this pass; keep v2 and import-hardening notes as future options
-- [ ] Implement any later-approved link-lasso changes, then complete focused, full-suite, and live visual verification for that separate pass
+- [x] Implement the approved Electric Ink live-drawing visuals and complete focused, full-suite, and runtime smoke verification
+- [ ] Complete one hands-on active-drag visual tuning pass at Notebook and Canvas zoom extremes
+- [ ] Implement any later-approved candidate-feedback and link-lasso workflow changes in a separate pass
 - [x] Integrate this completed tweak branch into the live project from a task rooted in the main project directory
 
 Implementation checkpoint on 2026-08-09: line spacing remains a numeric value
@@ -389,14 +392,39 @@ unchanged. The completed local integration is ready for a separate,
 user-approved publishing and deployment task; nothing was pushed, published,
 or deployed during integration.
 
-The current lasso is a blue dashed polygon with no live candidate feedback.
-The recommended visual base is a thin graphite live path with a cobalt start
-knot/end cap, temporary cobalt halos or underlines on selected candidates, and
-a cursor-adjacent `Link N items` capsule that transitions into destination
-choice on release. Selection semantics remain unchanged: text is
+Before the Electric Ink pass, the lasso was a blue dashed polygon with no live
+candidate feedback. An earlier exploration proposed a graphite path, candidate
+halos, and a cursor-adjacent `Link N items` capsule; Electric Ink supersedes the
+path treatment, while candidate highlighting, counts, and the release
+transition remain undecided. Selection semantics remain unchanged: text is
 character/word precise, shapes and imported objects are whole-object, and
 crossed drawing strokes are whole-stroke for newly authored links. Legacy
 clipped-stroke and polygon-region links remain readable but visibly distinct.
+
+Electric Ink implementation checkpoint on 2026-08-10: the approved reference
+is preserved in `design-concepts/lasso/`, and the live lasso now uses an open
+solid cobalt polyline, restrained cyan glow, pale interior wash, fading recent
+stroke particles, and a white-ringed endpoint bead. The accidental rectangular
+SVG bounds border is gone. Reduced-motion preferences disable the three ambient
+animations, and selection/hit-testing semantics are unchanged. Focused lasso
+and canvas coverage passed 14/14; the production build, both rendered-HTML
+checks, and all 289 Vitest tests across 27 files passed; TypeScript passed; and
+ESLint reported zero errors with the same six existing navigation-prototype
+warnings. An in-app runtime smoke check loaded the Notebook lasso tool at 78%
+with no console warnings or errors. A final hands-on active-drag tuning pass at
+Notebook and Canvas zoom extremes remains open before expanding into candidate
+feedback or count/cancellation workflow changes.
+
+Main-branch transfer checkpoint on 2026-08-10: the Electric Ink changes were
+moved from the older `codex/ZNTS-Tweaks` base onto the newer local `main` tip.
+The only overlap was the reduced-motion block; the resolution preserves both
+main's newer application-menu motion rules and Electric Ink's animation opt-out.
+Focused canvas/lasso coverage passed 14/14, TypeScript and the production build
+passed, both rendered-HTML checks passed, and ESLint reported zero errors with
+the same six navigation-prototype warnings. The complete Vitest run passed
+300/301; its unrelated folder-navigation timeout moved to a different case on
+a file-only rerun, and both affected cases passed when run individually. No
+lasso or canvas regression failed on the newer branch.
 
 Local editing storage already keeps workspace JSON and original attachment
 blobs in separate IndexedDB stores, which avoids base64 inflation during normal

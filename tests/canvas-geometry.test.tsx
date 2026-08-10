@@ -173,6 +173,33 @@ describe("canvas geometry recovery and reflow", () => {
     expect(stroke.closest(".drawing-layer")).toBeInTheDocument();
   });
 
+  it("renders an open Electric Ink lasso with a glow, particle trail, and live endpoint", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    const stage = screen.getByTestId("note-stage");
+    vi.spyOn(stage, "getBoundingClientRect").mockReturnValue(stageRect);
+    stage.setPointerCapture = vi.fn();
+
+    await user.click(screen.getByRole("button", { name: "Lasso link" }));
+    fireEvent.pointerDown(stage, { pointerId: 41, clientX: 120, clientY: 180 });
+    fireEvent.pointerMove(stage, { pointerId: 41, clientX: 180, clientY: 140 });
+    fireEvent.pointerMove(stage, { pointerId: 41, clientX: 260, clientY: 150 });
+    fireEvent.pointerMove(stage, { pointerId: 41, clientX: 320, clientY: 220 });
+    fireEvent.pointerMove(stage, { pointerId: 41, clientX: 300, clientY: 310 });
+    fireEvent.pointerMove(stage, { pointerId: 41, clientX: 220, clientY: 350 });
+
+    const preview = await screen.findByTestId("lasso-preview");
+    expect(preview).toHaveAttribute("aria-hidden", "true");
+    expect(preview.querySelector("polygon.lasso-ink-fill")).toBeInTheDocument();
+    expect(preview.querySelectorAll("polyline.lasso-ink-glow, polyline.lasso-ink-stroke")).toHaveLength(2);
+    expect(preview.querySelectorAll("circle.lasso-ink-particle").length).toBeGreaterThan(0);
+    expect(preview.querySelector("circle.lasso-ink-endpoint-halo")).toBeInTheDocument();
+    expect(preview.querySelector("circle.lasso-ink-endpoint")).toBeInTheDocument();
+    expect(preview.querySelector("polygon[stroke-dasharray]")).not.toBeInTheDocument();
+  });
+
   it("creates and edits canvas text above an imported image", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
