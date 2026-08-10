@@ -1,5 +1,24 @@
 # Lattice V1 project plan
 
+## Current work: replace redundant dashboard recency with useful activity
+
+- [x] Remove the repeated Last edited row beneath Continue working
+- [x] Persist per-note open counts and one edit count per mounted application session
+- [x] Rank a Most active note from combined editing and opening activity
+- [x] Exclude the note already featured by Continue working
+- [x] Omit the activity row until meaningful activity exists
+- [x] Add model, dashboard, persistence-shape, and rendered-source regressions
+
+Implemented on 2026-08-10: the secondary Continue working row now contributes
+a distinct signal instead of repeating the newest note. Most active weights an
+editing session as three opens, uses recent activity and note timestamps only
+for deterministic tie-breaking, and displays the winning note's edit-session
+and open totals. Edit counting is idempotent within one mounted app session,
+so typing, drawing, autosave, and repeated mutations do not inflate the score.
+Legacy workspaces normalize missing activity fields to zero without changing
+their note identities; fresh workspaces leave the row absent until real use
+produces a meaningful candidate.
+
 ## Current work: preserve directory clearance across UI sizes
 
 - [x] Replace the Workspace sheet's stale fixed directory offset with the active panel-width token

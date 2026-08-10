@@ -3,7 +3,7 @@ import { starterWorkspace } from "../app/starter-workspace";
 import {
   addNotebookTemplate, applyNotebookTemplate, expandNotebookTemplatePages, backlinksFor, commitHistory, createEmptyNote, createFolder, createPage,
   createHistory, createNoteInWorkspace, deriveLinkedNoteTitle, directOutgoingFor, duplicatePage, ensureWorkspaceDefaults, getDefaultFolderId,
-  assignUnassignedNoteOrigins, getFolderName, isWorkspaceDocument, linkedNotePathFor, linkedNotePathsFor, linkedNotesAwaitingContent, migrateLegacyWorkspace, migrateWorkspaceV3, moveFile, moveFolder, moveNote, moveWorkspaceItems, newestNotebookTemplates, normalizeNoteTitle, normalizeWebLink, redoHistory, renameFile,
+  assignUnassignedNoteOrigins, getFolderName, isWorkspaceDocument, linkedNotePathFor, linkedNotePathsFor, linkedNotesAwaitingContent, migrateLegacyWorkspace, migrateWorkspaceV3, mostActiveNote, moveFile, moveFolder, moveNote, moveWorkspaceItems, newestNotebookTemplates, normalizeNoteTitle, normalizeWebLink, noteActivity, recordNoteEditSession, recordNoteOpen, redoHistory, renameFile,
   renamePage, reorderPage, renumberOrdinalPageTitles, restoreTrashItem, trashFile, trashFolder, trashPage, trashWorkspaceItems, undoHistory,
   unlinkWorkspaceLink, unwrapInlineLink, outgoingFor, validateWorkspaceMove, webLinkLabel, WORKSPACE_SCHEMA_VERSION,
 } from "../app/workspace-model";
@@ -12,6 +12,39 @@ import { polylineIntersectsPolygon } from "../app/geometry";
 import { applyTemplateLayout, createTemplateField, saveTemplateLayout } from "../app/template-layout-model";
 
 describe("workspace model", () => {
+  it("tracks note visits and one edit count per application session", () => {
+    const original = structuredClone(starterWorkspace.notes.find((note) => note.id === "source-note")!);
+    const opened = recordNoteOpen(recordNoteOpen(original, "2026-08-10T00:00:00.000Z"), "2026-08-10T00:05:00.000Z");
+    const editedOnce = recordNoteEditSession(opened, "session-a", "2026-08-10T00:06:00.000Z");
+    const sameSession = recordNoteEditSession(editedOnce, "session-a", "2026-08-10T00:07:00.000Z");
+    const nextSession = recordNoteEditSession(sameSession, "session-b", "2026-08-10T01:00:00.000Z");
+
+    expect(noteActivity(nextSession)).toMatchObject({ openCount: 2, editSessionCount: 2, lastEditSessionId: "session-b" });
+    expect(sameSession).toBe(editedOnce);
+  });
+
+  it("normalizes missing legacy activity without changing note identities", () => {
+    const workspace = structuredClone(starterWorkspace);
+    workspace.notes.forEach((note) => { delete note.activity; });
+
+    const normalized = ensureWorkspaceDefaults(workspace);
+
+    expect(normalized.notes.map((note) => note.id)).toEqual(workspace.notes.map((note) => note.id));
+    expect(normalized.notes.every((note) => noteActivity(note).openCount === 0 && noteActivity(note).editSessionCount === 0)).toBe(true);
+  });
+
+  it("selects the highest-scoring active note while excluding the continuation note", () => {
+    const workspace = structuredClone(starterWorkspace);
+    workspace.notes = workspace.notes.map((note) => note.id === "source-note"
+      ? { ...note, activity: { openCount: 8, editSessionCount: 2, lastOpenedAt: "2026-08-10T00:00:00.000Z" } }
+      : note.id === "capture-note"
+        ? { ...note, activity: { openCount: 2, editSessionCount: 4, lastEditedAt: "2026-08-10T01:00:00.000Z" } }
+        : note);
+
+    expect(mostActiveNote(workspace)?.id).toBe("capture-note");
+    expect(mostActiveNote(workspace, "capture-note")?.id).toBe("source-note");
+  });
+
   it("uses a linked note phrase as its first page name and keeps property renames aligned with the header", () => {
     const note = createEmptyNote("folder-new-notes", "A useful backlink phrase");
     expect(note.pages[0].title).toBe("A useful backlink phrase");

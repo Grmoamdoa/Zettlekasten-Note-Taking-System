@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  ArchiveRestore, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, BoxSelect, ChevronDown, ChevronLeft, ChevronRight,
+  Activity, ArchiveRestore, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, BoxSelect, ChevronDown, ChevronLeft, ChevronRight,
   CircleHelp, Clock3, Copy, Download, FilePlus2, FileStack, FileText, Folder, FolderOpen, Globe2,
   FolderInput, FolderPlus, GripVertical, Highlighter, Image as ImageIcon, LayoutGrid, Link2, List as ListIcon, ListOrdered, ListTree,
   LayoutDashboard, Maximize2, Menu, Minimize2, MoreHorizontal, MousePointer2, PanelLeftClose, PenLine, Pin, Plus, Redo2,
@@ -22,7 +22,7 @@ import {
   addNotebookTemplate, applyNotebookTemplate, expandNotebookTemplatePages, Attachment, backlinksFor, commitHistory, createEmptyNote, createFolder, createHistory, createId,
   createPage as createModelPage, directOutgoingFor, duplicatePage as duplicateModelPage, folderPath, getFolderName,
   getDefaultFolderId, HistoryState, isWorkspaceDocument, ensureWorkspaceDefaults, assignUnassignedNoteOrigins, LinkRecord, migrateLegacyWorkspace, migrateWorkspaceV2, migrateWorkspaceV3, moveWorkspaceItems, normalizeNoteTitle,
-  moveNote, Note, ObjectRef, outgoingFor, Page, PageTemplate, redoHistory, validateWorkspaceMove,
+  mostActiveNote, moveNote, Note, noteActivity, ObjectRef, outgoingFor, Page, PageTemplate, recordNoteEditSession, recordNoteOpen, redoHistory, validateWorkspaceMove,
   deriveLinkedNoteTitle, linkedNotesAwaitingContent, newestNotebookTemplates, normalizeWebLink, NotebookTemplate, removeTrashItem, renameFile, renameFolder, renameNote, renamePage, reorderPage, restoreTrashItem, stripHtml, TextBlock, webLinkLabel,
   Transform, trashFile, trashFolder, trashNote, trashPage, trashWorkspaceItems, undoHistory, unlinkWorkspaceLink,
   FolderTrashPayload, ViewMode, WORKSPACE_SCHEMA_VERSION, WorkspaceDocument, WorkspaceFile,
@@ -616,6 +616,7 @@ export function Workspace() {
   const assetUrlsRef = useRef<Record<string, string>>({});
   const assetRefreshGenerationRef = useRef(0);
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
+  const [activitySessionId] = useState(() => createId("activity-session"));
   const [applicationSettingsOpen, setApplicationSettingsOpen] = useState(false);
   const [uiSize, setUiSize] = useState<UiSize>("standard");
   const [clearWorkspaceDialogOpen, setClearWorkspaceDialogOpen] = useState(false);
@@ -761,6 +762,33 @@ export function Workspace() {
     });
   }, []);
 
+  const updateNoteActivity = useCallback((noteId: string, updater: (note: Note) => Note) => {
+    const preview = historyRef.current.present.notes.find((note) => note.id === noteId);
+    if (!preview || updater(preview) === preview) return;
+    setSaveState("saving");
+    setHistory((current) => {
+      const currentNote = current.present.notes.find((note) => note.id === noteId);
+      if (!currentNote) return current;
+      const updated = updater(currentNote);
+      if (updated === currentNote) return current;
+      const activity = noteActivity(updated);
+      const synchronize = (document: WorkspaceDocument): WorkspaceDocument => {
+        let changed = false;
+        const notes = document.notes.map((note) => {
+          if (note.id !== noteId || JSON.stringify(noteActivity(note)) === JSON.stringify(activity)) return note;
+          changed = true;
+          return { ...note, activity };
+        });
+        return changed ? { ...document, notes } : document;
+      };
+      return {
+        past: current.past.map(synchronize),
+        present: synchronize(current.present),
+        future: current.future.map(synchronize),
+      };
+    });
+  }, []);
+
   const beginInteraction = useCallback(() => {
     if (!interactionStart.current) {
       const snapshot = structuredClone(historyRef.current.present);
@@ -781,14 +809,16 @@ export function Workspace() {
     });
   }, []);
 
-  const updateNote = useCallback((noteId: string, updater: (note: Note) => Note, record = true) => {
+  const updateNote = useCallback((noteId: string, updater: (note: Note) => Note, record = true, trackActivity = true) => {
+    if (trackActivity) updateNoteActivity(noteId, (note) => recordNoteEditSession(note, activitySessionId));
     applyWorkspace((current) => ({
       ...current, updatedAt: new Date().toISOString(),
       notes: current.notes.map((note) => note.id === noteId ? updater(note) : note),
     }), record);
-  }, [applyWorkspace]);
+  }, [activitySessionId, applyWorkspace, updateNoteActivity]);
 
-  const updatePage = useCallback((updater: (page: Page) => Page, record = true) => {
+  const updatePage = useCallback((updater: (page: Page) => Page, record = true, trackActivity = true) => {
+    if (trackActivity) updateNoteActivity(activeNote.id, (note) => recordNoteEditSession(note, activitySessionId));
     applyWorkspace((current) => {
       const note = current.notes.find((item) => item.id === activeNote.id);
       const page = note?.pages.find((item) => item.id === activePage.id);
@@ -799,13 +829,13 @@ export function Workspace() {
         ...current,
         updatedAt: new Date().toISOString(),
         notes: current.notes.map((item) => item.id !== note.id ? item : {
-          ...item,
-          updatedAt: new Date().toISOString(),
-          pages: item.pages.map((candidate) => candidate.id === page.id ? nextPage : candidate),
-        }),
+            ...item,
+            updatedAt: new Date().toISOString(),
+            pages: item.pages.map((candidate) => candidate.id === page.id ? nextPage : candidate),
+          }),
       };
     }, record);
-  }, [activeNote.id, activePage.id, applyWorkspace]);
+  }, [activeNote.id, activePage.id, activitySessionId, applyWorkspace, updateNoteActivity]);
 
   const refreshAssetUrls = useCallback(async (document = historyRef.current.present) => {
     const refreshGeneration = ++assetRefreshGenerationRef.current;
@@ -1212,6 +1242,8 @@ export function Workspace() {
         : note.id === activeNote.id ? [...linkTrace] : [];
     const destinationPage = note.pages.find((page) => page.id === pageId) ?? note.pages[0];
     const isSavedContinuation = Boolean(options?.viaLinkFrom);
+    const recordsVisit = note.id !== activeNote.id || dashboardOpen || fileSystemOpen || referencesMapOpen;
+    if (recordsVisit) updateNoteActivity(note.id, (candidate) => recordNoteOpen(candidate));
     const destinationNavigation: TraceNavigation = {
         canonicalId: `note:${note.id}`,
         kind: "note",
@@ -1255,7 +1287,7 @@ export function Workspace() {
       setHistoryIndex(base.length);
     }
     window.setTimeout(() => setHighlightedId(undefined), 1600);
-  }, [activeNote, activePage, activeProjectTrace, currentNavEntry, fileSystemOpen, historyIndex, linkTrace, navHistory]);
+  }, [activeNote, activePage, activeProjectTrace, currentNavEntry, dashboardOpen, fileSystemOpen, historyIndex, linkTrace, navHistory, referencesMapOpen, updateNoteActivity]);
 
   const openFileSystem = useCallback((folderId?: string | null, selection?: ExplorerRef | null, record = true, scope: ExplorerScope = "all", continueTrace = false, traceNavigation?: TraceNavigation) => {
     const current = historyRef.current.present;
@@ -1477,7 +1509,7 @@ export function Workspace() {
     setActiveProjectTrace(entry.activeTrace);
     setNavigationTraceOpen(false);
     setNotebookZoom(entry.notebookZoom);
-    updateNote(entry.noteId, (note) => ({ ...note, canvas: entry.canvas }), false);
+    updateNote(entry.noteId, (note) => ({ ...note, canvas: entry.canvas }), false, false);
     window.setTimeout(() => {
       const scroller = notebookScrollRef.current;
       if (!scroller) return;
@@ -3471,7 +3503,7 @@ export function Workspace() {
                 const currentBlock = page.blocks.find((item) => item.id === block.id);
                 if (!currentBlock || height <= currentBlock.height + 1) return page;
                 return { ...page, blocks: page.blocks.map((item) => item.id === block.id ? { ...item, height } : item) };
-              }, false)}
+              }, false, false)}
             />
             {sourceLink && <button className="link-cue" aria-label={`Open linked object: ${sourceLink.label}`} title={`Linked to ${sourceLink.label}`} onPointerDown={(event) => { event.stopPropagation(); beginLinkPress(sourceLink.target, { x: event.clientX, y: event.clientY }, sourceLink); }} onPointerUp={endLinkPress} onPointerCancel={endLinkPress} onClick={(event) => { event.stopPropagation(); activateLink(sourceLink.target, sourceLink); }} onKeyDown={(event) => { if (event.key === "Enter" && event.shiftKey) { event.preventDefault(); previewLink(sourceLink.target, sourceLink); } }}><Link2 size={11} /></button>}
             {renderObjectHandles(ref)}
@@ -3503,7 +3535,7 @@ export function Workspace() {
                 page={attachment.pageNumber ?? 1}
                 label={attachment.name}
                 onPageChange={(pageNumber) => updatePage((page) => ({ ...page, attachments: page.attachments.map((item) => item.id === attachment.id ? { ...item, pageNumber } : item) }))}
-                onPageCount={(pageCount) => { if (pageCount !== attachment.pageCount) updatePage((page) => ({ ...page, attachments: page.attachments.map((item) => item.id === attachment.id ? { ...item, pageCount } : item) }), false); }}
+                onPageCount={(pageCount) => { if (pageCount !== attachment.pageCount) updatePage((page) => ({ ...page, attachments: page.attachments.map((item) => item.id === attachment.id ? { ...item, pageCount } : item) }), false, false); }}
               />
             ) : url ? (
               // Object URLs point to user-selected local blobs and cannot use the framework image optimizer.
@@ -3841,7 +3873,12 @@ export function Workspace() {
   const importedFiles = [...workspace.files].filter((file) => file.folderId === importedMaterialFolderId).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const notebookTemplates = newestNotebookTemplates(workspace);
   const recentNotes = [...workspace.notes].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 5);
-  const lastEditedNote = recentNotes[0];
+  const activeDashboardNote = mostActiveNote(workspace, activeNote.id);
+  const activeDashboardActivity = activeDashboardNote ? noteActivity(activeDashboardNote) : undefined;
+  const activeDashboardSummary = activeDashboardActivity ? [
+    activeDashboardActivity.editSessionCount ? `${activeDashboardActivity.editSessionCount} edit ${activeDashboardActivity.editSessionCount === 1 ? "session" : "sessions"}` : "",
+    activeDashboardActivity.openCount ? `${activeDashboardActivity.openCount} ${activeDashboardActivity.openCount === 1 ? "open" : "opens"}` : "",
+  ].filter(Boolean).join(" · ") : "";
   const awaitingContentNotes = linkedNotesAwaitingContent(workspace);
   const dashboardFolders = workspace.folders.filter((folder) => folder.parentId === null).sort((a, b) => a.order - b.order).slice(0, 5);
   const referencesGraph = useMemo(() => buildReferencesGraph(workspace), [workspace]);
@@ -4410,7 +4447,7 @@ export function Workspace() {
                   <span className="continue-copy"><span className="card-eyebrow">{getFolderName(workspace, activeNote.folderId)} · {activePage.title}</span><strong>{activeNote.title}</strong><p>{stripHtml(activePage.blocks.find((block) => block.kind === "body")?.html ?? "A quiet place to continue the thread.").slice(0, 180)}</p><small><Clock3 size={13} /> Continue on {activePage.title}</small></span>
                   <ArrowUpRight size={19} />
                 </button>
-                {lastEditedNote && <button className="last-edited-row" onClick={() => navigateTo(lastEditedNote.id)}><Clock3 size={15} /><span><small>Last edited</small><strong>{lastEditedNote.title}</strong></span><time dateTime={lastEditedNote.updatedAt}>{shortDateFormatter.format(new Date(lastEditedNote.updatedAt))}</time><ChevronRight size={15} /></button>}
+                {activeDashboardNote && <button className="activity-row" onClick={() => navigateTo(activeDashboardNote.id)}><Activity size={15} /><span><small>Most active</small><strong>{activeDashboardNote.title}</strong></span><small className="activity-summary">{activeDashboardSummary}</small><ChevronRight size={15} /></button>}
               </section>
 
               <section className="dashboard-panel workspace-entry-panel" aria-labelledby="entry-heading">

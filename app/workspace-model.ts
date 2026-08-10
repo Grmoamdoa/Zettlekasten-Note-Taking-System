@@ -131,6 +131,15 @@ export type Page = {
 
 export type CanvasViewport = { panX: number; panY: number; zoom: number };
 
+export type NoteActivity = {
+  openCount: number;
+  editSessionCount: number;
+  lastOpenedAt?: string;
+  lastEditedAt?: string;
+  /** Makes edit counting idempotent within one mounted application session. */
+  lastEditSessionId?: string;
+};
+
 export type Note = {
   id: string;
   title: string;
@@ -141,6 +150,7 @@ export type Note = {
   lineHeight: number;
   updatedAt: string;
   canvas: CanvasViewport;
+  activity?: NoteActivity;
   /**
    * Immutable note-level provenance. `undefined` is eligible for its first
    * valid inbound link; a string remains assigned through temporary breakage;
@@ -394,7 +404,60 @@ export function createEmptyNote(
   return {
     id: createId("note"), title: normalizedTitle, folderId, pages: [page], mode, font: "Inter",
     lineHeight: 1.6, updatedAt: now(), canvas: { panX: 0, panY: 0, zoom: 0.82 },
+    activity: { openCount: 0, editSessionCount: 0 },
   };
+}
+
+const activityCount = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+
+export function noteActivity(note: Pick<Note, "activity">): NoteActivity {
+  const source = note.activity;
+  return {
+    openCount: activityCount(source?.openCount),
+    editSessionCount: activityCount(source?.editSessionCount),
+    lastOpenedAt: typeof source?.lastOpenedAt === "string" ? source.lastOpenedAt : undefined,
+    lastEditedAt: typeof source?.lastEditedAt === "string" ? source.lastEditedAt : undefined,
+    lastEditSessionId: typeof source?.lastEditSessionId === "string" ? source.lastEditSessionId : undefined,
+  };
+}
+
+export function recordNoteOpen(note: Note, timestamp = now()): Note {
+  const activity = noteActivity(note);
+  return { ...note, activity: { ...activity, openCount: activity.openCount + 1, lastOpenedAt: timestamp } };
+}
+
+export function recordNoteEditSession(note: Note, sessionId: string, timestamp = now()): Note {
+  const activity = noteActivity(note);
+  if (activity.lastEditSessionId === sessionId) return note;
+  return {
+    ...note,
+    activity: {
+      ...activity,
+      editSessionCount: activity.editSessionCount + 1,
+      lastEditedAt: timestamp,
+      lastEditSessionId: sessionId,
+    },
+  };
+}
+
+export function mostActiveNote(workspace: Pick<WorkspaceDocument, "notes">, excludedNoteId?: string): Note | undefined {
+  const timestamp = (note: Note) => {
+    const activity = noteActivity(note);
+    return activity.lastEditedAt && activity.lastOpenedAt
+      ? activity.lastEditedAt.localeCompare(activity.lastOpenedAt) >= 0 ? activity.lastEditedAt : activity.lastOpenedAt
+      : activity.lastEditedAt ?? activity.lastOpenedAt ?? "";
+  };
+  return workspace.notes
+    .filter((note) => note.id !== excludedNoteId)
+    .map((note) => ({ note, activity: noteActivity(note) }))
+    .filter(({ activity }) => activity.openCount > 0 || activity.editSessionCount > 0)
+    .sort((left, right) => {
+      const score = (entry: typeof left) => entry.activity.editSessionCount * 3 + entry.activity.openCount;
+      return score(right) - score(left)
+        || timestamp(right.note).localeCompare(timestamp(left.note))
+        || right.note.updatedAt.localeCompare(left.note.updatedAt)
+        || left.note.id.localeCompare(right.note.id);
+    })[0]?.note;
 }
 
 /** Renames a page and keeps its visible pseudo-header aligned with that name. */
@@ -679,9 +742,11 @@ export function ensureWorkspaceDefaults(workspace: WorkspaceDocument): Workspace
       return { ...withPageSettings, blocks: [], strokes: [], regions: [], attachments: [], templateContentReset: true };
     }));
     const title = normalizeNoteTitle(note.title);
-    const noteChanged = pages.some((page, index) => page !== note.pages[index]) || title !== note.title;
+    const activity = noteActivity(note);
+    const activityChanged = JSON.stringify(activity) !== JSON.stringify(note.activity);
+    const noteChanged = pages.some((page, index) => page !== note.pages[index]) || title !== note.title || activityChanged;
     if (noteChanged) changed = true;
-    return noteChanged ? { ...note, title, pages } : note;
+    return noteChanged ? { ...note, title, pages, activity } : note;
   });
   return changed ? { ...normalized, notes, templateLayouts } : normalized;
 }

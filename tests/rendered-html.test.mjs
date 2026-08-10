@@ -132,6 +132,9 @@ test("keeps the complete local-first V1 capabilities wired", async () => {
   assert.match(styles, /\.app-shell:has\(\.topbar:hover\) \.navigation-cluster, \.app-shell:has\(\.topbar:focus-within\) \.navigation-cluster \{[^}]*right:\s*min\(200px, 46vw\);/s);
   assert.match(styles, /@media \(max-width:\s*620px\)[\s\S]*?\.path-dialog\.navigation-trace-popover \{[^}]*position:\s*fixed;[^}]*right:\s*8px;[^}]*left:\s*8px;/s);
   assert.match(workspace, /const inRevealZone = event\.clientX <= 48/);
+  assert.match(workspace, /Most active/);
+  assert.doesNotMatch(workspace, />Last edited</);
+  assert.match(workspace, /mostActiveNote\(workspace, activeNote\.id\)/);
   assert.doesNotMatch(workspace, /sidebarRevealTimerRef/);
   assert.match(styles, /\.left-panel\.is-autohide \{[^}]*opacity:\s*0;[^}]*pointer-events:\s*none/s);
   assert.match(styles, /\.rich-editor \{[^}]*overflow:\s*clip;/s);

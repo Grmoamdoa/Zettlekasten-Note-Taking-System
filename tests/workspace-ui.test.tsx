@@ -78,6 +78,19 @@ describe("workspace interactions", () => {
     expect(screen.getByRole("tab", { name: "Search" })).toHaveAttribute("aria-selected", "true");
   });
 
+  it("uses dashboard activity instead of repeating the last-edited note", async () => {
+    const workspace = structuredClone(starterWorkspace);
+    workspace.notes = workspace.notes.map((note) => note.id === "source-note"
+      ? { ...note, activity: { openCount: 7, editSessionCount: 3, lastOpenedAt: "2026-08-10T00:00:00.000Z", lastEditedAt: "2026-08-10T00:05:00.000Z" } }
+      : note);
+    await workspaceStorage.saveWorkspace(workspace);
+
+    render(<Workspace />);
+    const continuePanel = await screen.findByRole("region", { name: "Continue working" });
+    expect(await within(continuePanel).findByRole("button", { name: /Most active.*Source material & excerpts.*3 edit sessions · 7 opens/ })).toBeInTheDocument();
+    expect(within(continuePanel).queryByText("Last edited")).not.toBeInTheDocument();
+  });
+
   it("restores the active note, page, and inspector after a reload", async () => {
     const user = userEvent.setup();
     const view = render(<Workspace />);
