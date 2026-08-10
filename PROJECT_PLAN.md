@@ -28,8 +28,9 @@ older snapshot cannot write itself back after the reset.
 Verification completed on 2026-08-09: the production build and both rendered
 HTML checks passed; all 291 Vitest tests across 27 files passed; TypeScript
 passed; ESLint reported zero errors with the same six existing navigation
-prototype warnings; and `git diff --check` passed. Nothing was published or
-deployed from this worktree.
+prototype warnings; and `git diff --check` passed. The completed menu, guarded
+reset, settings, and location-restoration batch was published to the existing
+public Lattice site after final integration verification.
 
 Visual follow-up completed on 2026-08-09 after live review:
 
@@ -141,8 +142,7 @@ and six existing warnings in the navigation-trace prototype. Browser checks at
 1280×720 measured Standard's 15.000px left / 15.625px right menu edge distances
 and Large's 15.000px / 14.992px, with equal `scrollWidth` and `clientWidth` and
 no row overflow. The clean Standard desktop capture is saved at
-`settings-standard-desktop.jpg` in this worktree. Nothing was deployed or
-published.
+`settings-standard-desktop.jpg` in this worktree.
 
 Focus polish follow-up on 2026-08-09: the selected Standard card keeps its
 2px selection border while its keyboard focus state uses a 1px gray outline at
@@ -194,6 +194,10 @@ gestures are not resurrected. Live browser reloads restored both page 2 of a
 notebook with its inspector open and the Ideas file-system folder. Final
 verification passed the production build, both rendered HTML checks,
 TypeScript, and all 300 Vitest tests across 27 files.
+
+Publication completed on 2026-08-09. The exact integrated `main` source was
+pushed to the Sites repository and deployed to the existing public Lattice URL,
+`https://lattice-connected-notes.jetbooster91.chatgpt.site`.
 
 ## Current work: document worktree isolation
 
