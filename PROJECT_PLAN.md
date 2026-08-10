@@ -7,6 +7,7 @@
 - [x] Rank a Most active note from combined editing and opening activity
 - [x] Exclude the note already featured by Continue working
 - [x] Omit the activity row until meaningful activity exists
+- [x] Preserve full serif descenders in the enlarged Continue working title
 - [x] Add model, dashboard, persistence-shape, and rendered-source regressions
 
 Implemented on 2026-08-10: the secondary Continue working row now contributes
@@ -17,7 +18,9 @@ and open totals. Edit counting is idempotent within one mounted app session,
 so typing, drawing, autosave, and repeated mutations do not inflate the score.
 Legacy workspaces normalize missing activity fields to zero without changing
 their note identities; fresh workspaces leave the row absent until real use
-produces a meaningful candidate.
+produces a meaningful candidate. The feature title now uses a descender-safe
+line box, preventing letters such as g, j, p, q, and y from being clipped at
+Large UI sizing while retaining its single-line ellipsis.
 
 ## Current work: preserve directory clearance across UI sizes
 
