@@ -4,6 +4,7 @@
 
 - [x] Keep PDF and image content in its original colors while darkening viewer chrome
 - [x] Add explicit Fit width and Whole page modes to the standalone PDF viewer
+- [x] Group Fit width and Whole page immediately beside the PDF zoom controls
 - [x] Preserve manual zoom, pinch zoom, paging, and reset behavior
 - [x] Add focused interaction and rendered-style regressions
 - [x] Complete full regression and build verification
@@ -19,6 +20,8 @@ checks, all 354 Vitest tests across 31 files, TypeScript, and ESLint with zero
 errors plus the same six pre-existing unused-variable warnings in the retained
 navigation-trace prototype pass. The user approved public publication on
 2026-08-23, and this verified revision is served by the existing Lattice site.
+A same-day layout follow-up moves the fit-mode group immediately left of the
+zoom group so all view controls read as one bottom-right cluster.
 
 ## Current work: material import in the workspace menu
 

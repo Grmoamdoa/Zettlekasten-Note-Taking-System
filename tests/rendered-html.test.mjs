@@ -199,6 +199,8 @@ test("keeps the complete local-first V1 capabilities wired", async () => {
   assert.match(styles, /\.app-shell\[data-theme="dark"\] \.pdf-full-view \.pdf-canvas-wrap \{[^}]*color-scheme:\s*dark;[^}]*background:\s*#14161a;/s);
   assert.match(styles, /\.app-shell\[data-theme="dark"\] \.pdf-full-view \.pdf-canvas-wrap canvas \{[^}]*color-scheme:\s*light;[^}]*background:\s*#fff;/s);
   assert.match(styles, /\.app-shell\[data-theme="dark"\] :is\(\.pdf-fit-controls, \.pdf-zoom-controls, \.media-viewer-zoom\) \{[^}]*border-color:\s*#454951;[^}]*background:\s*#292c31;/s);
+  assert.match(styles, /\.pdf-fit-controls \{[^}]*right:\s*160px;[^}]*top:\s*4px;/s);
+  assert.doesNotMatch(styles, /\.pdf-fit-controls \{[^}]*left:\s*48px;/s);
   assert.match(styles, /\.app-shell\[data-theme="dark"\] \.media-viewer-scroll \{[^}]*background:\s*#14161a;/s);
   assert.match(styles, /\.app-shell\[data-theme="dark"\] :is\(\.zoom-trigger, \.zoom-popover\) \{[^}]*color:\s*var\(--ink\);[^}]*background:\s*#25282d;/s);
   assert.match(styles, /\.app-shell\[data-theme="dark"\] :is\(\.command-drag-handle, \.command-collapse, \.commandbar select, \.font-size-control, \.font-size-control input\) \{[^}]*color:\s*var\(--ink\);/s);
