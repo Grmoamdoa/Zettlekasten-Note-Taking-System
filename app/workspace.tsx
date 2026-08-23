@@ -773,6 +773,7 @@ export function Workspace() {
   const templateInput = useRef<HTMLInputElement>(null);
   const workspaceImportInput = useRef<HTMLInputElement>(null);
   const explorerFileInput = useRef<HTMLInputElement>(null);
+  const workspaceMaterialInput = useRef<HTMLInputElement>(null);
   const linkDialogRef = useRef<HTMLDivElement>(null);
   const workspaceMenuButtonRef = useRef<HTMLButtonElement>(null);
   const applicationSettingsButtonRef = useRef<HTMLButtonElement>(null);
@@ -4636,6 +4637,7 @@ export function Workspace() {
           <button role="menuitem" onClick={() => runMenuAction(() => showSidebar("files"))}><ListTree size={15} /><span>Show workspace sheet</span></button>
           <button role="menuitem" onClick={() => runMenuAction(() => addNote())}><FilePlus2 size={15} /><span>New note or canvas</span></button>
           <button role="menuitem" onClick={() => runMenuAction(addFolder)}><FolderPlus size={15} /><span>New folder</span></button>
+          <button role="menuitem" onClick={() => runMenuAction(() => workspaceMaterialInput.current?.click())}><Upload size={15} /><span>Import material</span></button>
           <button role="menuitem" onClick={() => runMenuAction(() => void exportWorkspace())}><Download size={15} /><span>Export workspace</span></button>
           <button role="menuitem" onClick={() => runMenuAction(() => workspaceImportInput.current?.click())}><Upload size={15} /><span>Import workspace</span></button>
           <div className="workspace-menu-separator" role="separator" />
@@ -4665,6 +4667,7 @@ export function Workspace() {
       </section>
 
       <input ref={explorerFileInput} aria-label="Explorer file input" hidden multiple type="file" onChange={(event) => { if (event.target.files?.length) void importExplorerFiles(event.target.files); event.currentTarget.value = ""; }} />
+      <input ref={workspaceMaterialInput} aria-label="Workspace material file input" hidden multiple type="file" onChange={(event) => { if (event.target.files?.length) void importExplorerFiles(event.target.files, importedMaterialFolderId); event.currentTarget.value = ""; }} />
       {!fileSystemOpen && sidebarOpen && !sidebarNear && <div className="workspace-sheet-reveal-zone" data-testid="workspace-sheet-reveal-zone" aria-hidden="true" onPointerEnter={() => setSidebarNear(true)} onPointerDown={() => setSidebarNear(true)} />}
       <div className={`workspace-grid ${sidebarOpen && !fileSystemOpen ? "with-sidebar" : ""} ${!globalSurfaceOpen && !fileSystemOpen && rightOpen ? "with-inspector" : ""} ${fileSystemOpen ? "file-system-mode" : ""}`}>
         {!fileSystemOpen && sidebarOpen && <aside ref={sidebarRef} className={`left-panel ui-chrome is-autohide ${sidebarNear ? "is-proximity-visible" : ""}`} aria-label="Workspace" onPointerEnter={() => setSidebarNear(true)} onPointerLeave={() => setSidebarNear(false)}>

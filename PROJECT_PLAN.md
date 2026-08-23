@@ -1,5 +1,24 @@
 # Lattice V1 project plan
 
+## Current work: material import in the workspace menu
+
+- [x] Add an Import material action to the hamburger workspace menu
+- [x] Route menu imports to standalone file records in Imported Material
+- [x] Add focused interaction coverage for picker invocation and menu dismissal
+- [x] Complete full regression and build verification
+- [x] Publish the verified update to the existing public site
+
+The hamburger menu now exposes a standalone, unrestricted file picker that
+creates file records in Imported Material regardless of which note or dashboard
+surface is open. These imports do not become notebook elements or enter the
+notebook template/placement flow. Running the action closes the workspace menu
+before opening the native file picker. Verification completed on 2026-08-23:
+the production build, both rendered-server checks, all 354 Vitest tests across
+31 files, TypeScript, and ESLint with zero errors plus the same six pre-existing
+unused-variable warnings in the navigation-trace prototype pass. The user
+approved public republication, and this verified revision is served by the
+existing Lattice site.
+
 ## Current work: compact paths, text alignment, and snug text boxes
 
 - [x] Give one-station Path Traces a compact presentation without empty lane chrome

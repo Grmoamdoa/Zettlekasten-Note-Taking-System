@@ -551,6 +551,29 @@ describe("workspace interactions", () => {
     expect(screen.queryByRole("button", { name: "Export workspace" })).not.toBeInTheDocument();
   });
 
+  it("opens the standalone file picker from the workspace menu", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    const materialInput = await screen.findByLabelText("Workspace material file input");
+    const openPicker = vi.spyOn(materialInput, "click");
+
+    await user.click(screen.getByRole("button", { name: "Workspace menu" }));
+    await user.click(screen.getByRole("menuitem", { name: "Import material" }));
+
+    expect(openPicker).toHaveBeenCalledOnce();
+    expect(screen.getByRole("button", { name: "Workspace menu" })).toHaveAttribute("aria-expanded", "false");
+    await user.upload(materialInput, new File(["standalone source"], "source.txt", { type: "text/plain" }));
+    expect(await screen.findByText("1 file added to Imported Material")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: /How should this material be used/ })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Workspace menu" }));
+    await user.click(screen.getByRole("menuitem", { name: "File system" }));
+    await user.click(within(screen.getByRole("complementary", { name: "File locations" })).getByRole("button", { name: /Imported Material/ }));
+    expect(await screen.findByRole("gridcell", { name: "source.txt" })).toBeInTheDocument();
+  });
+
   it("opens the workspace menu on mouse hover and closes after leaving its shared surface", async () => {
     render(<Workspace />);
     const menuButton = await screen.findByRole("button", { name: "Workspace menu" });
