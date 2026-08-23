@@ -1,5 +1,24 @@
 # Lattice V1 project plan
 
+## Current work: dark standalone file previews and PDF fit controls
+
+- [x] Keep PDF and image content in its original colors while darkening viewer chrome
+- [x] Add explicit Fit width and Whole page modes to the standalone PDF viewer
+- [x] Preserve manual zoom, pinch zoom, paging, and reset behavior
+- [x] Add focused interaction and rendered-style regressions
+- [x] Complete full regression and build verification
+- [ ] Publish the verified update to the existing public site
+
+Standalone PDF and image viewers now use graphite headers, surrounding surfaces,
+pagers, menus, and controls in application dark mode while leaving document and
+image pixels untouched. PDF viewing starts in Whole page mode, can switch to a
+scrollable width-fitted reading view, and returns to Whole page when its zoom is
+reset. Manual zoom continues to enter a custom view without changing saved files.
+Verification completed on 2026-08-23: the production build, both rendered-server
+checks, all 354 Vitest tests across 31 files, TypeScript, and ESLint with zero
+errors plus the same six pre-existing unused-variable warnings in the retained
+navigation-trace prototype pass.
+
 ## Current work: material import in the workspace menu
 
 - [x] Add an Import material action to the hamburger workspace menu

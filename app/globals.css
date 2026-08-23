@@ -633,6 +633,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .pdf-full-view { width: 100%; height: 100%; border-radius: 0; grid-template-rows: minmax(0, 1fr) 38px; background: #fff; }.pdf-full-view .pdf-canvas-wrap { padding: 0; place-items: center; overscroll-behavior: contain; background: #fff; }.pdf-full-view .pdf-canvas-wrap canvas { object-fit: contain; box-shadow: none; }.pdf-full-view .pdf-pager { position: relative; grid-template-columns: 42px 1fr 42px; }.pdf-full-view .pdf-pager > button { height: 38px; }.pdf-full-view .pdf-pager > span { font-size: 10px; }
 .pdf-zoom-controls { position: absolute; right: 48px; top: 4px; height: 30px; display: flex; align-items: center; overflow: hidden; border: 1px solid #dedede; border-radius: 7px; background: #fff; box-shadow: 0 2px 8px rgba(30,30,30,.08); }
 .pdf-zoom-controls button { width: 30px; height: 28px; border: 0; border-left: 1px solid #ececec; padding: 0; display: grid; place-items: center; color: #656565; background: transparent; font-size: 8px; cursor: pointer; }.pdf-zoom-controls button:first-child { border-left: 0; }.pdf-zoom-controls button:nth-child(2) { width: 43px; }
+.pdf-fit-controls { position: absolute; left: 48px; top: 4px; height: 30px; display: flex; align-items: center; overflow: hidden; border: 1px solid #dedede; border-radius: 7px; background: #fff; box-shadow: 0 2px 8px rgba(30,30,30,.08); }
+.pdf-fit-controls button { min-width: 64px; height: 28px; border: 0; border-left: 1px solid #ececec; padding: 0 9px; color: #656565; background: transparent; font-size: 8px; font-weight: 700; cursor: pointer; }.pdf-fit-controls button:first-child { border-left: 0; }.pdf-fit-controls button[aria-pressed="true"] { color: var(--blue); background: #edf3ff; }
 .pdf-peek-preview { width: 100%; height: 100%; grid-template-rows: minmax(0, 1fr); border-radius: 0; background: #e7e7e7; }
 .pdf-peek-preview .pdf-canvas-wrap { width: 100%; height: 100%; overflow: hidden; background: #e7e7e7; }
 .pdf-peek-preview .pdf-canvas-wrap canvas { width: 100%; height: 100%; max-width: none; max-height: none; object-fit: cover; object-position: center; }
@@ -1877,6 +1879,24 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .app-shell[data-theme="dark"] .explorer-menu-connections > header small { color: var(--ink-soft); background: #34373e; }
 .app-shell[data-theme="dark"] :is(.explorer-menu-connection > .explorer-menu-unlink, .explorer-menu-empty) { color: var(--muted); }
 .app-shell[data-theme="dark"] .explorer-rename { border-color: #777d87; color: var(--ink); background: #1f2227; }
+
+.app-shell[data-theme="dark"] :is(.pdf-viewer-modal, .media-viewer-modal) { border-color: #454951; color: var(--ink); background: #181a1e; box-shadow: 0 24px 70px rgba(0,0,0,.58); }
+.app-shell[data-theme="dark"] :is(.pdf-viewer-modal, .media-viewer-modal) > header { border-color: #3b3f47; color: var(--ink); background: #22252a; }
+.app-shell[data-theme="dark"] :is(.pdf-viewer-actions > button, .pdf-viewer-actions .explorer-more-button, .media-viewer-actions > button, .media-viewer-zoom button) { color: var(--ink-soft); background: transparent; }
+.app-shell[data-theme="dark"] :is(.pdf-viewer-actions > button, .pdf-viewer-actions .explorer-more-button, .media-viewer-actions > button, .media-viewer-zoom button):hover { color: var(--ink); background: #34373e; }
+.app-shell[data-theme="dark"] .pdf-full-view { color-scheme: dark; color: var(--ink); background: #181a1e; }
+.app-shell[data-theme="dark"] .pdf-full-view .pdf-canvas-wrap { color-scheme: dark; background: #14161a; }
+.app-shell[data-theme="dark"] .pdf-full-view .pdf-canvas-wrap canvas { color-scheme: light; background: #fff; }
+.app-shell[data-theme="dark"] .pdf-full-view .pdf-pager { border-color: #3b3f47; background: #22252a; }
+.app-shell[data-theme="dark"] .pdf-full-view .pdf-pager > span,
+.app-shell[data-theme="dark"] .pdf-full-view .pdf-pager > button { color: var(--ink-soft); }
+.app-shell[data-theme="dark"] :is(.pdf-fit-controls, .pdf-zoom-controls, .media-viewer-zoom) { border-color: #454951; background: #292c31; box-shadow: 0 2px 8px rgba(0,0,0,.24); }
+.app-shell[data-theme="dark"] :is(.pdf-fit-controls, .pdf-zoom-controls, .media-viewer-zoom) button { border-color: #454951; color: var(--ink-soft); }
+.app-shell[data-theme="dark"] .pdf-fit-controls button[aria-pressed="true"] { color: var(--link); background: #303744; }
+.app-shell[data-theme="dark"] .pdf-full-view .pdf-loading { color: var(--ink-soft); background: rgba(24,26,30,.9); }
+.app-shell[data-theme="dark"] .pdf-full-view .pdf-password-prompt { border-color: #454951; color: var(--ink); background: #25282d; box-shadow: 0 8px 24px rgba(0,0,0,.34); }
+.app-shell[data-theme="dark"] .pdf-full-view .pdf-password-prompt input { border-color: #555a64; color: var(--ink); background: #1c1e22; }
+.app-shell[data-theme="dark"] .media-viewer-scroll { background: #14161a; }
 
 .app-shell[data-theme="dark"] .tool-rail button { color: var(--ink-soft); }
 .app-shell[data-theme="dark"] .tool-rail button:hover { color: var(--ink); background: #30333a; }

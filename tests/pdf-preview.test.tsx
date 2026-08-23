@@ -47,17 +47,30 @@ describe("PDF viewer zoom", () => {
 
     expect(canvas).toHaveStyle({ width: "100%", height: "100%", position: "absolute", inset: "0", maxWidth: "none", maxHeight: "none", objectFit: "contain" });
     expect(wrap).toHaveStyle({ placeItems: "center" });
+    const fitControls = within(viewer).getByLabelText("PDF fit controls");
+    expect(within(fitControls).getByRole("button", { name: "Whole page" })).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(within(fitControls).getByRole("button", { name: "Fit width" }));
+    expect(canvas).toHaveStyle({ width: "100%", height: "auto", position: "relative", inset: "auto" });
+    expect(wrap).toHaveStyle({ placeItems: "start" });
+    expect(within(fitControls).getByRole("button", { name: "Fit width" })).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(within(fitControls).getByRole("button", { name: "Whole page" }));
+    expect(canvas).toHaveStyle({ width: "100%", height: "100%", position: "absolute", inset: "0" });
+    expect(wrap).toHaveStyle({ placeItems: "center" });
 
     await user.click(within(controls).getByRole("button", { name: "Zoom into PDF" }));
     expect(canvas).toHaveStyle({ width: "120%", height: "120%", position: "relative", inset: "auto", maxWidth: "none", maxHeight: "none" });
     expect(wrap).toHaveStyle({ placeItems: "start" });
     expect(within(controls).getByRole("button", { name: "Reset PDF zoom" })).toHaveTextContent("120%");
+    expect(within(fitControls).getByRole("button", { name: "Whole page" })).toHaveAttribute("aria-pressed", "false");
 
     await user.click(within(controls).getByRole("button", { name: "Reset PDF zoom" }));
     expect(canvas).toHaveStyle({ width: "100%", height: "100%", objectFit: "contain" });
     expect(wrap).toHaveStyle({ placeItems: "center" });
     expect(wrap.scrollLeft).toBe(0);
     expect(wrap.scrollTop).toBe(0);
+    expect(within(fitControls).getByRole("button", { name: "Whole page" })).toHaveAttribute("aria-pressed", "true");
 
     wrap.scrollLeft = 40;
     wrap.scrollTop = 20;

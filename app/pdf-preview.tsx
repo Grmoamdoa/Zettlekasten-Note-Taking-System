@@ -25,6 +25,8 @@ type PdfPasswordRequest = {
   sessionKey: string;
 };
 
+type PdfViewerFit = "whole-page" | "fit-width" | "custom";
+
 /**
  * Object URLs created for IndexedDB-backed assets are valid in the browser,
  * but handing their URL directly to PDF.js makes the worker perform a second
@@ -59,6 +61,7 @@ export function PdfPreview({ sourceUrl, page, onPageChange, onPageCount, label, 
   const [passwordDraft, setPasswordDraft] = useState("");
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [viewZoom, setViewZoom] = useState(1);
+  const [viewerFit, setViewerFit] = useState<PdfViewerFit>("whole-page");
   const passwordSessionKey = `${sourceUrl}:${page}`;
 
   useEffect(() => { pageChangeRef.current = onPageChange; }, [onPageChange]);
@@ -133,6 +136,7 @@ export function PdfPreview({ sourceUrl, page, onPageChange, onPageCount, label, 
   const updateViewZoom = (nextZoom: number, center?: { x: number; y: number }) => {
     const wrap = canvasWrapRef.current;
     const zoom = Math.max(.5, Math.min(4, nextZoom));
+    setViewerFit("custom");
     if (!wrap || !center) {
       setViewZoom(zoom);
       return;
@@ -146,6 +150,17 @@ export function PdfPreview({ sourceUrl, page, onPageChange, onPageCount, label, 
       if (!current) return;
       current.scrollLeft = contentX * zoom - (center.x - rect.left);
       current.scrollTop = contentY * zoom - (center.y - rect.top);
+    });
+  };
+
+  const applyViewerFit = (fit: Exclude<PdfViewerFit, "custom">) => {
+    setViewerFit(fit);
+    setViewZoom(1);
+    window.requestAnimationFrame(() => {
+      const wrap = canvasWrapRef.current;
+      if (!wrap) return;
+      wrap.scrollLeft = 0;
+      wrap.scrollTop = 0;
     });
   };
 
@@ -192,18 +207,18 @@ export function PdfPreview({ sourceUrl, page, onPageChange, onPageCount, label, 
       ) : error ? (
         <div className="pdf-error" role="status"><FileWarning size={24} /><span>{error}</span></div>
       ) : (
-        <div ref={canvasWrapRef} className="pdf-canvas-wrap" onWheel={handleViewerWheel} style={presentation === "viewer" ? { placeItems: viewZoom <= 1 ? "center" : "start" } : undefined}>
+        <div ref={canvasWrapRef} className="pdf-canvas-wrap" onWheel={handleViewerWheel} style={presentation === "viewer" ? { placeItems: viewerFit === "fit-width" || viewZoom > 1 ? "start" : "center" } : undefined}>
           <canvas ref={canvasRef} aria-label={`${label}, page ${page}`} style={presentation === "viewer" ? {
-            width: `${viewZoom * 100}%`,
-            height: `${viewZoom * 100}%`,
-            position: viewZoom <= 1 ? "absolute" : "relative",
-            inset: viewZoom <= 1 ? 0 : "auto",
+            width: viewerFit === "fit-width" ? "100%" : `${viewZoom * 100}%`,
+            height: viewerFit === "fit-width" ? "auto" : `${viewZoom * 100}%`,
+            position: viewerFit === "fit-width" || viewZoom > 1 ? "relative" : "absolute",
+            inset: viewerFit === "fit-width" || viewZoom > 1 ? "auto" : 0,
             minWidth: 0,
             minHeight: 0,
             maxWidth: "none",
             maxHeight: "none",
             objectFit: "contain",
-            marginInline: viewZoom <= 1 ? "auto" : 0,
+            marginInline: viewerFit === "whole-page" || (viewerFit === "custom" && viewZoom <= 1) ? "auto" : 0,
           } : undefined} />
           {loading && <span className="pdf-loading">Rendering page…</span>}
         </div>
@@ -212,9 +227,13 @@ export function PdfPreview({ sourceUrl, page, onPageChange, onPageCount, label, 
         <button type="button" aria-label="Previous PDF page" disabled={page <= 1} onClick={() => onPageChange(page - 1)}><ChevronLeft size={14} /></button>
         <span>Page {page}{pageCount ? ` / ${pageCount}` : ""}</span>
         <button type="button" aria-label="Next PDF page" disabled={!pageCount || page >= pageCount} onClick={() => onPageChange(page + 1)}><ChevronRight size={14} /></button>
+        {presentation === "viewer" && <div className="pdf-fit-controls" aria-label="PDF fit controls">
+          <button type="button" aria-pressed={viewerFit === "fit-width"} onClick={() => applyViewerFit("fit-width")}>Fit width</button>
+          <button type="button" aria-pressed={viewerFit === "whole-page"} onClick={() => applyViewerFit("whole-page")}>Whole page</button>
+        </div>}
         {presentation === "viewer" && <div className="pdf-zoom-controls" aria-label="PDF zoom controls">
           <button type="button" aria-label="Zoom out of PDF" onClick={() => updateViewZoom(viewZoom - .2)}><ZoomOut size={14} /></button>
-          <button type="button" aria-label="Reset PDF zoom" onClick={() => { setViewZoom(1); if (canvasWrapRef.current) { canvasWrapRef.current.scrollLeft = 0; canvasWrapRef.current.scrollTop = 0; } }}>{Math.round(viewZoom * 100)}%</button>
+          <button type="button" aria-label="Reset PDF zoom" onClick={() => applyViewerFit("whole-page")}>{Math.round(viewZoom * 100)}%</button>
           <button type="button" aria-label="Zoom into PDF" onClick={() => updateViewZoom(viewZoom + .2)}><ZoomIn size={14} /></button>
         </div>}
       </div>}
