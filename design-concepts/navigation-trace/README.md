@@ -12,6 +12,12 @@ The step 3/4 handoff has explicit deterministic geometry: all filesystem folder/
 
 Live review covered mixed, seeded direct-entry, unlinked, alternate, cycle, long chaptered, and narrow states. Long traces scroll to earlier chapters, expanding a chapter retains focus, Escape restores the circular route trigger, and Shift+Tab from the route selector reaches Close. Production integration has adopted this artifact's semantics in the real workspace: the circular directory-bar control opens the woven dialog, active traces use stable IDs and a loop-free per-project cursor, direct explorer folder/file opens append neutral stations, authored LinkRecord metadata survives every activation path, dashboard state suspends and restores exactly, workspace mutations repair or invalidate stations, and saved-route candidates remain explanation-only. The selected `mixed-journey-option-a-rail-switching.png` image remains authoritative for both relative scale and rail behavior. A live note → authored folder link → folder file reproduction found that production duplicated a saved-to-location handoff as both a transfer row and a station bridge; the destination junction now owns the single labelled handoff, masks the rail behind its copy, and continues cleanly down the neutral axis. The same reproduction found that a newly created file opened from that folder did not append itself to the active trace; creation now records the file as the final current station with an `Opened in folder` transition. Production also restores the concept's compact centered directory pill and a proportionally compact 580px panel. The weave explicitly resets the superseded generic ordered-list max-height and overflow, retaining fixed header/selector/footer bands while making `.path-scroll` the single authoritative viewport for every station and focus-scroll operation. Focused regressions cover the owned-folder junction label, trace activation, overflow, focus, and dismissal behavior; 4179 remains running for final review.
 
+Layout follow-up on 2026-08-22 removed the retired row-grid bridge
+pseudo-element that was still painting a full-width blue rule through mixed
+production traces. The compiled SVG is again the sole rail renderer, and the
+single-trail dialog now grows only to its content until the viewport cap is
+reached, rather than leaving a large empty region below short paths.
+
 ### Concept options
 
 Three reference-informed concepts were generated against the current Phandalin UI on 2026-07-16. They are design explorations rather than pixel-accurate implementation specifications.
@@ -148,7 +154,8 @@ The ordinary directory bar uses the established `current-breadcrumb-reference.pn
 `Workspace / immediate folder / blue linked ancestors / current note / page                              [path count]`
 
 - The full desktop bar shows the visible workspace label, immediate folder, and blue linked ancestors from the reference.
-- The current note and page are never removed.
+- The current note and page are never removed. When their titles match exactly,
+  the page segment uses its ordinal (`Page N`) instead of repeating the title.
 - The circular List Tree control remains at the far end and shows the saved-link count for the active explanation.
 - Below 900px, linked ancestors collapse before structural location, the current note/page, or the path control.
 - The route control is always available, even when no saved inbound route exists, because the expanded view is also the authoritative explanation of the current filesystem location.

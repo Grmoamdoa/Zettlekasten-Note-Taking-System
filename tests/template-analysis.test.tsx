@@ -199,6 +199,8 @@ describe("local template analysis", () => {
 
     await user.upload(screen.getByLabelText("Notebook template file input"), new File(["png"], "cancelled.png", { type: "image/png" }));
     await user.click(await screen.findByRole("button", { name: /Suggest writing fields/ }));
+    expect(screen.getByRole("button", { name: /^Individual fields/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Text blocks/ }));
     const progress = await screen.findByRole("dialog", { name: /Reviewing source page 1 of 1/ });
     expect(document.querySelectorAll('[data-testid^="object-"]')).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "Cancel analysis" }));
@@ -217,6 +219,7 @@ describe("local template analysis", () => {
 
     await user.upload(screen.getByLabelText("Notebook template file input"), new File(["pdf"], "cancelled.pdf", { type: "application/pdf" }));
     await user.click(await screen.findByRole("button", { name: /Suggest writing fields/ }));
+    await user.click(screen.getByRole("button", { name: /^Individual fields/ }));
     const progress = await screen.findByRole("dialog", { name: /Reviewing source page 1 of 1/ });
     expect(document.querySelectorAll('[data-testid^="object-"]')).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "Cancel analysis" }));

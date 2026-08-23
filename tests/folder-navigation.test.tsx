@@ -4,12 +4,38 @@ import { describe, expect, it } from "vitest";
 import { Workspace } from "../app/workspace";
 
 const openSidebar = async (user: ReturnType<typeof userEvent.setup>) => {
+  await waitFor(() => expect(screen.queryByText("Loading workspace…")).not.toBeInTheDocument(), { timeout: 5_000 });
   if (!screen.queryByRole("complementary", { name: "Workspace" })) {
     await user.click(screen.getByRole("button", { name: "Toggle sidebar" }));
   }
 };
 
+// Real raster-fixture analysis is intentionally CPU-heavy and shares the
+// bounded four-worker test pool. Navigation remains synchronous from the
+// user's perspective, but React/JSDOM may need more than its 1s default to
+// publish the destination while another worker is evaluating full-size PNGs.
+const findFileSystem = () => screen.findByRole("region", { name: "File system" }, { timeout: 5_000 });
+
 describe("folder navigation", () => {
+  it("opens a note's directory-bar folder in the full file system and returns with Back", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await openSidebar(user);
+    await screen.findByRole("tree", { name: "Files and folders" });
+
+    await user.dblClick(screen.getByTestId("note-capture-note"));
+    const directoryBar = await screen.findByRole("navigation", { name: "Current location" });
+    expect(directoryBar).toHaveTextContent("New Notes");
+    await user.click(within(directoryBar).getByRole("button", { name: "New Notes" }));
+
+    const fileSystem = await findFileSystem();
+    expect(within(fileSystem).getByRole("heading", { name: "New Notes", level: 1 })).toBeInTheDocument();
+    expect(within(fileSystem).getByRole("navigation", { name: "File path" })).toHaveTextContent("WorkspaceNew Notes");
+
+    await user.click(within(fileSystem).getByRole("button", { name: "Back from file system" }));
+    await waitFor(() => expect(screen.getByRole("navigation", { name: "Current location" })).toHaveTextContent("Quick capture"));
+  });
+
   it("returns from a sidebar folder to the dashboard that launched it, then supports Forward", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
@@ -17,7 +43,7 @@ describe("folder navigation", () => {
     await screen.findByRole("tree", { name: "Files and folders" });
 
     await user.click(screen.getByRole("button", { name: "Open Ideas folder" }));
-    expect(await screen.findByRole("region", { name: "File system" })).toBeInTheDocument();
+    expect(await findFileSystem()).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Current location" })).not.toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "File path" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Ideas", level: 1 })).toBeInTheDocument();
@@ -84,7 +110,7 @@ describe("folder navigation", () => {
     await user.click(within(fileRow).getByRole("button", { name: "Actions for sheet-source.png" }));
     await user.click(within(screen.getByRole("menu", { name: "sheet-source.png actions" })).getByRole("menuitem", { name: "Go to File" }));
 
-    expect(await screen.findByRole("region", { name: "File system" })).toBeInTheDocument();
+    expect(await findFileSystem()).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Imported Material", level: 1 })).toBeInTheDocument();
     expect(screen.getByTestId(/explorer-file-/)).toHaveClass("selected");
     expect(screen.queryByRole("button", { name: /Link from .*folder/i })).not.toBeInTheDocument();
@@ -106,7 +132,7 @@ describe("folder navigation", () => {
     render(<Workspace />);
     await openSidebar(user);
     await user.click(screen.getByRole("button", { name: "All Folders" }));
-    const explorer = await screen.findByRole("region", { name: "File system" });
+    const explorer = await findFileSystem();
     expect(screen.getByRole("heading", { name: "All folders", level: 1 })).toBeInTheDocument();
     expect(within(explorer).getByRole("gridcell", { name: "Knowledge systems" })).toBeInTheDocument();
 
@@ -131,7 +157,7 @@ describe("folder navigation", () => {
       new File(["b"], "batch-b.txt", { type: "text/plain" }),
     ]);
     await user.click(screen.getByRole("button", { name: "All Folders" }));
-    const explorer = await screen.findByRole("region", { name: "File system" });
+    const explorer = await findFileSystem();
     await user.click(within(explorer).getByRole("button", { name: "All files" }));
 
     fireEvent.click(within(explorer).getByRole("gridcell", { name: "batch-a.txt" }), { ctrlKey: true });
@@ -156,7 +182,7 @@ describe("folder navigation", () => {
       new File(["b"], "folder-batch-b.txt", { type: "text/plain" }),
     ]);
     await user.click(screen.getByRole("button", { name: "All Folders" }));
-    const explorer = await screen.findByRole("region", { name: "File system" });
+    const explorer = await findFileSystem();
     await user.click(within(screen.getByRole("complementary", { name: "File locations" })).getByRole("button", { name: /Imported Material/ }));
     expect(await screen.findByRole("heading", { name: "Imported Material", level: 1 })).toBeInTheDocument();
 
@@ -177,7 +203,7 @@ describe("folder navigation", () => {
     render(<Workspace />);
     await openSidebar(user);
     await user.click(screen.getByRole("button", { name: "All Folders" }));
-    const explorer = await screen.findByRole("region", { name: "File system" });
+    const explorer = await findFileSystem();
     await user.click(within(explorer).getByRole("button", { name: "All notes & canvases" }));
     await user.click(within(explorer).getByRole("button", { name: "Link from A system for connected thought" }));
     const picker = await screen.findByRole("dialog", { name: "Choose a destination" });
@@ -201,7 +227,7 @@ describe("folder navigation", () => {
     await user.click(await screen.findByRole("button", { name: /Place as a separate element/ }));
     await user.click(screen.getByRole("button", { name: "Workspace menu" }));
     await user.click(screen.getByRole("menuitem", { name: "File system" }));
-    const explorer = await screen.findByRole("region", { name: "File system" });
+    const explorer = await findFileSystem();
     await user.click(within(explorer).getByRole("button", { name: "All files" }));
 
     await user.click(within(explorer).getByRole("button", { name: "Link from opened-source.png" }));
@@ -221,7 +247,7 @@ describe("folder navigation", () => {
     render(<Workspace />);
     await user.click(screen.getByRole("button", { name: "Workspace menu" }));
     await user.click(screen.getByRole("menuitem", { name: "File system" }));
-    const explorer = await screen.findByRole("region", { name: "File system" });
+    const explorer = await findFileSystem();
     await user.click(within(explorer).getByRole("button", { name: "All notes & canvases" }));
 
     await user.click(within(explorer).getByRole("button", { name: "Link from A system for connected thought" }));

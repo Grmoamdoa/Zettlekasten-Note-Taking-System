@@ -1,5 +1,33 @@
 # Template-aware text layout implementation plan
 
+## Active extension: selectable repeated-row text blocks
+
+- [x] Define repeated-row compatibility using shared column edges, stable vertical pitch, and a minimum three-row run
+- [x] Expose Individual fields and Text blocks before local analysis review
+- [x] Convert compatible suggestion runs into fixed multiline blocks with measured line spacing
+- [x] Preserve raw individual suggestions as the default and leave isolated/irregular fields unchanged
+- [x] Verify exact three-block grouping for the supplied planner: 16 Hourly, 16 To Do, and 14 Daily rows
+- [x] Verify realistic multiline typing, baseline alignment, overflow behavior, save/apply/reload, and browser zoom
+
+This mode is an alternate interpretation of the same local detector output,
+not a second detector. Individual fields suit forms, checklists, and tabbed
+entry. Text blocks suit ruled journals and planners where Enter should advance
+to the next printed row. Grouping remains deterministic and reviewable; saved
+layouts retain ordinary canonical field geometry.
+
+Completed on 2026-08-10. The selector is present in both import-time and active
+page suggestion flows. The real planner groups to exactly three reviewed
+fields, the simple ruled template groups to one field, and deliberately
+ambiguous dense/irregular fixtures stay unmerged. Grouped layouts survive
+save, apply, reapply, and reload without changing their canonical geometry.
+
+The in-app acceptance pass entered 16 real hourly lines, 16 real to-do lines,
+and 14 journal entries. Every text row tracked its printed line at 50%, 78%,
+100%, 150%, and 200% zoom, with no clipping state or persistence loss. The
+saved browser layout was updated to v2 with the final-row descender allowance.
+The final build, 325-test suite, TypeScript, lint, and real-fixture overlay
+rendering all passed.
+
 ## Objective
 
 Make text placement over built-in and imported notebook templates fast, precise, reusable, and optionally assisted by local template analysis. A user must be able to:
@@ -254,6 +282,77 @@ Analysis runs only when requested or during an explicitly chosen import workflow
 
 ## Required tests
 
+### Rendered text-fit follow-up (completed 2026-08-10)
+
+The exact geometry detector can place a field correctly while the rich-text
+content inside that fixed rectangle still clips. Live planner typing exposed
+that the generic text-block border/padding plus the earlier 17px, 1.6-leading,
+8px-vertical-padding defaults exceed the usable height of the planner's short
+rows. The follow-up must centralize the usable-height calculation, make
+single-line fields non-wrapping, fit automatic typography without changing the
+field rectangle, surface physically impossible content instead of silently
+losing it, and render designer previews through the same contract as notebook
+instances. Authored HTML and customized geometry remain protected.
+
+The completed implementation derives new field typography from the nested
+editor's usable height, makes automatic fixed fields shrink rather than clip,
+uniformly scales their padding, prevents single-line descendants from creating
+anonymous wrapped rows, and remeasures after font/viewport/content changes.
+The designer uses the same static first-line fit guard and visibly flags an
+impossible custom style. Exact legacy automatic defaults upgrade on load only
+when the instance still matches its stored snapshot; authored HTML remains
+unchanged and customized instances are skipped.
+
+The real planner retained 46 exact rectangles and seven authored values with
+zero horizontal or vertical overflow at 50/78/100/150/200% zoom and after
+reload. Focused text/layout/planner coverage passed 127/127 before the final
+gate; final verification passed the production build, 2/2 rendered smoke
+checks, 322/322 Vitest tests across 28 files, TypeScript, and the real-template
+overlay generator. ESLint has zero errors and six pre-existing warnings in the
+isolated navigation-trace prototype.
+
+### Exact visual-geometry hardening (completed 2026-08-10)
+
+The earlier synthetic raster tests are necessary but not sufficient for an
+exact imported-template match. The detector and acceptance suite must also:
+
+- preserve every meaningful horizontal and vertical run on a scanline instead
+  of keeping only the longest segment;
+- support page-edge/full-span rules, adjacent writing regions, partial-height
+  dividers, merged rows, line thickness, antialiasing, color, and small gaps;
+- infer bounded cells from the local line topology of each row band rather than
+  assuming one global left/right rectangle;
+- compare detected and annotated rectangles in source-pixel space, requiring
+  zero missing fields, zero extras, and no more than one pixel of error on any
+  edge for the controlled fixtures;
+- cover simple underline/box/ruled/table fixtures and the supplied mixed planner
+  topology (hourly, to-do, and daily writing regions) at multiple raster scales;
+- render a diagnostic overlay so geometry failures are visually inspectable in
+  addition to being numerically asserted.
+
+Implementation and focused acceptance evidence now satisfy those detector
+requirements. The exact supplied 1920 × 2160 PNG is a committed fixture and
+returns 46/46 annotated fields with no extras. Simple ruled, merged-cell,
+dense 16-column, colored/antialiased, and real fillable/vector PDF fixtures use
+the same strict comparison. Original and 1440 × 1620, 1244 × 1400, and
+960 × 1080 resamples retain equivalent canonical geometry.
+
+The end-to-end acceptance boundary also includes the rendered field instance,
+not just the designer overlay. Layout-backed text blocks explicitly retain
+their saved minimum height, never auto-grow past a fixed template rectangle,
+and use clipped overflow for new automatic suggestions. The notebook page
+frame is an outline rather than a layout-affecting border, so the stretched
+bitmap and its 820 × 1060 field coordinate space share the exact same origin.
+Live import, review, save, apply, IndexedDB reload, and 50/78/100/150/200%
+zoom checks retained all 46 fields; worst edge error was 0.025 screen pixels
+at 200%, attributable only to browser subpixel rounding.
+
+The exact-match fixtures and live workflow pass. The final repository gate also
+passes: production build, 2/2 rendered smoke checks, 319/319 Vitest tests across
+28 files, TypeScript, and `git diff --check`. ESLint reports zero errors and the
+same six pre-existing unused-variable warnings in the isolated navigation-trace
+prototype.
+
 ### Pure/model tests
 
 - Schema migration preserves existing documents byte-equivalently where fields are absent.
@@ -303,6 +402,34 @@ The feature is complete only when all of the following are evidenced in the curr
 - Existing functionality has no unresolved regression.
 - Focused and complete automated checks pass: production build, rendered smoke checks, all Vitest tests, TypeScript, and ESLint.
 - Every acceptance scenario above has direct in-app or rendered user-upload integration evidence recorded in `PROJECT_PLAN.md`; any native automation limitation is stated explicitly.
+
+## Exact visual-geometry completion audit — 2026-08-10
+
+- The user's original 1920 × 2160 planner is committed byte-for-byte with its
+  SHA-256 checksum asserted. Production analysis returns exactly 46 intended
+  fields: 16 hourly, 16 to-do, and 14 daily, with zero missing fields, zero
+  extras, and line-centered source edges inside the strict fixture tolerance.
+- The permanent real-template pack covers simple rules, merged boxes, a dense
+  16-column grid, colored/antialiased rules, the complex planner, and a real
+  fillable/vector PDF. Synthetic contracts separately exercise broken strokes,
+  page edges, T-junctions, top-of-page writing rows, and resampling invariance.
+- The planner passes at its original resolution and at 1440 × 1620,
+  1244 × 1400, and 960 × 1080 with equivalent canonical geometry. Diagnostic
+  overlays are regenerated by `npm run test:template-visual` and fail on any
+  missing or unexpected field.
+- Live browser verification used the real file chooser and production worker,
+  reviewed all 46 suggestions, saved and applied the layout, then reloaded the
+  46 instances from IndexedDB without drift or duplication. Measurements at
+  50%, 78%, 100%, 150%, and 200% zoom showed a maximum 0.025-screen-pixel edge
+  discrepancy, attributable to subpixel rounding.
+- End-to-end inspection exposed and corrected two render-path defects that
+  detector-only tests could not catch: the generic 60px text minimum/auto-grow
+  no longer expands fixed template fields, and the page border no longer shifts
+  the bitmap origin away from the canonical field origin.
+- Final verification passed the production build, 2/2 rendered smoke checks,
+  319/319 Vitest tests across 28 files, TypeScript, and `git diff --check`.
+  ESLint has zero errors; its six warnings predate this work and remain isolated
+  to the navigation-trace prototype.
 
 ## Completion audit — 2026-07-14
 

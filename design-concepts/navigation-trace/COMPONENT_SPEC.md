@@ -38,7 +38,7 @@ The directory bar deliberately restores the existing `current-breadcrumb-referen
 | Linked ancestors | Blue Link icon plus label, in the same order as `current-breadcrumb-reference.png` |
 | Route control | Circular List Tree control at the far end; visible saved-link count; opens the current-path panel |
 | Current item | Graphite, semibold, truncating; never removed |
-| Current page | Cobalt, truncating; never removed |
+| Current page | Cobalt, truncating; never removed; uses `Page N` when its title exactly matches the current item |
 
 Saved ancestors render as the established blue linked crumbs on full desktop widths. The current-path panel extends that bar; it does not replace its familiar location and saved-ancestor scan.
 

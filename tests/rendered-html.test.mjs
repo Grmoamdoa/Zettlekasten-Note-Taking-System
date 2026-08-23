@@ -34,8 +34,9 @@ test("server-renders the Lattice workspace", async () => {
 });
 
 test("keeps the complete local-first V1 capabilities wired", async () => {
-  const [workspace, model, storage, page, layout, packageJson, hosting, styles] = await Promise.all([
+  const [workspace, applicationSettings, model, storage, page, layout, packageJson, hosting, styles] = await Promise.all([
     readFile(new URL("../app/workspace.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/application-settings.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/workspace-model.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/workspace-storage.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
@@ -73,19 +74,31 @@ test("keeps the complete local-first V1 capabilities wired", async () => {
   assert.match(styles, /\.dashboard-workspace \{[^}]*background:\s*var\(--paper\)/s);
   assert.match(styles, /\.format-button \{[^}]*display:\s*grid;[^}]*place-items:\s*center;[^}]*padding:\s*0;[^}]*line-height:\s*1;/s);
   assert.match(styles, /\.format-button svg \{[^}]*display:\s*block;/s);
+  assert.match(styles, /\.text-align-control \{[^}]*display:\s*inline-flex;[^}]*border:\s*1px solid var\(--line\);/s);
   assert.match(styles, /\.rich-editor ul, \.rich-editor ol \{[^}]*padding-inline-start:[^}]*list-style-position:\s*outside;/s);
   assert.match(styles, /\.rich-editor ul \{[^}]*list-style-type:\s*disc;/s);
   assert.match(styles, /\.rich-editor ol \{[^}]*list-style-type:\s*decimal;/s);
   assert.match(styles, /\.rich-editor li \{[^}]*min-height:\s*1\.2em;/s);
+  assert.match(styles, /\.note-block \{[^}]*min-height:\s*32px;/s);
+  assert.match(styles, /\.note-block\.primitive-shape \{[^}]*min-height:\s*60px;/s);
   assert.match(styles, /\.dashboard-lead-grid \{[^}]*grid-template-columns:/s);
   assert.match(styles, /@media \(max-width:\s*1100px\)[\s\S]*\.dashboard-library-grid/s);
   assert.match(styles, /--link:\s*#2463d4/);
   assert.match(styles, /\.pdf-peek-preview \.pdf-canvas-wrap canvas \{[^}]*width:\s*100%;[^}]*height:\s*100%;[^}]*object-fit:\s*cover/s);
   assert.match(styles, /\.link-peek-media \{[^}]*overflow:\s*auto;[^}]*overscroll-behavior:\s*contain/s);
+  assert.match(styles, /\.link-peek-resize-handle \{[^}]*width:\s*28px;[^}]*display:\s*grid;[^}]*cursor:\s*nwse-resize;/s);
+  assert.match(workspace, /className="link-peek-resize-handle"[^>]*><MoveDiagonal2 size=\{14\}/s);
   assert.match(styles, /\.path-dialog \.path-scroll \{[^}]*overflow-y:\s*auto;[^}]*overflow-x:\s*hidden/s);
   assert.match(styles, /\.path-dialog \.weave-list \{[^}]*max-height:\s*none;[^}]*overflow:\s*visible/s);
   assert.match(styles, /\.path-dialog\.production-path-rail \.location-slot::before, \.path-dialog\.production-path-rail \.route-slot::before \{[^}]*display:\s*none/s);
-  assert.match(styles, /\.path-dialog\.navigation-trace-popover\.production-path-rail\.is-single-trail\s*\{[^}]*grid-template-rows:\s*auto minmax\(0,1fr\)/s);
+  assert.match(styles, /\.path-dialog\.navigation-trace-popover\.production-path-rail\.is-single-trail\s*\{[^}]*height:\s*auto;[^}]*grid-template-rows:\s*auto minmax\(0,1fr\)/s);
+  assert.match(styles, /\.path-dialog\.navigation-trace-popover\.production-path-rail\.is-compact-trail\s*\{[^}]*width:\s*min\(540px,[^}]*grid-template-rows:\s*auto auto;/s);
+  assert.match(styles, /\.path-dialog\.production-path-rail\.is-compact-trail \.lane-headings\s*\{[^}]*display:\s*none;/s);
+  assert.match(styles, /\.path-dialog\.navigation-trace-popover\.production-path-rail\.is-single-trail \.production-rail-list\s*\{[^}]*padding:\s*8px 0 22px;/s);
+  assert.match(styles, /\.path-dialog\.production-path-rail \.lane-headings\s*\{[^}]*--path-heading-icon-size:\s*15\.6px;[^}]*font-size:\s*10\.8px;/s);
+  assert.match(styles, /\.path-dialog\.production-path-rail \.lane-headings span:first-child\s*\{[^}]*left:\s*calc\(var\(--production-filesystem-x\) - var\(--path-heading-icon-size\) \/ 2\)/s);
+  assert.match(styles, /\.path-dialog\.production-path-rail \.lane-headings span:last-child\s*\{[^}]*left:\s*calc\(var\(--production-saved-x\) - var\(--path-heading-icon-size\) \/ 2\)/s);
+  assert.match(styles, /\.path-dialog\.production-path-rail \.attachment-bridge::before\s*\{[^}]*display:\s*none/s);
   assert.match(styles, /\.path-dialog\.production-path-rail \.production-saved-station\s*\{[^}]*width:\s*calc\(100% \+ var\(--production-saved-node-size\) \/ 2\)/s);
   assert.match(styles, /\.path-dialog\.production-path-rail \.production-saved-station \.station-copy strong\s*\{[^}]*overflow-wrap:\s*anywhere[^}]*white-space:\s*normal/s);
   assert.match(styles, /\.production-path-rail \.station-copy \.station-page-number\s*\{[^}]*color:\s*#777[^}]*font-size:\s*10px/s);
@@ -106,7 +119,7 @@ test("keeps the complete local-first V1 capabilities wired", async () => {
   assert.match(styles, /\.workspace-menu button \{[^}]*height:\s*var\(--ui-menu-item-height\);[^}]*font-size:\s*var\(--ui-label-size\);/s);
   assert.match(styles, /\.topbar\.is-menu-open \{[^}]*width:\s*var\(--ui-menu-width\);[^}]*max-height:\s*calc\(100dvh - 40px\);[^}]*overflow-y:\s*auto;/s);
   assert.match(styles, /\.topbar > \.menu-button \{[^}]*position:\s*absolute;[^}]*top:\s*0;[^}]*right:\s*0;/s);
-  assert.match(styles, /\.topbar\.is-menu-open > \.top-actions \{[^}]*margin-left:\s*auto;[^}]*padding-right:\s*var\(--ui-topbar-button-size\);/s);
+  assert.match(styles, /\.topbar\.is-menu-open > \.top-actions \{[^}]*margin-left:\s*auto;[^}]*padding-right:\s*var\(--ui-topbar-button-size\);[^}]*opacity:\s*1;[^}]*transition:\s*none;/s);
   assert.doesNotMatch(styles, /\.topbar\.is-menu-open > \.top-actions::after/);
   assert.match(styles, /\.topbar > \.menu-button:hover \{[^}]*background:\s*transparent;/s);
   assert.match(styles, /\.topbar > \.menu-button:focus-visible \{[^}]*outline-offset:\s*-4px;[^}]*border-radius:\s*999px;/s);
@@ -151,10 +164,48 @@ test("keeps the complete local-first V1 capabilities wired", async () => {
   assert.match(styles, /\.mode-notebook \.page-filmstrip\.is-proximity-visible, \.mode-notebook \.page-filmstrip:focus-within \{[^}]*pointer-events:\s*none;/s);
   assert.match(styles, /\.page-filmstrip \.filmstrip-page, \.page-filmstrip \.filmstrip-navigation button \{[^}]*pointer-events:\s*auto;/s);
   assert.match(styles, /\.page-stage\.has-bitmap-template \{[^}]*background-size:\s*100% 100%;[^}]*background-position:\s*left top;[^}]*background-repeat:\s*no-repeat;/s);
-  assert.match(workspace, /<main className="app-shell" data-ui-size=\{uiSize\}/s);
+  assert.match(workspace, /<main className="app-shell" data-ui-size=\{uiSize\} data-theme=\{colorTheme\}/s);
   assert.match(workspace, /className="[^"]*ui-chrome[^"]*"/s);
   assert.match(styles, /\.app-shell\[data-ui-size="compact"\]\s*\{[\s\S]*--ui-topbar-size:\s*36px;[\s\S]*--ui-label-size:\s*8px;[\s\S]*--ui-menu-item-height:\s*25px;/s);
   assert.match(styles, /\.app-shell\[data-ui-size="large"\]\s*\{[\s\S]*--ui-topbar-size:\s*52px;[\s\S]*--ui-label-size:\s*16\.25px;[\s\S]*--ui-menu-width:\s*242px;[\s\S]*--ui-menu-item-height:\s*41px;/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\]\s*\{[\s\S]*--ink:\s*#f1f2f4;[\s\S]*--paper:\s*#17181b;[\s\S]*color-scheme:\s*dark;/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.page-stage\s*\{[^}]*--ink:\s*#171717;[^}]*--link:\s*#2463d4;/s);
+  assert.match(workspace, /colorTheme === "dark" && !activePage\.backgroundAssetId \? "dark-page" : ""/s);
+  assert.match(workspace, /\["#2d4058", "#000", "#000000", "#111", "#111111", "#171717", "#242424"\]\.includes\(stroke\.color\.toLowerCase\(\)\) \? "var\(--default-stroke, #2d4058\)" : stroke\.color/s);
+  assert.match(workspace, /colorTheme === "dark" && color === "#2d4058" \? "#f1f2f4" : color/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.page-stage\.dark-page,[\s\S]*--default-stroke:\s*#f1f2f4;[\s\S]*background-color:\s*#1b1e23;/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.page-stage\.dark-page \.shape-primitive \{\s*color:\s*#f1f2f4;/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.brush-popover \{[^}]*background:\s*#25282d;/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.link-peek \{[^}]*border-color:\s*#454951;[^}]*color:\s*var\(--ink\);[^}]*background:\s*#202227;/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.focus-preview-page\.dark-page \{[^}]*color:\s*#e2e4e8;[^}]*background-color:\s*#1b1e23;/s);
+  assert.match(workspace, /darkMode=\{colorTheme === "dark"\}/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.page-stage\.dark-page \.rich-editor::selection,[^}]*background:\s*rgba\(130,173,255,\.38\);/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.page-stage\.dark-page \.rich-editor \{[^}]*caret-color:\s*#fff;/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.bottom-history \.history-bauble:disabled \{[^}]*color:\s*#7f858f;[^}]*background:\s*#25282d;[^}]*opacity:\s*1;/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.bottom-navigation \.breadcrumbs > svg \{[^}]*color:\s*var\(--ink-soft\);/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.bottom-navigation \.breadcrumbs button \{[^}]*color:\s*var\(--ink\);/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.explorer-pathbar nav button\.current \{[^}]*color:\s*var\(--ink\);[^}]*background:\s*#2b2e34;/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.explorer-view-toggle \{[^}]*border-color:\s*var\(--line\);[^}]*background:\s*#25282d;/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.explorer-view-toggle button\.active \{[^}]*color:\s*var\(--ink\);[^}]*background:\s*#303744;/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.clear-workspace-icon \{[^}]*color:\s*#ef9187;[^}]*background:\s*#3b2527;/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.clear-workspace-details \{[^}]*border-color:\s*#56363a;[^}]*color:\s*#d6b6b2;[^}]*background:\s*#2b2326;/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.clear-workspace-details strong \{[^}]*color:\s*#ffaaa1;/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.clear-workspace-error \{[^}]*color:\s*#ffaaa1;[^}]*background:\s*#3b2527;/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.workspace-menu button \{[^}]*color:\s*var\(--ink\);/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] :is\(\.folder-row \.explorer-name strong,[^}]*\) \{[^}]*color:\s*var\(--ink\);/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.inspector-heading \{[^}]*color:\s*var\(--ink-soft\);/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.explorer-action-menu button \{[^}]*color:\s*var\(--ink\);/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] :is\(\.zoom-trigger, \.zoom-popover\) \{[^}]*color:\s*var\(--ink\);[^}]*background:\s*#25282d;/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] :is\(\.command-drag-handle, \.command-collapse, \.commandbar select, \.font-size-control, \.font-size-control input\) \{[^}]*color:\s*var\(--ink\);/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.commandbar select option \{[^}]*color-scheme:\s*dark;[^}]*color:\s*var\(--ink\);[^}]*-webkit-text-fill-color:\s*var\(--ink\);[^}]*background:\s*#25282d;/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.commandbar \.format-button:disabled \{[^}]*color:\s*var\(--ink\);[^}]*opacity:\s*1;/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.left-panel :is\([^}]*\.side-tabs button,[^}]*\.workspace-locations button,[^}]*\.note-row small,[^}]*\.search-results small,[^}]*\.explorer-name small,[^}]*\) \{\s*color:\s*var\(--ink\);\s*\}/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.left-panel \.workspace-sheet-search input::placeholder \{\s*color:\s*var\(--ink\);\s*opacity:\s*1;/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.navigation-trace-trigger \{[^}]*border-color:\s*var\(--line\)\s*!important;[^}]*color:\s*var\(--ink\)\s*!important;[^}]*background:\s*#25282d\s*!important;/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.path-dialog :is\(\.route-selector, \.lane-headings, \.production-rail-stage, \.production-rail-stage-scroll\) \{[^}]*border-color:\s*var\(--line\);[^}]*background:\s*#202329;/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.path-dialog :is\(\.production-location-copy strong, \.production-location-association \.location-copy strong, \.production-saved-station \.station-copy strong\) \{\s*color:\s*var\(--ink\);/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.path-dialog\.production-path-rail \.weave-station\.is-current \.production-saved-station \.station-copy strong \{\s*color:\s*var\(--ink\);/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.path-dialog \.production-saved-station > \.icon \{[^}]*color:\s*var\(--link\);[^}]*background:\s*#25282d;/s);
   assert.doesNotMatch(styles, /\.app-shell[^{}]*\{[^{}]*\b(?:zoom|transform)\s*:/s);
   assert.doesNotMatch(styles, /\.rich-editor[^{}]*\{[^{}]*var\(--ui-/s);
   assert.doesNotMatch(styles, /\.canvas-world[^{}]*\{[^{}]*var\(--ui-/s);
@@ -163,4 +214,20 @@ test("keeps the complete local-first V1 capabilities wired", async () => {
   assert.match(styles, /\.ui-chrome \.dashboard-panel \{[^}]*padding:\s*var\(--ui-dashboard-panel-padding\)/s);
   assert.match(styles, /\.topbar \.icon-button > svg, \.topbar \.menu-button > svg \{[^}]*width:\s*var\(--ui-topbar-icon-size\);[^}]*height:\s*var\(--ui-topbar-icon-size\)/s);
   assert.match(styles, /\.application-settings-size-card\.active:focus-visible \{[^}]*outline:\s*1px solid #777;[^}]*outline-offset:\s*2px;/s);
+  assert.match(styles, /\.application-settings-modal \{[^}]*width:\s*min\(1080px, calc\(100vw - 32px\)\);[^}]*height:\s*min\(690px, calc\(100vh - 32px\)\);/s);
+  assert.match(styles, /#settings-panel-interface \{[^}]*width:\s*min\(720px, 100%\);/s);
+  assert.doesNotMatch(styles, /\.application-settings-modal\.is-toolbar-settings/);
+  assert.doesNotMatch(applicationSettings, /is-toolbar-settings/);
+  assert.match(styles, /\.application-settings-toolbar-control:has\(input:checked\) \{[^}]*border-color:\s*#b9c9df;[^}]*background:\s*#eef3fa;/s);
+  assert.match(styles, /\.application-settings-toolbar-control:has\(input:focus-visible\) \{[^}]*outline:\s*2px solid var\(--focus-ring\);[^}]*outline-offset:\s*2px;/s);
+  assert.match(styles, /\.application-settings-toolbar-control input \{[^}]*position:\s*absolute;[^}]*width:\s*1px;[^}]*clip-path:\s*inset\(50%\);/s);
+  assert.match(styles, /\.app-shell\[data-theme="dark"\] \.application-settings-toolbar-control:has\(input:checked\) \{[^}]*border-color:\s*#526078;[^}]*background:\s*#303744;/s);
+  assert.doesNotMatch(styles, /\.application-settings-toolbar-control:has\(input:checked\) \{[^}]*box-shadow:\s*inset/s);
+  assert.match(applicationSettings, /className="commandbar application-settings-toolbar-preview-bar"/);
+  assert.match(applicationSettings, /className="commandbar-content"/);
+  assert.match(applicationSettings, /className="command-divider"/);
+  assert.match(applicationSettings, /className="font-size-control"/);
+  assert.match(applicationSettings, /className="color-control"/);
+  assert.doesNotMatch(styles, /\.application-settings-toolbar-preview-bar[^}]*background:/s);
+  assert.match(styles, /\.application-settings-toolbar-preview-bar\.commandbar \{[^}]*position:\s*absolute;[^}]*inset:\s*50% auto auto 50%;[^}]*transform:\s*translate\(-50%, -50%\);/s);
 });

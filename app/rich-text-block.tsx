@@ -212,6 +212,29 @@ const authoredRenderedBottom = (editor: HTMLDivElement) => {
   return bottom > 0 ? Math.max(editor.clientHeight, Math.ceil(bottom)) : editor.clientHeight;
 };
 
+/** Actual glyph/empty-row extent for fixed clip fields; scrollHeight includes
+ * the unused tail of the final large line box and would report false overflow
+ * on text that is fully visible above the last printed rule. */
+const authoredVisibleBottom = (editor: HTMLDivElement) => {
+  const editorRect = editor.getBoundingClientRect();
+  const scaleY = editor.clientHeight > 0 && editorRect.height > 0 ? editorRect.height / editor.clientHeight : 1;
+  let bottom = 0;
+  const record = (rect: DOMRect | ClientRect) => {
+    if (rect.height <= 0 || rect.width <= 0) return;
+    bottom = Math.max(bottom, (rect.bottom - editorRect.top) / scaleY);
+  };
+  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    if (node.parentElement?.closest("[data-wrap-exclusion]")) continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const rects = typeof range.getClientRects === "function" ? range.getClientRects() : [];
+    for (const rect of Array.from(rects)) record(rect);
+  }
+  editor.querySelectorAll<HTMLElement>("div:empty, p:empty, li:empty, br").forEach((node) => record(node.getBoundingClientRect()));
+  return bottom > 0 ? Math.ceil(bottom) : editor.scrollHeight;
+};
+
 export function RichTextBlock({ id, html, label, className, onChange, onFocus, onBlur, onLinkActivate, onLinkPressStart, onLinkPressEnd, onLinkPreview, wrapExclusions = [], availableHeight, onHeightRequest, overflow = "grow", placeholder, multiline = true, selectionRestore, onSelectionRestored }: RichTextBlockProps) {
   const editorRef = useRef<HTMLDivElement>(null);
   const heightRequestRef = useRef(onHeightRequest);
@@ -288,28 +311,69 @@ export function RichTextBlock({ id, html, label, className, onChange, onFocus, o
     restoreSelectionOffsets(editor, savedOffsets);
   };
 
-  const measureOverflow = (editor: HTMLDivElement) => {
+  const measureOverflow = (editor: HTMLDivElement, force = false) => {
     if (!availableHeight || editor.clientHeight <= 0) return;
     if (overflow !== "grow") clearScheduledHeightRequest();
-    if (overflow === "shrink") {
-      // Measure at the authored size, then scale only as far as the fixed field
-      // needs, never below 8px. Removing any previous scale first makes repeated
-      // observer passes deterministic.
+    const clearFitStyles = () => {
       editor.style.removeProperty("--field-fit-scale");
-      const baseSize = Number.parseFloat(window.getComputedStyle(editor).fontSize) || 16;
-      const required = Math.max(1, authoredRenderedBottom(editor));
-      const scale = Math.max(8 / baseSize, Math.min(1, availableHeight / required));
-      editor.style.setProperty("--field-fit-scale", String(Math.round(scale * 1000) / 1000));
+      editor.style.removeProperty("--field-fit-padding-top");
+      editor.style.removeProperty("--field-fit-padding-right");
+      editor.style.removeProperty("--field-fit-padding-bottom");
+      editor.style.removeProperty("--field-fit-padding-left");
+    };
+    if (overflow === "shrink") {
+      const boxSignature = `${editor.clientWidth}x${editor.clientHeight}`;
+      if (!force && editor.dataset.fitBox === boxSignature && editor.style.getPropertyValue("--field-fit-scale")) return;
+      // Measure the unscaled browser result, then uniformly fit both text and
+      // editor padding inside the real nested box. Single-line fields include
+      // their horizontal extent; fixed geometry is never enlarged.
+      clearFitStyles();
+      const style = window.getComputedStyle(editor);
+      const baseSize = Number.parseFloat(style.fontSize) || 16;
+      const padding = {
+        top: Number.parseFloat(style.paddingTop) || 0,
+        right: Number.parseFloat(style.paddingRight) || 0,
+        bottom: Number.parseFloat(style.paddingBottom) || 0,
+        left: Number.parseFloat(style.paddingLeft) || 0,
+      };
+      const requiredHeight = Math.max(1, authoredRenderedBottom(editor));
+      const requiredWidth = Math.max(1, editor.scrollWidth);
+      const widthScale = !multiline && editor.clientWidth > 0 ? editor.clientWidth / requiredWidth : 1;
+      const requestedScale = Math.min(1, editor.clientHeight / requiredHeight, widthScale);
+      const minimumScale = Math.min(1, 8 / baseSize);
+      const scale = Math.max(minimumScale, requestedScale);
+      const roundedScale = Math.round(scale * 1000) / 1000;
+      editor.style.setProperty("--field-fit-scale", String(roundedScale));
+      editor.style.setProperty("--field-fit-padding-top", `${Math.round(padding.top * roundedScale * 100) / 100}px`);
+      editor.style.setProperty("--field-fit-padding-right", `${Math.round(padding.right * roundedScale * 100) / 100}px`);
+      editor.style.setProperty("--field-fit-padding-bottom", `${Math.round(padding.bottom * roundedScale * 100) / 100}px`);
+      editor.style.setProperty("--field-fit-padding-left", `${Math.round(padding.left * roundedScale * 100) / 100}px`);
+      const cannotFitReadably = requestedScale + .001 < minimumScale;
+      editor.dataset.fitOverflow = cannotFitReadably ? "true" : "false";
+      editor.dataset.fitBox = boxSignature;
+      if (cannotFitReadably) editor.setAttribute("aria-description", "This fixed writing field contains more text than can fit at the minimum readable size.");
+      else editor.removeAttribute("aria-description");
       editor.scrollTop = 0;
+      editor.scrollLeft = 0;
       return;
     }
-    const measuredBottom = authoredRenderedBottom(editor);
-    editor.style.removeProperty("--field-fit-scale");
+    const measuredBottom = overflow === "clip" ? authoredVisibleBottom(editor) : authoredRenderedBottom(editor);
+    clearFitStyles();
+    delete editor.dataset.fitBox;
+    const clipped = overflow === "clip" && (measuredBottom > editor.clientHeight + 1 || editor.scrollWidth > editor.clientWidth + 1);
+    editor.dataset.fitOverflow = clipped ? "true" : "false";
+    if (clipped) editor.setAttribute("aria-description", "This fixed writing field contains more text than its detected rows can show.");
+    else editor.removeAttribute("aria-description");
     if (measuredBottom <= editor.clientHeight + 1) {
       clearScheduledHeightRequest();
       // Safari scrolls contenteditable elements to the paste caret even after their
       // container grows. Once all content fits, return to the natural top edge so
       // the beginning of the pasted text is not left looking clipped.
+      editor.scrollTop = 0;
+      editor.scrollLeft = 0;
+      return;
+    }
+    if (overflow === "clip") {
       editor.scrollTop = 0;
       editor.scrollLeft = 0;
       return;
@@ -334,7 +398,7 @@ export function RichTextBlock({ id, html, label, className, onChange, onFocus, o
     // empty bullets can collapse until lower rows cannot be clicked.
     ensureEditableListPlaceholders(editor);
     installWrapExclusions(editor);
-    measureOverflow(editor);
+    measureOverflow(editor, true);
     if (selectionRestore && selectionRestore.version !== restoredSelectionVersionRef.current) {
       restoreSelection(editor, selectionRestore);
       restoredSelectionVersionRef.current = selectionRestore.version;
@@ -356,6 +420,21 @@ export function RichTextBlock({ id, html, label, className, onChange, onFocus, o
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [availableHeight, overflow]);
 
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const remeasure = () => measureOverflow(editor, true);
+    const fonts = typeof document !== "undefined" && "fonts" in document ? document.fonts : undefined;
+    fonts?.addEventListener("loadingdone", remeasure);
+    window.addEventListener("resize", remeasure);
+    return () => {
+      fonts?.removeEventListener("loadingdone", remeasure);
+      window.removeEventListener("resize", remeasure);
+    };
+  // Font loading and viewport/device-scale changes can alter real glyph bounds.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [availableHeight, overflow, multiline]);
+
   const publish = () => {
     const editor = editorRef.current;
     if (!editor) return;
@@ -364,7 +443,7 @@ export function RichTextBlock({ id, html, label, className, onChange, onFocus, o
     authored.querySelectorAll("[data-wrap-exclusion]").forEach((node) => node.remove());
     const safeHtml = canonicalRichText(authored.innerHTML);
     onChange(safeHtml);
-    measureOverflow(editor);
+    measureOverflow(editor, true);
   };
 
   const handlePaste = (event: ClipboardEvent<HTMLDivElement>) => {
@@ -454,8 +533,11 @@ export function RichTextBlock({ id, html, label, className, onChange, onFocus, o
       data-editor-id={id}
       className={className}
       data-overflow={overflow}
+      data-multiline={multiline ? "true" : "false"}
       data-placeholder={placeholder}
-      style={{ overflowWrap: "anywhere", wordBreak: "break-word" }}
+      style={multiline
+        ? { overflowWrap: "anywhere", wordBreak: "break-word", whiteSpace: "normal" }
+        : { overflowWrap: "normal", wordBreak: "normal", whiteSpace: "nowrap" }}
       dir="ltr"
       contentEditable
       suppressContentEditableWarning

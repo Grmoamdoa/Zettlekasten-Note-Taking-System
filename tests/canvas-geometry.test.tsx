@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { clampGroupTranslation, clampTransformPositionToBounds, clampTransformToBounds } from "../app/geometry";
+import { clampGroupTranslation, clampTransformPositionToBounds, clampTransformToBounds, resizeDimensionsFromWorldDelta, TEXT_BOX_MINIMUM } from "../app/geometry";
 import { RichTextBlock } from "../app/rich-text-block";
 import { Workspace, workspaceStorage } from "../app/workspace";
 import { starterWorkspace } from "../app/starter-workspace";
@@ -56,6 +56,19 @@ describe("canvas geometry recovery and reflow", () => {
       { x: 500, y: 100, width: 180, height: 80, rotation: 0 },
       { x: 700, y: 100, width: 80, height: 80, rotation: 0 },
     ], { x: 80, y: 0 })).toEqual({ x: 40, y: 0 });
+  });
+
+  it("resizes in rotated local axes and keeps the smaller floor text-only", () => {
+    const rotation = Math.PI / 4;
+    const localDelta = { x: -160, y: -80 };
+    const worldDelta = {
+      x: localDelta.x * Math.cos(rotation) - localDelta.y * Math.sin(rotation),
+      y: localDelta.x * Math.sin(rotation) + localDelta.y * Math.cos(rotation),
+    };
+    const transform = { x: 100, y: 100, width: 200, height: 100, rotation: 45 };
+
+    expect(resizeDimensionsFromWorldDelta(transform, worldDelta, TEXT_BOX_MINIMUM)).toEqual({ width: 40, height: 32 });
+    expect(resizeDimensionsFromWorldDelta(transform, worldDelta)).toEqual({ width: 80, height: 60 });
   });
 
   it("keeps an oversized grow field's complete dimensions while constraining only its moved position", () => {
@@ -330,6 +343,38 @@ describe("canvas geometry recovery and reflow", () => {
 
     await waitFor(() => expect(field).toHaveStyle({ width: "620px", height: "110px" }));
     expect(field.style.getPropertyValue("--field-overflow")).toBe("clip");
+  });
+
+  it("shrinks a rotated small-font text box below the media minimum with compact padding", async () => {
+    const stored = structuredClone(starterWorkspace);
+    const block = stored.notes[0].pages[0].blocks.find((item) => item.id === "block-2")!;
+    Object.assign(block, { width: 100, height: 80, rotation: 45, fontSize: 8 });
+    await workspaceStorage.saveWorkspace(stored);
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    const stage = screen.getByTestId("note-stage");
+    vi.spyOn(stage, "getBoundingClientRect").mockReturnValue(stageRect);
+    const field = screen.getByTestId("object-block-2");
+    const editor = screen.getAllByRole("textbox", { name: "body text block" })[0];
+    fireEvent.focus(editor);
+
+    const resize = field.querySelector<HTMLButtonElement>(".resize-handle")!;
+    const radians = Math.PI / 4;
+    const localDelta = { x: -100, y: -80 };
+    const worldDelta = {
+      x: localDelta.x * Math.cos(radians) - localDelta.y * Math.sin(radians),
+      y: localDelta.x * Math.sin(radians) + localDelta.y * Math.cos(radians),
+    };
+    fireEvent.pointerDown(resize, { pointerId: 44, clientX: 300, clientY: 300 });
+    fireEvent.pointerMove(stage, { pointerId: 44, clientX: 300 + worldDelta.x, clientY: 300 + worldDelta.y, altKey: true });
+    fireEvent.pointerUp(stage, { pointerId: 44, clientX: 300 + worldDelta.x, clientY: 300 + worldDelta.y, altKey: true });
+
+    await waitFor(() => expect(field).toHaveStyle({ width: "40px", height: "32px" }));
+    expect(field).toHaveClass("compact-text-block");
+    expect(field.style.getPropertyValue("--field-padding-top")).toBe("4px");
+    expect(field.style.getPropertyValue("--field-padding-left")).toBe("6px");
   });
 
   it("zooms coarse wheels and trackpad pinches around the pointer without losing rapid events", async () => {

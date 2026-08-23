@@ -3,7 +3,7 @@ import { starterWorkspace } from "../app/starter-workspace";
 import {
   addNotebookTemplate, applyNotebookTemplate, expandNotebookTemplatePages, backlinksFor, commitHistory, createEmptyNote, createFolder, createPage,
   createHistory, createNoteInWorkspace, deriveLinkedNoteTitle, directOutgoingFor, duplicatePage, ensureWorkspaceDefaults, getDefaultFolderId,
-  assignUnassignedNoteOrigins, getFolderName, isWorkspaceDocument, linkedNotePathFor, linkedNotePathsFor, linkedNotesAwaitingContent, migrateLegacyWorkspace, migrateWorkspaceV3, mostActiveNote, moveFile, moveFolder, moveNote, moveWorkspaceItems, newestNotebookTemplates, normalizeNoteTitle, normalizeWebLink, noteActivity, recordNoteEditSession, recordNoteOpen, redoHistory, renameFile,
+  assignUnassignedNoteOrigins, getFolderName, isWorkspaceDocument, linkedNotePathFor, linkedNotePathsFor, linkedNotesAwaitingContent, migrateLegacyWorkspace, migrateWorkspaceV3, mostActiveNote, moveFile, moveFolder, moveNote, moveWorkspaceItems, nameLinkedNote, newestNotebookTemplates, normalizeNoteTitle, normalizeWebLink, noteActivity, recordNoteEditSession, recordNoteOpen, redoHistory, renameFile,
   renamePage, reorderPage, renumberOrdinalPageTitles, restoreTrashItem, trashFile, trashFolder, trashPage, trashWorkspaceItems, undoHistory,
   unlinkWorkspaceLink, unwrapInlineLink, outgoingFor, validateWorkspaceMove, webLinkLabel, WORKSPACE_SCHEMA_VERSION,
 } from "../app/workspace-model";
@@ -53,6 +53,17 @@ describe("workspace model", () => {
     const renamed = renamePage(note.pages[0], "User-chosen <page> name");
     expect(renamed.title).toBe("User-chosen <page> name");
     expect(renamed.blocks.find((block) => block.kind === "title")?.html).toBe("<div>User-chosen &lt;page&gt; name</div>");
+  });
+
+  it("names only an untouched link-created note while keeping its page independently ordinal", () => {
+    const scaffold = createEmptyNote("folder-new-notes", "Untitled note", "notebook", "plain", "Page 1");
+    const linked = nameLinkedNote(scaffold, "A useful backlink phrase");
+    expect(linked.title).toBe("A useful backlink phrase");
+    expect(linked.pages[0].title).toBe("Page 1");
+    expect(linked.pages[0].blocks.find((block) => block.kind === "title")?.html).toBe("<div>Page 1</div>");
+
+    const manuallyNamed = { ...scaffold, title: "Already named by the user" };
+    expect(nameLinkedNote(manuallyNamed, "A different link phrase")).toBe(manuallyNamed);
   });
 
   it("retains ordered and unordered list markup in text block data", () => {

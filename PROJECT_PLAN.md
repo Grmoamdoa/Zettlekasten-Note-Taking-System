@@ -1,5 +1,456 @@
 # Lattice V1 project plan
 
+## Current work: compact paths, text alignment, and snug text boxes
+
+- [x] Give one-station Path Traces a compact presentation without empty lane chrome
+- [x] Add left, center, and right text alignment to the floating toolbar
+- [x] Add text alignment to full/shortened toolbar settings and previews
+- [x] Make rotated resizing follow the text box's local axes
+- [x] Lower only the text-box size floor and tighten padding for compact boxes
+- [x] Complete focused, full-suite, and live-browser verification
+
+One-station traces now omit the redundant lane-heading strip and use a narrower,
+content-sized shell. Every trace depth keeps deliberately generous vertical
+margins, especially beneath the final station row, and the Location and
+Connections headers are 20% larger while their glyphs share the exact x-axes
+of their rail nodes below.
+The formatting toolbar exposes one segmented alignment control backed by the
+existing durable block alignment field; settings treat it as one configurable
+control and migrate existing saved full-toolbar configurations once. Text boxes
+can shrink below the media/shape minimum, use tighter padding only at compact
+heights, and interpret resize movement in their rotated local axes so diagonal
+boxes can be fitted around small text and moved nearer page corners.
+
+Verification completed on 2026-08-22: TypeScript, the production build, both
+rendered server checks, all 353 Vitest tests across 31 files, and ESLint with
+zero errors pass. The rotated-resize regression confirms text can reach a
+40×32px floor while shapes and media retain 80×60px. Live dark-mode browser
+inspection confirmed the compact one-station panel, the working alignment
+segment, and the enabled Text alignment entry and preview in Toolbar settings.
+
+## Current work: clear-workspace dialog dark mode
+
+- [x] Replace the light destructive icon and warning surfaces in dark mode
+- [x] Preserve the dialog's destructive hierarchy with dark red semantic accents
+- [x] Complete focused regression and live-browser verification
+
+The dialog shell already followed the application dark palette, but the
+clear-workspace-specific icon, warning card, and error state retained their
+light-theme pink and white surfaces. Dark-theme overrides now use graphite and
+muted red surfaces with brighter semantic foregrounds, while the neutral
+actions continue to share the standard dark button treatment.
+
+Verification completed on 2026-08-22: the focused rendered-style contract and
+clear-workspace interaction test, TypeScript, ESLint with zero errors, the
+production build, and `git diff --check` pass. Live browser inspection confirmed
+the modal, icon tile, warning card, neutral actions, and destructive action all
+resolve to coordinated dark-mode surfaces and readable foreground colors.
+
+## Current work: repair Path Traces rail layout
+
+- [x] Reproduce the reported four-station trace in the user's live Safari tab
+- [x] Remove the retired connector pseudo-element from the production rail bridge
+- [x] Let single-trail panels size to their content while retaining the viewport cap
+- [x] Add focused CSS-contract regressions
+- [x] Complete type, lint, build, regression, and live-browser verification
+
+The production rail's absolutely positioned transfer bridge still inherited a
+pseudo-element from the retired row-grid renderer. Because that legacy line
+used negative grid-column offsets, it expanded across the full panel and cut
+through the third station in a mixed saved-link/filesystem trace. The mechanical
+SVG is now the only connector renderer. Single-trail panels also use their
+content height instead of reserving the full 700px cap, removing the large empty
+area below short traces while preserving the existing maximum height and
+scrolling behavior for long traces.
+
+Verification completed on 2026-08-22: the production build, both rendered
+server checks, all 349 Vitest tests across 31 files, TypeScript, ESLint with
+zero errors, and `git diff --check` pass. Live Safari verification used the
+exact reported `Smack → unavailable Start writing… → New Notes → Start
+writing…` trace and confirmed that the stray full-width rule is gone, both
+transfer pills remain in place, and the panel closes immediately after the
+provenance message. A separate one-station browser check confirmed content-sized
+height remains active below the existing 700px cap.
+
+## Current work: independent note and page names for linked notes
+
+- [x] Initialize link-created notes with the selected text as the note name and an independent `Page 1` page name
+- [x] Expose independent Note name and Page name controls in Page Settings > Properties
+- [x] Preserve existing note/page data and protect manually renamed notes from automatic relabeling
+- [x] Complete focused regression and build verification
+
+Link-created notebook notes now keep the selected source phrase at note scope,
+while their first page starts at `Page 1`. Properties edits target the note or
+active page independently; existing serialized titles are not migrated.
+The note-name field supports clearing and retyping before committing on blur or
+Enter, while an empty commit restores the durable current name. Verification
+completed on 2026-08-17: the production build, rendered-source checks, all 349
+Vitest tests across 31 files, TypeScript, ESLint with zero errors, and
+`git diff --check` pass.
+
+## Current work: native notebook pages in dark mode
+
+- [x] Give native authored pages a distinct graphite sheet in dark mode
+- [x] Adapt default text, guides, callouts, selection, caret, shapes, and black strokes for contrast
+- [x] Keep linked objects blue without mutating saved drawing or shape colors
+- [x] Preserve imported image and PDF page surfaces in their source colors
+- [x] Mirror native dark pages in sidebar and filmstrip previews
+- [x] Add focused theme-scope regressions and complete build verification
+
+Native notebook pages now use a `#1b1e23` graphite surface inside the darker
+workspace, with a subtle outline and shadow so the page remains visually
+distinct. Default title and body text become soft white, template guides and
+editing states use restrained dark-mode contrast, and default black or near-black
+drawing strokes and shape outlines render soft white only on the dark sheet. Persisted
+workspace colors remain unchanged, custom-colored marks remain authored, and
+lasso-linked objects retain the semantic blue treatment. Imported PNG and PDF
+page backgrounds continue to use their original source appearance. Native page
+thumbnails and filmstrip previews mirror the dark sheet; imported-page previews
+remain unchanged. Production build, the full 348-test Vitest suite, the rendered
+source contract, and live computed-style and visual checks pass on 2026-08-17.
+
+## Current work: clarify duplicate note and page titles
+
+- [x] Preserve separate note and page levels in the directory bar
+- [x] Replace an exactly repeated page title with its live `Page N` ordinal
+- [x] Keep distinct custom page titles unchanged and expose the full page title accessibly
+- [x] Run focused interaction, type, lint, build, and full-suite verification
+
+The directory bar continues to show both the current note and current page as
+separate location levels. When those two titles are identical, the blue page
+segment now shows its current ordinal instead of repeating the same text, for
+example `Start writing… / Page 1`. The full authored page title remains in the
+page segment's accessible name, and reordering or changing pages updates the
+ordinal from the active notebook state. Verification completed on 2026-08-17:
+the focused duplicate/distinct-title interaction regression, TypeScript,
+ESLint, the production build, both rendered-server checks, all 347 Vitest tests
+across 31 files, and `git diff --check` pass.
+
+## Current work: open directory-bar folders in the file system
+
+- [x] Confirm the documented interaction for structural folder crumbs
+- [x] Route note directory-bar folder clicks through the full file-system navigator
+- [x] Preserve Back navigation to the exact originating note
+- [x] Run focused navigation, type, lint, build, and full-suite verification
+
+The navigation specification says the immediate structural folder crumb opens
+that folder and that the directory bar behaves like a conventional filesystem
+path. Production still used an older handler that only revealed the compact
+Workspace sheet and focused its folder row. Folder crumbs now use the canonical
+file-system navigation path, so selecting `New Notes` opens that location in the
+dedicated explorer and records the originating note for Back. Verification
+completed on 2026-08-17: the 12-test focused folder-navigation suite, TypeScript,
+ESLint, the production build, both rendered-server checks, all 346 Vitest tests
+across 31 files, and `git diff --check` pass.
+
+## Current work: complete file explorer dark-mode controls
+
+- [x] Replace the light current-folder breadcrumb treatment in dark mode
+- [x] Restyle the grid/list view switch and its active, hover, and focus states
+- [x] Run focused style regression, type, lint, build, and full-suite verification
+
+The file explorer's main surfaces already followed the application dark palette,
+but two more-specific light-theme rules still won for the current folder in the
+path bar and for the grid/list segmented control. Scoped dark-theme overrides
+now keep both controls within the explorer's graphite palette while retaining a
+clear selected view and accessible pointer and keyboard feedback. Verification
+completed on 2026-08-17: the focused rendered-style checks, TypeScript, ESLint,
+production build, both rendered-server checks, all 345 Vitest tests across 31
+files, and `git diff --check` pass.
+
+## Current work: compact Shape rail
+
+- [x] Add a separate, gapped one-row Shape rail above the existing bottom dock
+- [x] Create circle, square, triangle, and arrow primitives with accessible controls
+- [x] Persist primitive metadata and normalized arrow tail/bend/tip geometry
+- [x] Render and manipulate arrow handles while retaining move, resize, rotate, delete, and link behavior
+- [x] Normalize new shape metadata without changing legacy shape callout blocks
+- [x] Add focused model and interaction coverage
+- [x] Apply semantic link-blue styling to every lasso-linked primitive, including arrows
+- [x] Keep primitive rendering visible and link-blue in Focus Preview and Link Peek
+- [x] Place arrows with two authored endpoints, then pull the stroke to create an optional smooth bend
+- [x] Remove visible link-cue badges from linked primitive shapes while retaining keyboard and pointer activation
+
+Implemented on 2026-08-16 from `design-concepts/shapes/05-gapped-shape-rail.png`.
+The rail is a compact independent rounded rectangle with an 8px gap above the
+existing dock, and only exposes the four approved shape choices. New primitive
+blocks remain first-class page blocks; arrows store local normalized control
+points so their authored geometry scales with resize and follows move/rotation.
+Arrows are placed with two clicks/taps as a straight segment, with a live
+directional preview after the first point. Pulling anywhere along that segment
+creates an optional persisted bend, and large pulls expand the editable arrow
+footprint without moving its authored endpoints. The same pure SVG renderer
+drives authored objects and Focus Preview/Link Peek so primitive geometry does
+not disappear when a link is followed. Lasso-linked primitives now use the
+same semantic blue language as linked rich text while unlinked shapes retain
+their authored styling. Legacy `kind: "shape"` callouts remain rich-text
+blocks and are normalized without conversion. TypeScript, the production
+build, and full-suite verification passed with 345/345 tests; lint has zero
+errors and six existing warnings remain in the navigation-trace prototype.
+
+Arrowhead follow-up on 2026-08-17 replaced the aspect-ratio-sensitive SVG
+marker with a physical-size triangle derived from the final shaft tangent.
+Wide, shallow, tall, reversed, and curved arrows now retain a visible head at
+the correct angle instead of flattening along the horizontal axis. The head
+uses one fixed physical size, so reframing or redirecting the curve changes
+only its rotation rather than shrinking or enlarging it. The visible shaft now
+terminates beneath the opaque head, keeping its rounded tail without allowing
+the final round cap to protrude past the arrow point.
+
+Link-cue follow-up on 2026-08-17 keeps the compact badge on linked text and
+imported content, but removes it from linked circle, square, triangle, and
+arrow blocks. Primitive containers remain keyboard-focusable links with Enter/Space
+activation and Shift+Enter link preview, while semantic blue rendering, lasso
+persistence, and pointer link behavior remain unchanged. Focused shape
+regressions cover the no-badge primitive path and the retained non-primitive
+cue; TypeScript, lint, and the five-test shape suite pass.
+
+## Current work: configurable toolbar controls
+
+- [x] Add a Toolbar page to Application settings
+- [x] Define the optional formatting/action control registry while keeping move and full/shortened controls mandatory
+- [x] Configure the full and shortened toolbar states independently
+- [x] Apply changes immediately and persist them outside workspace documents
+- [x] Replace fixed drag-width assumptions with the toolbar's measured width
+- [x] Add preference normalization, interaction, persistence, accessibility, and toolbar-state regressions
+- [x] Redesign Toolbar settings around a live preview and compact grouped selection tiles
+- [x] Complete the full type, lint, build, regression, and live-server verification
+
+Started on 2026-08-12 after Toolbar became the first explicitly approved
+extension to the Application settings category rail. The full state preserves
+all thirteen existing formatting and action controls by default, while the
+shortened state preserves its former empty optional-control default. Each state
+can now expose any independent subset without removing the mandatory move handle
+or full/shortened switch. Preferences apply immediately, remain device-local,
+and restore after an application remount without entering workspace exports.
+
+Completed on 2026-08-12. The settings rail and the full/shortened selector use
+roving keyboard focus, every control has a state-specific accessible label, and
+the settings dialog retains focus containment after switching away from
+Interface. Invalid or obsolete stored IDs are filtered without losing valid
+choices, while storage denial falls back safely to in-memory behavior. The
+production build, both rendered-server checks, TypeScript, and all 332 tests
+across 29 files passed. ESLint completed with zero errors and the same six
+pre-existing navigation-prototype warnings. The development server responded
+with HTTP 200 and remains available for review at `http://localhost:3000/`.
+Live browser inspection confirmed the dark settings layout, scrollable thirteen-
+control list, immediate shortened-toolbar update, mandatory move/state controls,
+and clean console. The temporary shortened selection was reset to its empty
+default after verification.
+
+Visual polish follow-up on 2026-08-12 replaced the long checkbox ledger with a
+preview-led layout that mirrors the toolbar being configured. Controls are now
+grouped into History, Text, Lists & color, and Links, while each native checkbox
+remains accessible underneath a whole-row selection tile. Selected rows use a
+restrained slate surface and quiet full border rather than a visible form box
+or a sharp one-sided accent;
+the preview and counts update immediately for both full and shortened states.
+The preview is state-bound: changing tabs swaps its mandatory expand/collapse
+symbol and optional controls, and editing one state cannot leak into the other.
+It now shares the production toolbar's control-group map and CSS primitives,
+including native Font, Font size, color, and Line spacing shapes plus the live
+document values and pressed/disabled states, so the preview cannot drift into a
+different divider order, palette, or control vocabulary.
+Preview-only positioning now uses an isolated 50%/50% anchor and symmetric
+translation, keeping both the long Full toolbar and the empty Shortened capsule
+geometrically centered without inheriting the floating toolbar's workspace
+coordinates.
+The Settings shell now keeps the largest 1080 × 690 desktop footprint for every
+category instead of resizing when Toolbar becomes active. Interface cards and
+rows continue to use responsive grids inside that stable frame, while the
+Interface form caps at 720px to preserve card proportions on wide displays.
+The existing tablet and mobile breakpoints retain their viewport-safe
+dimensions, including short landscape screens.
+Live switching confirmed identical dialog edges for Interface and Toolbar at
+the active desktop viewport. The production build, rendered-source contracts,
+TypeScript, all 332 tests, and ESLint with zero errors pass after the change.
+Live browser review confirmed the full, shortened, selected, and empty preview
+states in both light and dark themes at the available compact desktop width.
+The final faithfulness pass compared the preview directly against the live
+toolbar in both themes and matched its centered geometry, native control shapes,
+live labels/values, order, separators, state icon, and disabled/pressed styling.
+The production build, rendered-server checks, TypeScript, CSS contracts, and
+all 332 tests pass; ESLint has zero errors and the same six pre-existing
+navigation-prototype warnings. The development server remains available at
+`http://localhost:3000/`.
+
+Dark-toolbar dropdown follow-up on 2026-08-12 corrected the native Font and
+Line spacing menus, whose white system popup had inherited near-white dark-mode
+option text. Options now declare a matched light-on-dark popup palette, while
+the closed toolbar controls retain their dark styling. Non-preset line spacing
+is labeled `Custom · 1.6` instead of the state-oriented `Current (1.6)`.
+Focused interaction, rendered-style, TypeScript, production build, both
+rendered-server checks, and all 332 tests passed. Live computed-style inspection
+confirmed every popup option resolves to light text on a dark background.
+
+## Current work: application dark mode
+
+- [x] Add a Dark mode control to Settings > Interface
+- [x] Persist the application theme independently of workspace documents
+- [x] Apply a dark palette to application chrome, dialogs, dashboards, file browsing, and navigation surfaces
+- [x] Preserve authored notebook paper, imported templates, PDFs, and document colors
+- [x] Polish hamburger utilities and dark Back, Forward, and directory-bar states
+- [x] Normalize text hierarchy across dark menus, panels, inspectors, and dialogs
+- [x] Complete focused, full-suite, and live-server verification
+
+Started on 2026-08-12. Dark mode follows the existing local application UI-size
+preference model, applies immediately, and restores from local storage after a
+reload. The theme is scoped to the application shell so workspace documents do
+not acquire theme-specific data. Notebook paper and imported content retain
+their authored colors while surrounding controls and workspace surfaces use the
+dark palette.
+
+Completed on 2026-08-12. The native switch is keyboard and screen-reader
+accessible, applies without closing Settings, and restores the selected theme
+after an application remount. Focus containment now includes the appearance
+control. Verification passed TypeScript, the 77-test workspace interaction
+suite, both rendered-server checks, the production build, and all 325 tests
+across 28 files. ESLint completed with zero errors and the same six pre-existing
+prototype warnings. The local development server responded with HTTP 200 at
+`http://localhost:3000/` for live review.
+
+Live follow-up on 2026-08-12 removed the delayed Help-control fade when the
+hamburger menu opens, replaced the disabled Forward button's inherited white
+surface with an explicit dark state, and raised the Back/Forward and directory
+bar text/arrow contrast to match surrounding interface text.
+
+A second live follow-up replaced remaining fixed light-theme greys in submenus
+and panels with dark-mode primary, secondary, and muted foreground tokens.
+Workspace trees, inspectors, tool panels, nested file actions, dialog controls,
+layout review surfaces, and reference-map details now retain clear readable
+text hierarchy on dark surfaces without changing authored document colors.
+The notebook/canvas zoom trigger and its expanded slider/action popover now use
+the same dark panel surface and foreground hierarchy instead of paper white.
+The floating formatting toolbar maps every label and icon, including disabled
+controls, to the same near-white foreground as the rest of the dark interface;
+disabled behavior no longer dims its text.
+The Workspace sheet now applies that same near-white foreground to tabs,
+location links, item labels, metadata, counts, search results, page labels, and
+their control icons instead of retaining grey secondary-text colors.
+The Path Traces trigger in the directory bar now overrides its legacy
+light-theme declarations with a dark surface and near-white icon, including its
+hover and expanded states.
+The Path Traces panel itself now maps its header, sticky lane headings, rail
+stage, numbered nodes, location and connection labels, saved-link nodes,
+transfer pills, status pills, empty-state copy, and footer to a cohesive dark
+palette while preserving the blue active-route distinction.
+Opening Page Settings from the expanded top-bar workspace menu now dismisses
+that menu immediately while opening the inspector.
+
+## Current work: selectable repeated-row text blocks
+
+- [x] Define deterministic repeated-row grouping and baseline rules
+- [x] Add an explicit Individual fields / Text blocks choice to suggestion flows
+- [x] Merge compatible repeated rows without crossing columns or irregular sections
+- [x] Preserve the first detected baseline and use measured row pitch for multiline leading
+- [x] Add real-planner, simple-template, persistence, and UI regressions for both formats
+- [x] Type realistic multiline notes into the real planner and verify rule alignment, clipping, persistence, and multi-zoom rendering
+
+Started on 2026-08-10 after the exact 46-field planner workflow showed a useful
+second authoring pattern: repeated ruled cells can be treated either as
+independent single-line inputs or as one natural multiline writing region.
+Text-block mode will merge only stable vertical runs that share column
+geometry and row pitch. The merged field keeps the detector's original first
+baseline, derives subsequent leading from the measured printed-row pitch, and
+never joins neighboring columns or irregular sections. Individual-field mode
+remains available as the precise form-like option.
+
+Completed on 2026-08-10. Both template import and the page inspector now ask
+whether suggestions should remain individual fields or become text blocks.
+Text-block mode deterministically merges only three-or-more compatible rows,
+retains the first detected text baseline, derives leading from the median
+printed-row pitch, and adds enough transparent bottom chrome to keep the final
+row's descenders visible. Adjacent lanes, two-row tables, and irregular fields
+remain separate.
+
+The byte-identical supplied planner produces three automatic blocks covering
+16 Hourly, 16 To Do, and 14 Daily rows; the simple ruled fixture produces one
+eight-row block, while the dense 16-column and irregular colored fixtures do
+not over-merge. Save/apply/reapply and UI choice paths have permanent tests.
+Live browser acceptance used 46 lines of realistic schedule, task, and journal
+text. All rows aligned at 50%, 78%, 100%, 150%, and 200% zoom with zero line-step
+spread, no overflow warning, and persisted unchanged after reload. The final
+production build, TypeScript, visual overlays, and 325/325 tests passed; ESLint
+reported no errors and only six unrelated pre-existing prototype warnings.
+
+## Current work: clipping-safe suggested-field typography
+
+- [x] Reproduce the default text clipping in the real 46-field planner workflow
+- [x] Centralize height-aware template-field typography defaults
+- [x] Make single-line fields truly single-line and add runtime fit safeguards
+- [x] Render the designer preview through the same typography contract
+- [x] Preserve authored geometry/content while repairing existing automatic layouts
+- [x] Add permanent descender, long-text, font, reload, and multi-zoom regressions
+- [x] Complete focused, full-suite, and live browser verification
+
+Started on 2026-08-10 after live typing exposed a presentation defect that the
+exact field-geometry suite could not detect. The 46 detected rectangles remain
+correct, but a short row's outer block chrome, 8px editor padding, 17px font,
+and 1.6 line height leave less usable height than one rendered line. The fix
+will preserve every field rectangle and authored value while deriving safe
+typography from usable height, enforcing real single-line behavior, and using
+runtime browser measurements as a final non-silent overflow guard.
+
+Completed on 2026-08-10. New automatic fields derive font size, leading, and
+vertical padding from the usable editor height, use fixed-geometry shrink
+instead of silent clipping, and make `multiline: false` a real no-wrap layout
+invariant. The browser remeasures after content, fonts, size, or viewport
+changes, scales padding with text, and exposes an accessible overflow state
+only when content cannot fit at the 8px readability floor. A box signature
+prevents the fit writes from feeding their own `ResizeObserver` loop.
+
+Existing untouched automatic layouts upgrade from the exact former
+17px/1.6/8px-padding preset without changing rectangle geometry or HTML;
+customized instances remain protected. Live verification retained all 46
+planner fields and seven authored entries, including `Planning, quality,
+progress` and a narrow To-do phrase. At 50%, 78%, 100%, 150%, and 200% zoom,
+every populated field reported zero horizontal and vertical overflow; the same
+text, fitted typography, and field count survived a full reload. The final
+`npm test` passed the production build, 2/2 rendered checks, and 322/322 tests
+across 28 files. TypeScript and `npm run test:template-visual` passed; ESLint
+reported zero errors and the same six pre-existing prototype warnings.
+
+## Current work: exact imported-template field geometry
+
+- [x] Audit the existing raster/PDF suggestion pipeline and its synthetic coverage
+- [x] Measure the supplied 1920 × 2160 complex planner and identify the detector's full-span/multi-region failure modes
+- [x] Replace single-run raster scanning with topology-aware line and cell extraction
+- [x] Add strict source-pixel geometry oracles for simple and complex templates
+- [x] Require zero missing/extra fields and at most one source-pixel edge error in visual-overlay comparisons
+- [x] Verify import, review, save/apply, persistence reload, canonical transform, and zoom invariance end to end
+- [x] Run focused and repository-wide type, lint, build, and regression gates
+
+Started on 2026-08-10 from the user-supplied complex planner. The analysis now
+keeps every meaningful run, builds cells from local line topology, supports
+fragmented/T-junction/merged grids, adapts to colored and antialiased rules,
+and reconciles layered PDF form/vector/raster results by authority.
+
+The committed real fixture pack contains the supplied PNG byte-for-byte plus
+simple ruled, boxed/merged, dense 16-column, colored/antialiased PNGs and a
+real fillable/vector PDF. Source-pixel manifests require no missing or extra
+fields and at most one pixel per edge. The supplied planner produces exactly
+46 intended fields (16 hourly, 16 to-do, and 14 daily), excluding its month,
+date, and spacer lanes, at the original resolution and three real resamples.
+Diagnostic overlays have been rendered for every fixture.
+
+Live in-app verification imported the actual planner through the browser file
+chooser and production worker path, reviewed 46 suggestions, saved the layout,
+applied 46 fields, and reloaded them from IndexedDB without geometry drift. It
+also exposed and corrected two downstream rendering errors that detector-only
+tests could not see: layout-backed text boxes no longer inherit the ordinary
+60px minimum or auto-grow beyond their fixed field rectangles, and the page
+frame now uses a non-layout outline so the bitmap and canonical 820 × 1060
+coordinate origin are identical. At 50%, 78%, 100%, 150%, and 200% zoom the
+live browser retained all 46 fields with a worst rendered edge discrepancy of
+0.025 screen pixels (subpixel rounding at 200%).
+
+Completed on 2026-08-10. `npm run test:template-visual` regenerated and
+validated overlays for all six real fixture classes. The final `npm test`
+passed its production build, both rendered-server checks, and 319/319 Vitest
+tests across 28 files. `npx tsc --noEmit` and `git diff --check` passed;
+ESLint completed with zero errors and the same six pre-existing unused-variable
+warnings confined to the navigation-trace prototype.
+
 ## Current work: synchronize the future-tweaks branch
 
 - [x] Bring the complete current `main` history into `codex/ZNTS-Tweaks`
@@ -198,7 +649,7 @@ or clipping.
 - [x] Remove speculative Editor, Canvas, Storage, and Shortcuts entries from production while retaining them in the concept image as future reference
 - [x] Rebuild the Interface preview samples with aligned sidebar marks and control-and-label rows matching Concept A
 - [x] Complete focused tests, full build/render/Vitest gates, lint, and desktop/mobile browser inspection
-- [ ] Add new settings categories only after their scope is explicitly approved
+- [x] Add new settings categories only after their scope is explicitly approved
 
 Implemented on 2026-08-09: Application settings now opens from the hamburger
 utility row as a separate centered dialog. Interface is the only production
@@ -219,6 +670,10 @@ and six existing warnings in the navigation-trace prototype. Browser checks at
 and Large's 15.000px / 14.992px, with equal `scrollWidth` and `clientWidth` and
 no row overflow. The clean Standard desktop capture is saved at
 `settings-standard-desktop.jpg` in this worktree.
+
+Toolbar was explicitly approved on 2026-08-12 as the first additional
+production category. Its scope is limited to selecting the optional controls in
+the full and shortened formatting-toolbar states.
 
 Focus polish follow-up on 2026-08-09: the selected Standard card keeps its
 2px selection border while its keyboard focus state uses a 1px gray outline at
@@ -1819,7 +2274,7 @@ Correction-pass verification on 2026-07-13 passed: the production build, two ser
 - [x] Move notebook page navigation into a horizontal filmstrip while preserving selection, ordering, drag reorder, duplicate, delete, add, restore, and PDF-template behavior
 - [x] Put Select, Text, Draw, Shape, Lasso Link, Import, and Focus in the detached dock; retain every existing tool action and expose formatting contextually
 - [x] Use large editorial serif note typography, restrained warm-neutral chrome, semantic blue only for links, and preserve authored content colors
-- [x] Refine Link Peek into an anchored destination preview with context, Open/Pin/Close, transient hold, keyboard preview, and no navigation before Open/click
+- [x] Refine Link Peek into an anchored destination preview with context, Open/Pin/Close, hold-triggered persistence, keyboard preview, and no navigation before Open/click
 - [x] Integrate Focus mode with the new composition, persistent Back/Forward, visible exit, Escape, and focus return
 - [x] Restyle dashboard, Canvas, dedicated Finder surface, dialogs, and responsive desktop widths into the same visual system
 - [x] Verify opening/closing either sheet does not change note-stage geometry
@@ -1912,3 +2367,48 @@ The Recent notes panel now uses zero-minimum grid tracks, so a narrow sibling la
 Completed on 2026-07-16 with three supervised Luna/High background tasks covering file movement, workspace UI/keyboard behavior, and wrapping geometry. Moving items now keeps the explorer at its current location, filters post-move selection to items still visible there, and no longer carries the opened system folder into a multi-file move. The workspace sheet now has one consolidated Locations section with FileText for All Files and Trash in place, while the redundant Files section and pinned Open File System control are gone. Notebook and canvas zoom share the editable percentage field, Escape performs the full off-page selection reset, and undersized application chrome is one step larger without altering authored content.
 
 Text-wrap exclusions now use the editor content-box origin and ignore authored-empty text blocks, preventing invisible boxes from manufacturing wraps or shifting visible text. Verification passed 114 focused interaction/model tests, TypeScript, ESLint, the production build, both server-render checks, and all 160 Vitest tests across 14 files. The screenshot referenced for any additional unnamed UI removals was not present in the task context, so no screenshot-only controls were guessed at; those would still require the image to be attached again.
+
+### Shapes dock expansion exploration
+
+- [x] Capture the live current notebook surface and proximity-revealed bottom dock as the authoritative visual reference
+- [x] Explore basic shape selection plus direct arrow manipulation through tail, bend, and tip points
+- [x] Correct the initial detached-popover direction so Shapes expands as one continuous dock surface
+- [x] Preserve stacked-drawer and upward-expanding-dock concepts with notes in `design-concepts/shapes`
+- [x] Select a single attached row with circle, square, triangle, and arrow only; omit variants and preview graphics
+- [x] Replace the joined geometry with an independent shape rail separated from the dock by a small gap
+- [x] Confirm the exact production spacing and rail dimensions during implementation
+- [x] Implement shape insertion and persisted shape-specific data without changing existing text-block behavior
+- [x] Add direct manipulation, keyboard/touch behavior, and focused regression coverage
+- [x] Complete visual and production verification
+
+Completed from the 2026-08-16 concept round and its selected
+`05-gapped-shape-rail.png` direction. The production rail is a compact,
+independent row centered above the active Shape control with an 8px gap and
+only circle, square, triangle, and arrow choices. Primitive metadata persists
+without converting legacy shape callouts. Arrows support direct tail, bend,
+tip, and stroke manipulation; every primitive retains move, resize, rotate,
+delete, keyboard activation, and link behavior. The pure SVG renderer is shared
+with Focus Preview, and linked primitives retain semantic blue rendering.
+Focused geometry, interaction, persistence, accessibility, preview, TypeScript,
+lint, build, and full-suite verification are recorded in the completed compact
+Shape rail section earlier in this plan.
+
+### Focus Preview hold and pin persistence correction
+
+- [x] Keep a hold-triggered Focus Preview visible after pointer release so its controls remain usable
+- [x] Preserve a pinned Focus Preview while following links into another note
+- [x] Continue clearing unpinned previews when a link navigation actually occurs
+- [x] Add a regression covering hold release, pinning, and pinned navigation
+- [x] Complete focused interaction, type, lint, production-build, server-render, and full automated verification
+
+Completed on 2026-08-22. Releasing a held link now leaves its Focus Preview open instead of immediately tearing it down. Pinning changes the preview to its persistent dialog state, and link activation only clears a preview when it is still unpinned, so a pinned reference remains available while moving through linked notes. The focused preview regression, 95 surrounding Focus Preview/link/PDF/shape interaction tests, TypeScript, ESLint, the production build, both server-render checks, and all 353 Vitest tests across 31 files passed. ESLint retains six pre-existing unused-variable warnings in the navigation-trace design prototype and reports no errors.
+
+### Focus Preview resize affordance and dark-mode correction
+
+- [x] Replace the hairline corner marks with a clear, accessible resize control
+- [x] Add hover, keyboard-focus, pressed, and dark-mode states for the resize affordance
+- [x] Apply dark-mode styling to the preview shell, header, media stage, zoom controls, copy, footer, and actions
+- [x] Render native note/page previews on their dark authored surface while leaving imported media source treatments intact
+- [x] Add interaction and rendered-style regressions and complete live visual and production verification
+
+Completed on 2026-08-22. Focus Preview now uses a 28×28 diagonal-resize icon button in the top-left header corner with a distinct hit target and clear hover, focus, and pressed feedback. The previous pair of one-pixel pseudo-element strokes is gone. In dark mode, every layer of the preview adopts the graphite application palette; native model-rendered note pages also receive dark page typography, templates, shapes, and attachment treatments, while bitmap and PDF previews retain their source appearance. Live browser review on an isolated local test origin confirmed the grip and complete dark preview visually. TypeScript, ESLint, the focused interaction and rendered-source checks, the production build, both server-render checks, and all 353 Vitest tests across 31 files passed. ESLint reports only the six pre-existing unused-variable warnings in the navigation-trace prototype.

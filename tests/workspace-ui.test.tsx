@@ -4,7 +4,8 @@ import axe from "axe-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Workspace, workspaceStorage } from "../app/workspace";
 import { starterWorkspace } from "../app/starter-workspace";
-import { UI_SIZE_STORAGE_KEY } from "../app/interface-settings";
+import { COLOR_THEME_STORAGE_KEY, UI_SIZE_STORAGE_KEY } from "../app/interface-settings";
+import { TOOLBAR_CONTROLS, TOOLBAR_PREFERENCES_STORAGE_KEY } from "../app/toolbar-settings";
 import { WORKSPACE_LOCATION_STORAGE_KEY } from "../app/workspace-location";
 
 const openSidebar = async (user: ReturnType<typeof userEvent.setup>) => {
@@ -18,6 +19,8 @@ const openSystemNote = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.dblClick(screen.getByTestId("note-systems-note"));
   const settings = screen.getByRole("button", { name: "Page settings" });
   if (settings.getAttribute("aria-expanded") !== "true") await user.click(settings);
+  const expandToolbar = screen.queryByRole("button", { name: "Expand formatting toolbar" });
+  if (expandToolbar) await user.click(expandToolbar);
 };
 
 const placeCollapsedCaret = (node: Node, offset = 0) => {
@@ -191,6 +194,7 @@ describe("workspace interactions", () => {
     const before = screen.getAllByTestId(/^page-/).length;
     await user.click(screen.getByRole("button", { name: "Add page" }));
     await waitFor(() => expect(screen.getAllByTestId(/^page-/)).toHaveLength(before + 1));
+    await user.click(screen.getByRole("button", { name: "Expand formatting toolbar" }));
     expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
   });
 
@@ -288,6 +292,9 @@ describe("workspace interactions", () => {
     await user.click(within(dialog).getByRole("button", { name: "Apply safely" }));
     const bodyEditors = screen.getAllByRole("textbox", { name: "body text block" });
     expect(bodyEditors).toHaveLength(2);
+    const appliedField = [...document.querySelectorAll<HTMLElement>(".note-object.note-block")].find((element) => element.style.minHeight !== "");
+    expect(appliedField).toBeDefined();
+    expect(appliedField?.style.minHeight).toBe(appliedField?.style.height);
     const authored = bodyEditors.find((editor) => !(editor.textContent ?? "").trim())!;
     await user.click(authored);
     await user.type(authored, "Protected answer");
@@ -372,18 +379,51 @@ describe("workspace interactions", () => {
     expect(await screen.findByRole("complementary", { name: "Page settings" })).toBeInTheDocument();
   });
 
-  it("keeps a manual page name, visible header, and ordinal page indicator in sync", async () => {
+  it("edits note and page names independently in Properties", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
     await openSystemNote(user);
     await user.click(screen.getByRole("tab", { name: "Properties" }));
-    const title = screen.getByRole("textbox", { name: "Page title" });
-    await user.clear(title);
-    await user.type(title, "User chosen page name");
+    const noteName = screen.getByRole("textbox", { name: "Note name" });
+    const pageName = screen.getByRole("textbox", { name: "Page name" });
+    const visiblePageHeader = screen.getByRole("textbox", { name: "title text block" });
+    const originalHeader = visiblePageHeader.textContent;
+    await user.clear(noteName);
+    await user.type(noteName, "User chosen note name");
+    await user.keyboard("{Enter}");
+
+    expect(screen.getByRole("navigation", { name: "Current location" }).querySelector(".current-crumb")).toHaveTextContent("User chosen note name");
+    expect(pageName).toHaveValue("Working premise");
+    expect(visiblePageHeader).toHaveTextContent(originalHeader!);
+
+    await user.clear(pageName);
+    await user.type(pageName, "User chosen page name");
 
     expect(screen.getByRole("textbox", { name: "title text block" })).toHaveTextContent("User chosen page name");
     expect(screen.getByRole("button", { name: "Open User chosen page name" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("textbox", { name: "Note name" })).toHaveValue("User chosen note name");
     expect(screen.getByLabelText("Notebook page position")).toHaveTextContent("Page 1 of 3");
+  });
+
+  it("uses the page ordinal in the directory bar when note and page titles match", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await openSystemNote(user);
+    const directoryBar = screen.getByRole("navigation", { name: "Current location" });
+    expect(directoryBar.querySelector(".page-crumb")).toHaveTextContent("Working premise");
+
+    await user.click(screen.getByRole("tab", { name: "Properties" }));
+    const title = screen.getByRole("textbox", { name: "Page name" });
+    await user.clear(title);
+    await user.type(title, "A system for connected thought");
+
+    expect(directoryBar.querySelector(".current-crumb")).toHaveTextContent("A system for connected thought");
+    expect(directoryBar.querySelector(".page-crumb")).toHaveTextContent("Page 1");
+    expect(directoryBar.querySelector(".page-crumb")).toHaveAccessibleName("Current page: A system for connected thought");
+
+    await user.clear(title);
+    await user.type(title, "Distinct page title");
+    expect(directoryBar.querySelector(".page-crumb")).toHaveTextContent("Distinct page title");
   });
 
   it("shows one canonical page destination for a note-name link search", async () => {
@@ -542,6 +582,22 @@ describe("workspace interactions", () => {
     expect(screen.getByRole("dialog", { name: "Work locally, link deeply." })).toBeInTheDocument();
   });
 
+  it("closes the workspace menu when Page settings opens", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    const menuButton = await screen.findByRole("button", { name: "Workspace menu" });
+    const topbar = menuButton.closest(".topbar")!;
+
+    fireEvent.mouseEnter(topbar);
+    expect(screen.getByRole("menu", { name: "Workspace menu" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Page settings" }));
+
+    await waitFor(() => expect(menuButton).toHaveAttribute("aria-expanded", "false"));
+    expect(screen.queryByRole("menu", { name: "Workspace menu" })).not.toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "Page settings" })).toBeInTheDocument();
+  });
+
   it("opens application settings separately from Page settings and contains focus without clearing selection", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
@@ -562,7 +618,10 @@ describe("workspace interactions", () => {
     expect(screen.queryByRole("menu", { name: "Workspace menu" })).not.toBeInTheDocument();
     expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(dialog).toHaveAttribute("id", "application-settings-dialog");
+    expect(dialog).toHaveClass("application-settings-modal", "ui-chrome");
+    const stableDialogClassName = dialog.className;
     expect(within(dialog).getByRole("tab", { name: "Interface" })).toHaveAttribute("aria-controls", "settings-panel-interface");
+    expect(within(dialog).getByRole("tab", { name: "Toolbar" })).toHaveAttribute("aria-controls", "settings-panel-toolbar");
     const sizePreviews = dialog.querySelectorAll(".application-settings-size-preview");
     expect(sizePreviews).toHaveLength(3);
     for (const preview of sizePreviews) {
@@ -574,12 +633,18 @@ describe("workspace interactions", () => {
     for (const category of ["Editor", "Canvas", "Storage", "Shortcuts"]) {
       expect(within(dialog).queryByRole("tab", { name: category })).not.toBeInTheDocument();
     }
+    expect(within(dialog).getByRole("switch", { name: "Dark mode" })).not.toBeChecked();
     await waitFor(() => expect(within(dialog).getByRole("radio", { name: /Standard/ })).toHaveFocus());
+
+    await user.click(within(dialog).getByRole("tab", { name: "Toolbar" }));
+    expect(dialog.className).toBe(stableDialogClassName);
+    await user.click(within(dialog).getByRole("tab", { name: "Interface" }));
+    expect(dialog.className).toBe(stableDialogClassName);
 
     const closeButton = within(dialog).getByRole("button", { name: "Close application settings" });
     closeButton.focus();
     await user.keyboard("{Shift>}{Tab}{/Shift}");
-    expect(within(dialog).getByRole("radio", { name: /Standard/ })).toHaveFocus();
+    expect(within(dialog).getByRole("switch", { name: "Dark mode" })).toHaveFocus();
     await user.keyboard("{Tab}");
     expect(closeButton).toHaveFocus();
     await user.keyboard("{Escape}");
@@ -590,7 +655,7 @@ describe("workspace interactions", () => {
     expect(screen.getByRole("button", { name: "Page settings" })).toBeInTheDocument();
   });
 
-  it("applies UI size immediately and persists the selected preset across reloads", async () => {
+  it("applies interface settings immediately and persists UI size and dark mode across reloads", async () => {
     const user = userEvent.setup();
     const view = render(<Workspace />);
     await screen.findByRole("heading", { name: "Welcome back.", level: 1 });
@@ -602,8 +667,11 @@ describe("workspace interactions", () => {
     await user.click(screen.getByRole("button", { name: "Application settings" }));
     const dialog = await screen.findByRole("dialog", { name: "Settings" });
     await user.click(within(dialog).getByRole("radio", { name: /Compact/ }));
+    await user.click(within(dialog).getByRole("switch", { name: "Dark mode" }));
     expect(shell).toHaveAttribute("data-ui-size", "compact");
+    expect(shell).toHaveAttribute("data-theme", "dark");
     expect(window.localStorage.getItem(UI_SIZE_STORAGE_KEY)).toBe("compact");
+    expect(window.localStorage.getItem(COLOR_THEME_STORAGE_KEY)).toBe("dark");
     expect(screen.getByText("Adjust the size of application controls, icons, and interface text.")).toBeInTheDocument();
 
     await user.click(within(dialog).getByRole("button", { name: "Close application settings" }));
@@ -611,12 +679,135 @@ describe("workspace interactions", () => {
     view.unmount();
     render(<Workspace />);
     await screen.findByRole("heading", { name: "Welcome back.", level: 1 });
-    await waitFor(() => expect(screen.getByRole("main")).toHaveAttribute("data-ui-size", "compact"));
+    await waitFor(() => {
+      expect(screen.getByRole("main")).toHaveAttribute("data-ui-size", "compact");
+      expect(screen.getByRole("main")).toHaveAttribute("data-theme", "dark");
+    });
     await user.click(screen.getByRole("button", { name: "Workspace menu" }));
     await user.click(screen.getByRole("button", { name: "Application settings" }));
     const reloadedDialog = await screen.findByRole("dialog", { name: "Settings" });
     expect(within(reloadedDialog).getByRole("radio", { name: /Compact/ })).toHaveAttribute("aria-checked", "true");
     expect(within(reloadedDialog).getByRole("radio", { name: /Standard/ })).toHaveAttribute("aria-checked", "false");
+    expect(within(reloadedDialog).getByRole("switch", { name: "Dark mode" })).toBeChecked();
+  });
+
+  it("uses a dark sheet only for native pages while imported page surfaces retain their source treatment", async () => {
+    window.localStorage.setItem(COLOR_THEME_STORAGE_KEY, "dark");
+    const user = userEvent.setup();
+    const nativeView = render(<Workspace />);
+    await openSystemNote(user);
+    expect(screen.getByTestId("note-stage")).toHaveClass("dark-page");
+    await user.click(screen.getByRole("tab", { name: "Pages" }));
+    expect(document.querySelector(".page-thumbnail-wrap.active .page-thumbnail")).toHaveClass("dark-page");
+    expect(document.querySelector(".filmstrip-page.active .filmstrip-preview")).toHaveClass("dark-page");
+
+    nativeView.unmount();
+    const workspace = structuredClone(starterWorkspace);
+    const importedPage = workspace.notes.find((note) => note.id === "systems-note")!.pages[0];
+    importedPage.backgroundAssetId = "paper-template";
+    importedPage.backgroundMime = "application/pdf";
+    await workspaceStorage.saveWorkspace(workspace);
+
+    render(<Workspace />);
+    await openSystemNote(user);
+    expect(screen.getByTestId("note-stage")).not.toHaveClass("dark-page");
+    await user.click(screen.getByRole("tab", { name: "Pages" }));
+    expect(document.querySelector(".page-thumbnail-wrap.active .page-thumbnail")).not.toHaveClass("dark-page");
+    expect(document.querySelector(".filmstrip-page.active .filmstrip-preview")).not.toHaveClass("dark-page");
+  });
+
+  it("configures and persists independent full and shortened toolbar controls", async () => {
+    const user = userEvent.setup();
+    const view = render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+
+    const toolbar = screen.getByRole("region", { name: "Formatting toolbar" });
+    expect(toolbar).not.toHaveClass("is-collapsed");
+    expect(within(toolbar).getByRole("button", { name: "Redo" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Application settings" }));
+    const dialog = await screen.findByRole("dialog", { name: "Settings" });
+    const interfaceTab = within(dialog).getByRole("tab", { name: "Interface" });
+    interfaceTab.focus();
+    await user.keyboard("{ArrowDown}");
+    const toolbarTab = within(dialog).getByRole("tab", { name: "Toolbar" });
+    await waitFor(() => expect(toolbarTab).toHaveAttribute("aria-selected", "true"));
+    await waitFor(() => expect(toolbarTab).toHaveFocus());
+    expect(within(dialog).getByText(/move handle and state switch are always shown/i)).toBeInTheDocument();
+
+    const fullStateTab = within(dialog).getByRole("tab", { name: /Full toolbar/ });
+    expect(fullStateTab).toHaveAttribute("aria-selected", "true");
+    expect(within(dialog).getAllByRole("checkbox")).toHaveLength(14);
+    const fullPreview = within(dialog).getByRole("group", { name: "Full toolbar preview" });
+    expect(fullPreview).toHaveAttribute("data-toolbar-state", "full");
+    expect([...fullPreview.querySelectorAll("[data-control-id]")].map((node) => node.getAttribute("data-control-id"))).toEqual(TOOLBAR_CONTROLS.map((control) => control.id));
+    expect(fullPreview.querySelectorAll(".command-divider")).toHaveLength(2);
+    expect(fullPreview.querySelector('[data-preview-control="state"]')).toHaveAttribute("data-toolbar-state-icon", "collapse");
+    expect([...fullPreview.querySelectorAll("button, input, select")].every((control) => control.getAttribute("tabindex") === "-1")).toBe(true);
+    expect(fullPreview.querySelector('[data-control-id="redo"]')).toBeInTheDocument();
+    expect(fullPreview.querySelector('[data-control-id="textAlign"]')).toBeInTheDocument();
+    expect(within(dialog).getByRole("checkbox", { name: "Text alignment in full toolbar" })).toBeChecked();
+    const fullRedo = within(dialog).getByRole("checkbox", { name: "Redo in full toolbar" });
+    await user.click(fullRedo.closest("label")!);
+    expect(fullRedo).not.toBeChecked();
+    expect(fullPreview.querySelector('[data-control-id="redo"]')).not.toBeInTheDocument();
+    expect(within(toolbar).queryByRole("button", { name: "Redo" })).not.toBeInTheDocument();
+
+    fullStateTab.focus();
+    await user.keyboard("{ArrowRight}");
+    const shortenedStateTab = within(dialog).getByRole("tab", { name: /Shortened toolbar/ });
+    expect(shortenedStateTab).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(shortenedStateTab).toHaveFocus());
+    const shortenedPreview = within(dialog).getByRole("group", { name: "Shortened toolbar preview" });
+    expect(shortenedPreview).toHaveAttribute("data-toolbar-state", "shortened");
+    expect(shortenedPreview.querySelectorAll("[data-control-id]")).toHaveLength(0);
+    expect(shortenedPreview.querySelector('[data-preview-control="state"]')).toHaveAttribute("data-toolbar-state-icon", "expand");
+    const shortenedUndo = within(dialog).getByRole("checkbox", { name: "Undo in shortened toolbar" });
+    shortenedUndo.focus();
+    await user.keyboard(" ");
+    expect(shortenedUndo).toBeChecked();
+    expect(shortenedUndo).toHaveFocus();
+    expect(shortenedPreview.querySelector('[data-control-id="undo"]')).toBeInTheDocument();
+    const shortenedBold = within(dialog).getByRole("checkbox", { name: "Bold in shortened toolbar" });
+    await user.click(shortenedBold.closest("label")!);
+    expect(shortenedBold).toBeChecked();
+    expect([...shortenedPreview.querySelectorAll("[data-control-id]")].map((node) => node.getAttribute("data-control-id"))).toEqual(["undo", "bold"]);
+    expect(shortenedPreview.querySelectorAll(".command-divider")).toHaveLength(1);
+    expect(shortenedPreview.querySelector('[data-control-id="bold"]')).toBeInTheDocument();
+
+    await user.click(fullStateTab);
+    const restoredFullPreview = within(dialog).getByRole("group", { name: "Full toolbar preview" });
+    expect(restoredFullPreview).toHaveAttribute("data-toolbar-state", "full");
+    expect(restoredFullPreview.querySelector('[data-control-id="redo"]')).not.toBeInTheDocument();
+    expect(restoredFullPreview.querySelectorAll("[data-control-id]")).toHaveLength(13);
+    await user.click(shortenedStateTab);
+
+    const accessibility = await axe.run(dialog, { resultTypes: ["violations"] });
+    expect(accessibility.violations.filter((violation) => violation.impact === "serious" || violation.impact === "critical")).toEqual([]);
+
+    expect(JSON.parse(window.localStorage.getItem(TOOLBAR_PREFERENCES_STORAGE_KEY) ?? "null")).toMatchObject({
+      full: expect.not.arrayContaining(["redo"]),
+      shortened: ["undo", "bold"],
+    });
+
+    await user.click(within(dialog).getByRole("button", { name: "Close application settings" }));
+    await user.click(screen.getByRole("button", { name: "Collapse formatting toolbar" }));
+    expect(toolbar).toHaveClass("is-collapsed");
+    expect(within(toolbar).getByRole("button", { name: "Undo" })).toBeInTheDocument();
+    expect(within(toolbar).getByRole("button", { name: "Bold" })).toBeInTheDocument();
+    expect(within(toolbar).queryByRole("button", { name: "Redo" })).not.toBeInTheDocument();
+    expect(within(toolbar).getByRole("button", { name: "Move formatting toolbar" })).toBeInTheDocument();
+    expect(within(toolbar).getByRole("button", { name: "Expand formatting toolbar" })).toBeInTheDocument();
+
+    view.unmount();
+    render(<Workspace />);
+    const restoredToolbar = await screen.findByRole("region", { name: "Formatting toolbar" });
+    await waitFor(() => expect(within(restoredToolbar).getByRole("button", { name: "Bold" })).toBeInTheDocument());
+    expect(within(restoredToolbar).getByRole("button", { name: "Undo" })).toBeInTheDocument();
+    await user.click(within(restoredToolbar).getByRole("button", { name: "Expand formatting toolbar" }));
+    expect(within(restoredToolbar).queryByRole("button", { name: "Redo" })).not.toBeInTheDocument();
+    expect(within(restoredToolbar).getByRole("button", { name: "Bold" })).toBeInTheDocument();
   });
 
   it("moves the UI size radiogroup with arrow keys and persists the focused choice", async () => {
@@ -777,13 +968,20 @@ describe("workspace interactions", () => {
     expect(screen.getByRole("button", { name: "Bold" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Bulleted list" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Numbered list" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Align left" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Align center" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Align right" })).toBeDisabled();
     const editor = screen.getAllByRole("textbox", { name: "body text block" })[0];
     await user.click(editor);
     expect(screen.getByRole("combobox", { name: "Font" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Bold" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Align left" })).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: "Align right" }));
+    expect(editor.closest<HTMLElement>(".note-block")!).toHaveStyle({ textAlign: "right" });
+    expect(screen.getByRole("button", { name: "Align right" })).toHaveAttribute("aria-pressed", "true");
     const initialLineSpacing = screen.getByRole("combobox", { name: "Line spacing" });
     expect(within(initialLineSpacing).getAllByRole("option").map((option) => [option.textContent, option.getAttribute("value")])).toEqual([
-      ["Current (1.65)", "1.65"],
+      ["Custom · 1.65", "1.65"],
       ["Tight", "1.3"],
       ["Normal", "1.55"],
       ["Relaxed", "1.85"],
@@ -830,6 +1028,7 @@ describe("workspace interactions", () => {
     expect(nextEditor.closest<HTMLElement>(".note-block")!.style.fontFamily).toContain("Source Serif 4");
     expect(nextEditor.closest<HTMLElement>(".note-block")!.style.fontSize).toBe("20px");
     expect(nextEditor.closest<HTMLElement>(".note-block")!.style.lineHeight).toBe("1.3");
+    expect(screen.getByRole("button", { name: "Align left" })).toHaveAttribute("aria-pressed", "true");
     expect(nextEditor.querySelector('[style*="background-color"]')).toBeNull();
     expect(hasCustomColor(nextEditor)).toBe(false);
 
@@ -842,6 +1041,7 @@ describe("workspace interactions", () => {
     expect(restoredEditor.closest<HTMLElement>(".note-block")!.style.fontFamily).toContain("Georgia");
     expect(restoredEditor.closest<HTMLElement>(".note-block")!.style.fontSize).toBe("32px");
     expect(restoredEditor.closest<HTMLElement>(".note-block")!.style.lineHeight).toBe("2.15");
+    expect(restoredEditor.closest<HTMLElement>(".note-block")!).toHaveStyle({ textAlign: "right" });
     expect(restoredEditor.querySelector('[style*="background-color"]')).not.toBeNull();
     expect(hasCustomColor(restoredEditor)).toBe(true);
   });
@@ -1385,12 +1585,15 @@ describe("workspace interactions", () => {
     fireEvent.keyDown(editor, { key: "k", metaKey: true });
     expect(await screen.findByRole("dialog", { name: "Choose a destination" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Create and link a notebook note" }));
-    const matches = await screen.findAllByText(/^The useful unit is not the file—it is the idea/);
     const linkedTitle = "The useful unit is not the file—it is the idea. A paragraph,…";
-    expect(matches.some((element) => element.textContent === linkedTitle)).toBe(true);
-    await user.click(screen.getByRole("button", { name: `Open linked object: ${linkedTitle}` }));
-    expect(await screen.findByRole("button", { name: `Open ${linkedTitle}` })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("textbox", { name: "title text block" })).toHaveTextContent(linkedTitle);
+    const linkedObject = screen.getByRole("button", { name: /Open linked object:/ });
+    expect(linkedObject).toHaveAccessibleName(`Open linked object: ${linkedTitle}`);
+    await user.click(linkedObject);
+    expect(await screen.findByRole("button", { name: "Open Page 1" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("textbox", { name: "title text block" })).toHaveTextContent("Page 1");
+    await user.click(screen.getByRole("tab", { name: "Properties" }));
+    expect(screen.getByRole("textbox", { name: "Note name" })).toHaveValue(linkedTitle);
+    expect(screen.getByRole("textbox", { name: "Page name" })).toHaveValue("Page 1");
     await openSidebar(user);
     await waitFor(() => expect(screen.getByRole("treeitem", { name: /New Notes 2 items/ })).toHaveTextContent("The useful unit is not the file—it is the idea. A paragraph,…"));
     expect(screen.queryByRole("treeitem", { name: /Untitled note/ })).not.toBeInTheDocument();
@@ -1479,6 +1682,20 @@ describe("workspace interactions", () => {
     const dialog = await screen.findByRole("dialog", { name: /Journey to Source material/ });
     expect(within(dialog).getByRole("list", { name: "Current origin or contextual trail" })).toHaveTextContent("Source material & excerpts");
     expect(within(dialog).queryByRole("combobox")).not.toBeInTheDocument();
+  });
+
+  it("uses the compact Path Traces shell for a one-station journey", async () => {
+    const workspace = structuredClone(starterWorkspace);
+    workspace.notes.find((note) => note.id === "systems-note")!.originLinkId = undefined;
+    await workspaceStorage.saveWorkspace(workspace);
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await openSystemNote(user);
+    await user.click(await screen.findByRole("button", { name: "Open current path" }));
+
+    const dialog = await screen.findByRole("dialog", { name: /Journey to A system for connected thought/ });
+    expect(dialog).toHaveClass("is-compact-trail");
+    expect(within(dialog).getAllByRole("listitem").filter((row) => row.hasAttribute("data-station-id"))).toHaveLength(1);
   });
 
   it("shows the source page ordinal on an earlier durable-origin station and the open ordinal on the current station", async () => {
@@ -1674,6 +1891,9 @@ describe("workspace interactions", () => {
     await user.click(trigger);
     const trace = screen.getByRole("dialog", { name: /Journey to Source material/ });
     const list = within(trace).getByRole("list", { name: "Current origin or contextual trail" });
+    expect(trace).not.toHaveClass("is-compact-trail");
+    expect(trace.style.getPropertyValue("--production-filesystem-x")).toBe("85px");
+    expect(trace.style.getPropertyValue("--production-saved-x")).toBe("296px");
     expect(trigger).toHaveAttribute("aria-expanded", "true");
     expect(within(list).getAllByRole("listitem").length).toBeGreaterThanOrEqual(1);
     expect(within(list).getAllByRole("listitem").at(-1)).toHaveTextContent("Source material & excerpts");
@@ -1778,7 +1998,7 @@ describe("workspace interactions", () => {
     expect(dialog).not.toHaveTextContent("Cycle revisit");
   });
 
-  it("previews a held inline link without navigating and supports a pinned keyboard peek", async () => {
+  it("keeps a held inline-link preview open and preserves it when pinned across navigation", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
     await screen.findByRole("navigation", { name: "Current location" });
@@ -1796,24 +2016,29 @@ describe("workspace interactions", () => {
     expect(Number(previewTransform)).toBeGreaterThan(.3);
     expect(screen.getByRole("navigation", { name: "Current location" })).toHaveTextContent("A system for connected thought");
     fireEvent.pointerUp(link);
-    expect(screen.queryByRole("status", { name: /Link preview/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("status", { name: /Link preview/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Pin link preview" }));
+    expect(screen.getByRole("dialog", { name: /Link preview/ })).toBeInTheDocument();
     vi.useRealTimers();
 
-    fireEvent.keyDown(link, { key: "Enter", shiftKey: true });
-    expect(screen.getByRole("dialog", { name: /Link preview/ })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Open" }));
     await waitFor(() => expect(screen.getByRole("navigation", { name: "Current location" })).toHaveTextContent("Source material & excerpts"));
+    expect(screen.getByRole("dialog", { name: /Link preview/ })).toBeInTheDocument();
   });
 
   it("expands, zooms, scrolls, resets, and resizes the Focus Preview", async () => {
+    window.localStorage.setItem(COLOR_THEME_STORAGE_KEY, "dark");
     const user = userEvent.setup();
     render(<Workspace />);
     await screen.findByRole("navigation", { name: "Current location" });
+    await waitFor(() => expect(screen.getByRole("main")).toHaveAttribute("data-theme", "dark"));
     await openSystemNote(user);
     const link = await screen.findByRole("link", { name: "References preserve the surrounding network." });
 
     fireEvent.keyDown(link, { key: "Enter", shiftKey: true });
     const preview = screen.getByRole("dialog", { name: /Link preview/ });
+    expect(preview.querySelector(".focus-preview-page")).toHaveClass("dark-page");
+    expect(within(preview).getByRole("button", { name: "Resize link preview" }).querySelector("svg")).not.toBeNull();
     const media = preview.querySelector<HTMLElement>(".link-peek-media")!;
     const viewport = preview.querySelector<HTMLElement>(".link-peek-viewport")!;
     const scrollExtent = preview.querySelector<HTMLElement>(".focus-preview-scroll-extent")!;
@@ -1910,10 +2135,12 @@ describe("workspace interactions", () => {
     await waitFor(() => expect(document.querySelector(".surface-actions")).not.toBeInTheDocument());
 
     const toolbar = screen.getByRole("region", { name: "Formatting toolbar" });
+    await user.click(screen.getByRole("button", { name: "Collapse formatting toolbar" }));
     expect(toolbar).toHaveClass("is-collapsed");
-    expect(toolbar.querySelector(".commandbar-content")).toContainElement(screen.getByRole("button", { name: "Undo" }));
+    expect(within(toolbar).queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Expand formatting toolbar" }));
     expect(toolbar).not.toHaveClass("is-collapsed");
+    expect(within(toolbar).getByRole("button", { name: "Undo" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Collapse formatting toolbar" }));
     expect(toolbar).toHaveClass("is-collapsed");
 

@@ -2,30 +2,31 @@
 
 import {
   Activity, ArchiveRestore, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, BoxSelect, ChevronDown, ChevronLeft, ChevronRight,
-  CircleHelp, Clock3, Copy, Download, FilePlus2, FileStack, FileText, Folder, FolderOpen, Globe2,
+  Circle, CircleHelp, Clock3, Copy, Download, FilePlus2, FileStack, FileText, Folder, FolderOpen, Globe2,
   FolderInput, FolderPlus, GripVertical, Highlighter, Image as ImageIcon, LayoutGrid, Link2, List as ListIcon, ListOrdered, ListTree,
   LayoutDashboard, Maximize2, Menu, Minimize2, MoreHorizontal, MousePointer2, PanelLeftClose, PenLine, Pin, Plus, Redo2,
-  AlignCenter, AlignJustify, AlignLeft, AlignRight, Columns3, CopyPlus, RotateCw, Rows3, Search, Settings, Settings2, Shapes, Sparkles, StickyNote, Trash2, Type, Undo2,
+  AlignCenter, AlignJustify, AlignLeft, AlignRight, Columns3, CopyPlus, MoveDiagonal2, RotateCw, Rows3, Search, Settings, Settings2, Shapes, Sparkles, Square, StickyNote, Trash2, Triangle, Type, Undo2,
   Upload, X, ZoomIn, ZoomOut,
 } from "lucide-react";
 import {
-  CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
+  CSSProperties, Fragment, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
 } from "react";
 import { PdfPreview } from "./pdf-preview";
 import { RichTextBlock, InlineLinkTarget, sanitizeRichText } from "./rich-text-block";
 import { formatElementAtRange, inlineCaretRangeAtBoundary, listTypeAtRange, toggleListAtRange } from "./rich-text-format";
 import { contiguousHitTextSlices, expandHitIndexesToWholeWords, lassoContainsTextCharacter, rectangularTextWrapExclusions } from "./text-layout";
-import { clampGroupTranslation, clampTransformPositionToBounds, clampTransformToBounds, NOTEBOOK_PAGE_BOUNDS, pointInPolygon, polylineIntersectsPolygon } from "./geometry";
+import { clampGroupTranslation, clampTransformPositionToBounds, clampTransformToBounds, DEFAULT_TRANSFORM_MINIMUM, NOTEBOOK_PAGE_BOUNDS, pointInPolygon, polylineIntersectsPolygon, resizeDimensionsFromWorldDelta, TEXT_BOX_MINIMUM } from "./geometry";
 import { starterWorkspace } from "./starter-workspace";
 import { createFreshWorkspace } from "./fresh-workspace";
 import {
-  addNotebookTemplate, applyNotebookTemplate, expandNotebookTemplatePages, Attachment, backlinksFor, commitHistory, createEmptyNote, createFolder, createHistory, createId,
+  addNotebookTemplate, applyNotebookTemplate, expandNotebookTemplatePages, ArrowGeometry, Attachment, backlinksFor, commitHistory, createEmptyNote, createFolder, createHistory, createId,
   createPage as createModelPage, directOutgoingFor, duplicatePage as duplicateModelPage, folderPath, getFolderName,
   getDefaultFolderId, HistoryState, isWorkspaceDocument, ensureWorkspaceDefaults, assignUnassignedNoteOrigins, LinkRecord, migrateLegacyWorkspace, migrateWorkspaceV2, migrateWorkspaceV3, moveWorkspaceItems, normalizeNoteTitle,
   mostActiveNote, moveNote, Note, noteActivity, ObjectRef, outgoingFor, Page, PageTemplate, recordNoteEditSession, recordNoteOpen, redoHistory, validateWorkspaceMove,
-  deriveLinkedNoteTitle, linkedNotesAwaitingContent, newestNotebookTemplates, normalizeWebLink, NotebookTemplate, removeTrashItem, renameFile, renameFolder, renameNote, renamePage, reorderPage, restoreTrashItem, stripHtml, TextBlock, webLinkLabel,
+  deriveLinkedNoteTitle, linkedNotesAwaitingContent, nameLinkedNote, newestNotebookTemplates, normalizeWebLink, NotebookTemplate, removeTrashItem, renameFile, renameFolder, renameNote, renamePage, reorderPage, restoreTrashItem, stripHtml, TextBlock, webLinkLabel,
   Transform, trashFile, trashFolder, trashNote, trashPage, trashWorkspaceItems, undoHistory, unlinkWorkspaceLink,
   FolderTrashPayload, ViewMode, WORKSPACE_SCHEMA_VERSION, WorkspaceDocument, WorkspaceFile,
+  DEFAULT_ARROW_GEOMETRY, ShapeType,
 } from "./workspace-model";
 import { AttachmentWrite, createWorkspaceStorage, dataUrlToBlob } from "./workspace-storage";
 import { renderedFirstLineBaselineOffset } from "./baseline-metrics";
@@ -34,7 +35,7 @@ import { alignGeometry, distributeGeometry, equalizeGeometry, repeatGeometry } f
 import { builtInTemplateGuides, deleteTemplateLayout, detachOrRemoveMissingLayoutFields, fieldsForPage, layoutMatchesPage, layoutSynchronizationConflicts, TemplateFieldDefinition, TemplateGuide } from "./template-layout-model";
 import { applyTemplateLayout, instantiateLayoutsForNewPage, saveTemplateLayout, TemplateLayout } from "./template-layout-model";
 import { TemplateLayoutDesigner, TemplateLayoutDraft } from "./template-layout-designer";
-import { analyzeImageTemplate, analyzePdfTemplate, FieldSuggestion } from "./template-analysis";
+import { analyzeImageTemplate, analyzePdfTemplate, FieldSuggestion, formatFieldSuggestions, SuggestionFormat } from "./template-analysis";
 import { PathWeaveDialog } from "./path-weave-dialog";
 import { ActiveProjectTrace, appendProjectTrace, repairProjectTrace, seedTraceFromOrigin, TraceNavigation, traceNavigationForFile, updateCurrentTraceStation } from "./navigation-trace-model";
 import { centeredNavigationCollides, constrainNavigationAroundSheet } from "./navigation-chrome-geometry";
@@ -44,8 +45,13 @@ import { canvasContentBounds, fitCanvasViewport, notebookFitZoomPercent } from "
 import { buildReferencesGraph } from "./references-graph";
 import { ReferencesMap, type ReferencesMapConnection, type ReferencesMapNode } from "./references-map";
 import { ApplicationSettingsDialog } from "./application-settings";
-import { readUiSize, UiSize, writeUiSize } from "./interface-settings";
+import { ColorTheme, readColorTheme, readUiSize, UiSize, writeColorTheme, writeUiSize } from "./interface-settings";
+import {
+  DEFAULT_TOOLBAR_PREFERENCES, lineSpacingOptionsFor, readToolbarPreferences, TOOLBAR_CONTROL_GROUP,
+  ToolbarControlId, ToolbarPreferences, writeToolbarPreferences,
+} from "./toolbar-settings";
 import { readWorkspaceLocation, writeWorkspaceLocation } from "./workspace-location";
+import { primitiveArrowHeadPath, primitiveArrowPath, primitiveArrowVisiblePath, reframeArrowControl, type ArrowControlName } from "./shape-geometry";
 
 const shortDateFormatter = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "numeric", day: "numeric", timeZone: "UTC" });
 const dateTimeFormatter = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC" });
@@ -82,6 +88,11 @@ type TransformGesture = {
   guides: SnapGuide[];
   baselineOffset: number;
 };
+type ArrowHandleGesture = {
+  ref: SelectedObject;
+  handle: ArrowHandle;
+  block: TextBlock;
+};
 type TextCreationGesture = { start: { x: number; y: number }; current: { x: number; y: number }; preview?: Transform; guides: SnapGuide[]; bypass: boolean };
 type SelectionMarquee = { start: { x: number; y: number }; current: { x: number; y: number } };
 type PrecisionMeasurement = { x: number; y: number; width: number; height: number };
@@ -91,11 +102,11 @@ type PendingMaterialImport = {
   files: File[];
   source: "dashboard" | "note";
   kind: "material" | "template";
-  templateStep?: "choices" | "saved-layout";
+  templateStep?: "choices" | "saved-layout" | "suggest-format";
   layoutId?: string;
   layoutScope?: "current" | "all";
 };
-type TemplateImportOptions = { asTemplate?: boolean; savedLayoutId?: string; layoutScope?: "current" | "all"; analyze?: boolean };
+type TemplateImportOptions = { asTemplate?: boolean; savedLayoutId?: string; layoutScope?: "current" | "all"; analyze?: boolean; suggestionFormat?: SuggestionFormat };
 type PdfViewerState = { assetId: string; name: string; page: number; fileId?: string };
 type ImageViewerState = { assetId: string; name: string; fileId?: string };
 type PdfLinkDestination = { ref: ObjectRef; label: string; assetId: string; page: number; pageCount?: number };
@@ -272,18 +283,6 @@ const fontStack = (font: string) => font === "Monospace"
 
 const defaultBlockFontSize = (kind: TextBlock["kind"]) => kind === "title" ? 54 : kind === "body" ? 24 : 17;
 
-const LINE_SPACING_PRESETS = [
-  { label: "Tight", value: 1.3 },
-  { label: "Normal", value: 1.55 },
-  { label: "Relaxed", value: 1.85 },
-  { label: "Airy", value: 2.15 },
-] as const;
-
-const lineSpacingOptionsFor = (currentValue: number) => [
-  ...(LINE_SPACING_PRESETS.some((preset) => preset.value === currentValue) ? [] : [{ label: `Current (${currentValue})`, value: currentValue }]),
-  ...LINE_SPACING_PRESETS,
-];
-
 const fieldGuides = (field: TemplateFieldDefinition, layoutId: string): SnapGuide[] => [
   { id: `${layoutId}-${field.id}-left`, axis: "x", position: field.rect.x, kind: "field", priority: 0 },
   { id: `${layoutId}-${field.id}-center-x`, axis: "x", position: field.rect.x + field.rect.width / 2, kind: "field", priority: 0 },
@@ -440,7 +439,7 @@ function DrawingLayer({ strokes, links, highlightedId, deleteMode, onDelete, onL
             className="drawing-stroke"
             points={points}
             fill="none"
-            stroke={stroke.color}
+            stroke={["#2d4058", "#000", "#000000", "#111", "#111111", "#171717", "#242424"].includes(stroke.color.toLowerCase()) ? "var(--default-stroke, #2d4058)" : stroke.color}
             strokeWidth={stroke.size}
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -476,11 +475,32 @@ function DrawingLayer({ strokes, links, highlightedId, deleteMode, onDelete, onL
   );
 }
 
-function ModelFocusPreview({ workspace, target, assetUrls, label }: {
+type PrimitiveShapeSvgProps = {
+  shapeType: ShapeType;
+  arrow?: ArrowGeometry;
+  width?: number;
+  height?: number;
+};
+
+/** Pure SVG renderer shared by authored shapes and Focus Preview. */
+function PrimitiveShapeSvg({ shapeType, arrow = DEFAULT_ARROW_GEOMETRY, width = 100, height = 100 }: PrimitiveShapeSvgProps) {
+  return <svg className="shape-primitive-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+    {shapeType === "circle" && <ellipse cx="50" cy="50" rx="43" ry="43" />}
+    {shapeType === "square" && <rect x="8" y="8" width="84" height="84" rx="3" />}
+    {shapeType === "triangle" && <polygon points="50,7 93,91 7,91" />}
+    {shapeType === "arrow" && <>
+      <path d={primitiveArrowVisiblePath(arrow, width, height)} />
+      <path className="shape-arrowhead" d={primitiveArrowHeadPath(arrow, width, height)} />
+    </>}
+  </svg>;
+}
+
+function ModelFocusPreview({ workspace, target, assetUrls, label, darkMode }: {
   workspace: WorkspaceDocument;
   target: ObjectRef;
   assetUrls: Record<string, string>;
   label: string;
+  darkMode: boolean;
 }) {
   const previewRef = useRef<HTMLDivElement>(null);
   const [previewSize, setPreviewSize] = useState({ width: 336, height: 210 });
@@ -529,10 +549,29 @@ function ModelFocusPreview({ workspace, target, assetUrls, label }: {
     : previewSize.width / 820;
   const x = subject ? previewSize.width / 2 - (subject.x + subject.width / 2) * scale : 0;
   const y = subject ? previewSize.height / 2 - (subject.y + subject.height / 2) * scale : 0;
+  const linkedPrimitiveIds = new Set(workspace.links.filter((link) => !link.broken).map((link) => link.source.id));
   return <div ref={previewRef} className={`model-focus-preview page-focus-preview ${subject ? "object-focus-preview" : "whole-page-focus-preview"}`} role="img" aria-label={`Preview of ${label}`}>
     {!subject && <span className="focus-preview-scroll-extent" aria-hidden="true" style={{ width: 820 * scale, height: 1060 * scale }} />}
-    <div className={`focus-preview-page template-${page.template}`} style={{ transform: `translate(${x}px, ${y}px) scale(${scale})` }}>
-      {page.blocks.map((block) => <div key={block.id} className={`focus-preview-block ${block.id === target.id ? "focused" : ""}`} style={{ left: block.x, top: block.y, width: block.width, height: block.height, transform: `rotate(${block.rotation}deg)`, fontFamily: fontStack(block.fontFamily ?? note.font), fontSize: block.fontSize, lineHeight: block.lineHeight ?? note.lineHeight }} dangerouslySetInnerHTML={{ __html: block.html }} />)}
+    <div className={`focus-preview-page template-${page.template} ${darkMode && !page.backgroundAssetId ? "dark-page" : ""}`} style={{ transform: `translate(${x}px, ${y}px) scale(${scale})` }}>
+      {page.blocks.map((block) => {
+        const focused = block.id === target.id;
+        const linkedPrimitive = !!block.shapeType && linkedPrimitiveIds.has(block.id);
+        return <div
+          key={block.id}
+          className={`focus-preview-block ${focused ? "focused" : ""} ${block.shapeType ? `focus-preview-primitive focus-preview-primitive-${block.shapeType}` : ""} ${linkedPrimitive ? "linked-object" : ""}`}
+          style={{ left: block.x, top: block.y, width: block.width, height: block.height, transform: `rotate(${block.rotation}deg)`, fontFamily: fontStack(block.fontFamily ?? note.font), fontSize: block.fontSize, lineHeight: block.lineHeight ?? note.lineHeight }}
+          {...(block.shapeType ? {} : { dangerouslySetInnerHTML: { __html: block.html } })}
+        >
+          {block.shapeType && <div className={`shape-primitive shape-primitive-${block.shapeType}`}>
+            <PrimitiveShapeSvg
+              shapeType={block.shapeType}
+              arrow={block.arrow}
+              width={block.width}
+              height={block.height}
+            />
+          </div>}
+        </div>;
+      })}
       <svg viewBox="0 0 820 1060" aria-hidden="true">{page.strokes.map((item) => <polyline key={item.id} points={item.points.map((point) => `${point.x},${point.y}`).join(" ")} fill="none" stroke={item.id === target.id ? "var(--link)" : item.color} strokeWidth={item.size} strokeLinecap="round" strokeLinejoin="round" />)}</svg>
       {page.attachments.map((attachment) => <div key={attachment.id} className={`focus-preview-attachment ${attachment.id === target.id ? "focused" : ""}`} style={{ left: attachment.x, top: attachment.y, width: attachment.width, height: attachment.height, transform: `rotate(${attachment.rotation}deg)`, backgroundImage: attachment.mime.startsWith("image/") && assetUrls[attachment.assetId] ? `url(${assetUrls[attachment.assetId]})` : undefined }}>{attachment.mime === "application/pdf" && <FileText size={48} />}</div>)}
     </div>
@@ -551,6 +590,49 @@ function TransformHandles({ onResize, onRotate, onGestureMove, onGestureEnd }: {
       <button type="button" className="resize-handle" aria-label="Resize selected object" title="Drag to resize" onPointerDown={onResize} onPointerMoveCapture={(event) => { event.stopPropagation(); onGestureMove(event); }} onPointerUp={onGestureEnd} onPointerCancel={onGestureEnd} onLostPointerCapture={onGestureEnd} />
     </>
   );
+}
+
+type ArrowHandle = ArrowControlName;
+
+function PrimitiveShape({ block, selected, onArrowHandlePointerDown, onArrowHandlePointerMove, onArrowHandlePointerEnd, onArrowHandleKeyDown, onArrowStrokePointerDown }: {
+  block: TextBlock;
+  selected: boolean;
+  onArrowHandlePointerDown: (event: ReactPointerEvent<HTMLButtonElement>, handle: ArrowHandle) => void;
+  onArrowHandlePointerMove: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onArrowHandlePointerEnd: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onArrowHandleKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>, handle: ArrowHandle) => void;
+  onArrowStrokePointerDown: (event: ReactPointerEvent<SVGPathElement>) => void;
+}) {
+  if (!block.shapeType) return null;
+  const arrow = block.arrow ?? DEFAULT_ARROW_GEOMETRY;
+  const pointStyle = (point: { x: number; y: number }): CSSProperties => ({ left: `${point.x * 100}%`, top: `${point.y * 100}%` });
+  const label = `${block.shapeType[0].toUpperCase()}${block.shapeType.slice(1)} shape`;
+  return <div className={`shape-primitive shape-primitive-${block.shapeType}`} role="group" aria-label={label}>
+    <PrimitiveShapeSvg shapeType={block.shapeType} arrow={arrow} width={block.width} height={block.height} />
+    {block.shapeType === "arrow" && !arrow.bend && <svg className="shape-arrow-hit-layer" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path data-testid={`arrow-shaft-hit-${block.id}`} d={primitiveArrowPath(arrow)} onPointerDown={onArrowStrokePointerDown} onClick={(event) => event.stopPropagation()} /></svg>}
+    {block.shapeType === "arrow" && selected && (Object.keys(arrow) as ArrowHandle[]).filter((handle) => !!arrow[handle]).map((handle) => <button
+      key={handle}
+      type="button"
+      className={`arrow-point-handle arrow-point-${handle}`}
+      style={pointStyle(arrow[handle]!)}
+      aria-label={`Move arrow ${handle}`}
+      title={`Move arrow ${handle}`}
+      onPointerDown={(event) => onArrowHandlePointerDown(event, handle)}
+      onPointerMoveCapture={(event) => { event.stopPropagation(); onArrowHandlePointerMove(event); }}
+      onPointerUp={(event) => { event.stopPropagation(); onArrowHandlePointerEnd(event); }}
+      onPointerCancel={(event) => { event.stopPropagation(); onArrowHandlePointerEnd(event); }}
+      onLostPointerCapture={(event) => { event.stopPropagation(); onArrowHandlePointerEnd(event); }}
+      onKeyDown={(event) => onArrowHandleKeyDown(event, handle)}
+    />)}
+  </div>;
+}
+
+function PendingArrowPreview({ start, end }: { start: { x: number; y: number }; end: { x: number; y: number } }) {
+  return <svg className="pending-arrow-preview" width="1" height="1" aria-label="Arrow placement preview">
+    <defs><marker id="pending-arrow-marker" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" /></marker></defs>
+    <path d={`M ${start.x} ${start.y} L ${end.x} ${end.y}`} markerEnd="url(#pending-arrow-marker)" />
+    <circle cx={start.x} cy={start.y} r="6" />
+  </svg>;
 }
 
 export function Workspace() {
@@ -583,6 +665,15 @@ export function Workspace() {
   const [rightOpen, setRightOpen] = useState(false);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>("references");
   const [tool, setTool] = useState<Tool>("select");
+  const [shapeType, setShapeType] = useState<ShapeType>("square");
+  const [pendingArrowStart, setPendingArrowStart] = useState<{ x: number; y: number } | null>(null);
+  const [pendingArrowPoint, setPendingArrowPoint] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (!pendingArrowStart) return;
+    const cancel = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); setPendingArrowStart(null); setPendingArrowPoint(null); } };
+    window.addEventListener("keydown", cancel);
+    return () => window.removeEventListener("keydown", cancel);
+  }, [pendingArrowStart]);
   const [searchQuery, setSearchQuery] = useState("");
   const [notebookZoom, setNotebookZoom] = useState(78);
   const [saveState, setSaveState] = useState<"saved" | "saving" | "error">("saved");
@@ -604,6 +695,8 @@ export function Workspace() {
   const [navigationTraceOpenedByKeyboard, setNavigationTraceOpenedByKeyboard] = useState(false);
   const [transformGesture, setTransformGesture] = useState<TransformGesture | null>(null);
   const transformGestureRef = useRef<TransformGesture | null>(null);
+  const [arrowHandleGesture, setArrowHandleGesture] = useState<ArrowHandleGesture | null>(null);
+  const arrowHandleGestureRef = useRef<ArrowHandleGesture | null>(null);
   const [textCreationGesture, setTextCreationGesture] = useState<TextCreationGesture | null>(null);
   const [selectionMarquee, setSelectionMarquee] = useState<SelectionMarquee | null>(null);
   const [activeSnapGuides, setActiveSnapGuides] = useState<SnapGuide[]>([]);
@@ -619,6 +712,8 @@ export function Workspace() {
   const [activitySessionId] = useState(() => createId("activity-session"));
   const [applicationSettingsOpen, setApplicationSettingsOpen] = useState(false);
   const [uiSize, setUiSize] = useState<UiSize>("standard");
+  const [colorTheme, setColorTheme] = useState<ColorTheme>("light");
+  const [toolbarPreferences, setToolbarPreferences] = useState<ToolbarPreferences>(DEFAULT_TOOLBAR_PREFERENCES);
   const [clearWorkspaceDialogOpen, setClearWorkspaceDialogOpen] = useState(false);
   const [workspaceResetting, setWorkspaceResetting] = useState(false);
   const [workspaceResetError, setWorkspaceResetError] = useState<string | null>(null);
@@ -626,7 +721,8 @@ export function Workspace() {
   const [noteDraft, setNoteDraft] = useState<NoteDraft | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [pendingMaterialImport, setPendingMaterialImport] = useState<PendingMaterialImport | null>(null);
-  const [queuedTemplateAnalysis, setQueuedTemplateAnalysis] = useState<{ templateId: string } | null>(null);
+  const [queuedTemplateAnalysis, setQueuedTemplateAnalysis] = useState<{ templateId: string; format: SuggestionFormat } | null>(null);
+  const [suggestionFormatDialogOpen, setSuggestionFormatDialogOpen] = useState(false);
   const [layoutDesigner, setLayoutDesigner] = useState<{ layout?: TemplateLayout; suggestionsBySourcePage?: Record<number, FieldSuggestion[]>; guidesBySourcePage?: Record<number, TemplateGuide[]> } | null>(null);
   const [templateAnalysis, setTemplateAnalysis] = useState<{ progress: number; completed: number; total: number; controller: AbortController } | null>(null);
   const [layoutApplyDialog, setLayoutApplyDialog] = useState<LayoutApplyDialog | null>(null);
@@ -653,7 +749,7 @@ export function Workspace() {
   const [sidebarNear, setSidebarNear] = useState(false);
   const interactionStart = useRef<WorkspaceDocument | null>(null);
   const [interactionStartSnapshot, setInteractionStartSnapshot] = useState<WorkspaceDocument | null>(null);
-  const suggestWritingFieldsRef = useRef<() => Promise<void>>(() => Promise.resolve());
+  const suggestWritingFieldsRef = useRef<(format?: SuggestionFormat) => Promise<void>>(() => Promise.resolve());
   const lassoStart = useRef<LassoPoint | null>(null);
   const activeEditorRef = useRef<HTMLDivElement | null>(null);
   const fontSizeLiveValueRef = useRef<number | null>(null);
@@ -696,9 +792,8 @@ export function Workspace() {
   const linkPeekMediaRef = useRef<HTMLDivElement>(null);
   const linkPeekResizeRef = useRef<LinkPeekResize | null>(null);
   const linkPeekViewportOperationRef = useRef(0);
-  const peekWasShownRef = useRef(false);
   const suppressNextLinkActivationRef = useRef(false);
-  const formatToolbarDragRef = useRef<{ offsetX: number; offsetY: number } | null>(null);
+  const formatToolbarDragRef = useRef<{ offsetX: number; offsetY: number; width: number } | null>(null);
   const surfacePointerIdRef = useRef<number | null>(null);
   const surfacePointerCaptureRef = useRef<HTMLElement | null>(null);
   const materialImportQueueRef = useRef(Promise.resolve());
@@ -713,7 +808,11 @@ export function Workspace() {
   }, []);
 
   useEffect(() => {
-    const frame = window.requestAnimationFrame(() => setUiSize(readUiSize()));
+    const frame = window.requestAnimationFrame(() => {
+      setUiSize(readUiSize());
+      setColorTheme(readColorTheme());
+      setToolbarPreferences(readToolbarPreferences());
+    });
     return () => window.cancelAnimationFrame(frame);
   }, []);
 
@@ -744,6 +843,7 @@ export function Workspace() {
 
   const activeNote = workspace.notes.find((note) => note.id === activeNoteId) ?? workspace.notes[0];
   const activePage = activeNote.pages.find((page) => page.id === activePageId) ?? activeNote.pages[0];
+
   const sidebarShown = sidebarOpen && sidebarNear;
 
   useEffect(() => {
@@ -761,6 +861,16 @@ export function Workspace() {
       return record && !interactionStart.current ? commitHistory(current, next) : { ...current, present: next };
     });
   }, []);
+
+  const commitNoteName = (input: HTMLInputElement) => {
+    const cleanName = normalizeNoteTitle(input.value, "");
+    if (!cleanName) {
+      input.value = activeNote.title;
+      return;
+    }
+    input.value = cleanName;
+    if (cleanName !== activeNote.title) applyWorkspace((current) => renameNote(current, activeNote.id, cleanName));
+  };
 
   const updateNoteActivity = useCallback((noteId: string, updater: (note: Note) => Note) => {
     const preview = historyRef.current.present.notes.find((note) => note.id === noteId);
@@ -1398,9 +1508,8 @@ export function Workspace() {
     const moveToolbar = (event: PointerEvent) => {
       const drag = formatToolbarDragRef.current;
       if (!drag) return;
-      const estimatedWidth = formatToolbarCollapsed ? 84 : 520;
       setFormatToolbarPosition({
-        x: Math.max(12, Math.min(window.innerWidth - Math.min(estimatedWidth, window.innerWidth - 24), event.clientX - drag.offsetX)),
+        x: Math.max(12, Math.min(window.innerWidth - Math.min(drag.width, window.innerWidth - 24), event.clientX - drag.offsetX)),
         y: Math.max(72, Math.min(window.innerHeight - 52, event.clientY - drag.offsetY)),
       });
     };
@@ -1413,23 +1522,21 @@ export function Workspace() {
       window.removeEventListener("pointerup", stopDragging);
       window.removeEventListener("pointercancel", stopDragging);
     };
-  }, [formatToolbarCollapsed]);
+  }, []);
 
   const beginFormatToolbarDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
     const toolbar = event.currentTarget.closest<HTMLElement>(".commandbar");
     const rect = toolbar?.getBoundingClientRect();
     if (!rect) return;
     event.preventDefault();
-    formatToolbarDragRef.current = { offsetX: event.clientX - rect.left, offsetY: event.clientY - rect.top };
+    formatToolbarDragRef.current = { offsetX: event.clientX - rect.left, offsetY: event.clientY - rect.top, width: rect.width };
     if (!formatToolbarPosition) setFormatToolbarPosition({ x: rect.left, y: rect.top });
   };
 
   const beginLinkPress = useCallback((target: ObjectRef, position: { x: number; y: number }, authoredLink?: LinkRecord) => {
     if (linkPeekTimerRef.current !== null) window.clearTimeout(linkPeekTimerRef.current);
-    peekWasShownRef.current = false;
     suppressNextLinkActivationRef.current = false;
     linkPeekTimerRef.current = window.setTimeout(() => {
-      peekWasShownRef.current = true;
       suppressNextLinkActivationRef.current = true;
       setLinkPeekExpanded(false);
       setLinkPeekViewport({ zoom: 1 });
@@ -1444,7 +1551,6 @@ export function Workspace() {
       window.clearTimeout(linkPeekTimerRef.current);
       linkPeekTimerRef.current = null;
     }
-    if (peekWasShownRef.current) setLinkPeek((current) => current?.pinned ? current : null);
   }, []);
 
   const previewLink = useCallback((target: ObjectRef, authoredLink?: LinkRecord) => {
@@ -1459,7 +1565,7 @@ export function Workspace() {
       suppressNextLinkActivationRef.current = false;
       return;
     }
-    setLinkPeek(null);
+    setLinkPeek((current) => current?.pinned ? current : null);
     followRef(target, authoredLink);
   }, [followRef]);
 
@@ -1585,12 +1691,13 @@ export function Workspace() {
 
   const updateSelectedTransform = useCallback((ref: SelectedObject, transform: Partial<Transform>, record = false, textOverflow?: TextBlock["overflow"], preserveSize = false) => {
     updatePage((page) => {
+      const minimum = ref.kind === "text" ? TEXT_BOX_MINIMUM : DEFAULT_TRANSFORM_MINIMUM;
       const resolve = <T extends Transform>(item: T) => {
         const next = { ...item, ...transform };
         // Stored pages continue to render verbatim. Only a deliberate object
         // transform recovers the item to a fully reachable notebook footprint.
         return activeNote.mode === "notebook"
-          ? { ...item, ...(preserveSize ? clampTransformPositionToBounds(next) : clampTransformToBounds(next)) }
+          ? { ...item, ...(preserveSize ? clampTransformPositionToBounds(next) : clampTransformToBounds(next, NOTEBOOK_PAGE_BOUNDS, minimum)) }
           : next;
       };
       if (ref.kind === "text" || ref.kind === "shape") return { ...page, blocks: page.blocks.map((item) => {
@@ -1608,8 +1715,9 @@ export function Workspace() {
     event.stopPropagation();
     const stored = objectTransform(activePage, ref);
     if (!stored) return;
+    const minimum = ref.kind === "text" ? TEXT_BOX_MINIMUM : DEFAULT_TRANSFORM_MINIMUM;
     const original = activeNote.mode === "notebook"
-      ? action === "move" ? clampTransformPositionToBounds(stored) : clampTransformToBounds(stored)
+      ? action === "move" ? clampTransformPositionToBounds(stored) : clampTransformToBounds(stored, NOTEBOOK_PAGE_BOUNDS, minimum)
       : stored;
     if (!sameTransform(stored, original)) updateSelectedTransform(ref, original, false, undefined, action === "move");
     beginInteraction();
@@ -1626,6 +1734,79 @@ export function Workspace() {
     transformGestureRef.current = gesture;
     setTransformGesture(gesture);
     (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
+  };
+
+  const startArrowHandle = (event: ReactPointerEvent<HTMLButtonElement>, ref: SelectedObject, handle: ArrowHandle) => {
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.focus();
+    const currentPage = historyRef.current.present.notes.find((note) => note.id === ref.noteId)?.pages.find((page) => page.id === ref.pageId) ?? activePage;
+    const block = currentPage.blocks.find((item) => item.id === ref.id && item.shapeType === "arrow");
+    if (!block) return;
+    const snapshot: TextBlock = { ...block, arrow: block.arrow ?? DEFAULT_ARROW_GEOMETRY };
+    beginInteraction();
+    setSelected(ref);
+    surfacePointerIdRef.current = event.pointerId;
+    surfacePointerCaptureRef.current = event.currentTarget;
+    const gesture = { ref, handle, block: snapshot };
+    arrowHandleGestureRef.current = gesture;
+    setArrowHandleGesture(gesture);
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
+
+  const startArrowStrokePull = (event: ReactPointerEvent<SVGPathElement>, ref: SelectedObject) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const currentPage = historyRef.current.present.notes.find((note) => note.id === ref.noteId)?.pages.find((page) => page.id === ref.pageId) ?? activePage;
+    const block = currentPage.blocks.find((item) => item.id === ref.id && item.shapeType === "arrow");
+    if (!block || block.arrow?.bend) return;
+    const snapshot: TextBlock = { ...block, arrow: block.arrow ?? { tail: DEFAULT_ARROW_GEOMETRY.tail, tip: DEFAULT_ARROW_GEOMETRY.tip } };
+    beginInteraction();
+    const framed = reframeArrowControl(snapshot, snapshot.arrow!, "bend", toWorld(event.clientX, event.clientY));
+    updatePage((page) => ({ ...page, blocks: page.blocks.map((item) => item.id === ref.id ? { ...item, ...framed.transform, arrow: framed.arrow } : item) }), false);
+    setSelected(ref);
+    surfacePointerIdRef.current = event.pointerId;
+    surfacePointerCaptureRef.current = event.currentTarget as unknown as HTMLElement;
+    const gesture = { ref, handle: "bend" as ArrowHandle, block: { ...snapshot, ...framed.transform, arrow: framed.arrow } };
+    arrowHandleGestureRef.current = gesture;
+    setArrowHandleGesture(gesture);
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
+
+  const updateArrowHandleFromPointer = (event: ReactPointerEvent) => {
+    const active = arrowHandleGestureRef.current ?? arrowHandleGesture;
+    if (!active || (surfacePointerIdRef.current !== null && surfacePointerIdRef.current !== event.pointerId)) return;
+    const framed = reframeArrowControl(active.block, active.block.arrow ?? DEFAULT_ARROW_GEOMETRY, active.handle, toWorld(event.clientX, event.clientY));
+    updatePage((page) => ({
+      ...page,
+      blocks: page.blocks.map((block) => block.id !== active.ref.id || block.shapeType !== "arrow" ? block : {
+        ...block,
+        ...framed.transform,
+        arrow: framed.arrow,
+      }),
+    }), false);
+  };
+
+  const nudgeArrowHandle = (event: ReactKeyboardEvent<HTMLButtonElement>, ref: SelectedObject, handle: ArrowHandle) => {
+    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const amount = event.shiftKey ? .05 : .01;
+    const dx = event.key === "ArrowLeft" ? -amount : event.key === "ArrowRight" ? amount : 0;
+    const dy = event.key === "ArrowUp" ? -amount : event.key === "ArrowDown" ? amount : 0;
+    updatePage((page) => ({
+      ...page,
+      blocks: page.blocks.map((block) => {
+        if (block.id !== ref.id || block.shapeType !== "arrow") return block;
+        const arrow = block.arrow ?? DEFAULT_ARROW_GEOMETRY;
+        const point = arrow[handle];
+        if (!point) return block;
+        return {
+          ...block,
+          arrow: { ...arrow, [handle]: { x: Math.max(0, Math.min(1, point.x + dx)), y: Math.max(0, Math.min(1, point.y + dy)) } },
+        };
+      }),
+    }));
   };
 
   const deleteObject = useCallback((ref: DeletableObject) => {
@@ -1726,6 +1907,14 @@ export function Workspace() {
       return;
     }
     const point = toWorld(event.clientX, event.clientY);
+    if (pendingArrowStart && tool === "shape" && shapeType === "arrow") {
+      setPendingArrowPoint(point);
+      return;
+    }
+    if (arrowHandleGestureRef.current || arrowHandleGesture) {
+      updateArrowHandleFromPointer(event);
+      return;
+    }
     if (textCreationGesture) {
       const zoom = activeNote.mode === "canvas" ? activeNote.canvas.zoom : notebookZoom / 100;
       const screenDistance = Math.hypot(point.x - textCreationGesture.start.x, point.y - textCreationGesture.start.y) * zoom;
@@ -1735,7 +1924,7 @@ export function Workspace() {
         setPrecisionMeasurement({ x: textCreationGesture.start.x, y: textCreationGesture.start.y, width: 340, height: 130 });
         return;
       }
-      const raw = { x: Math.min(textCreationGesture.start.x, point.x), y: Math.min(textCreationGesture.start.y, point.y), width: Math.max(80, Math.abs(point.x - textCreationGesture.start.x)), height: Math.max(40, Math.abs(point.y - textCreationGesture.start.y)), rotation: 0 };
+      const raw = { x: Math.min(textCreationGesture.start.x, point.x), y: Math.min(textCreationGesture.start.y, point.y), width: Math.max(TEXT_BOX_MINIMUM.width, Math.abs(point.x - textCreationGesture.start.x)), height: Math.max(TEXT_BOX_MINIMUM.height, Math.abs(point.y - textCreationGesture.start.y)), rotation: 0 };
       const snapped = snapTransform(raw, { guides: textCreationGesture.guides, bypass: event.altKey, baselineOffset: renderedFirstLineBaselineOffset({ fontFamily: activeNote.font, fontSize: 17, lineHeight: activeNote.lineHeight, paddingTop: 8 }) });
       setTextCreationGesture((current) => current ? { ...current, current: point, preview: snapped, bypass: event.altKey } : current);
       setPrecisionMeasurement({ x: snapped.x, y: snapped.y, width: snapped.width, height: snapped.height });
@@ -1784,13 +1973,15 @@ export function Workspace() {
         } else updateSelectedTransform(activeTransformGesture.ref, { x: activeTransformGesture.original.x + movement.x, y: activeTransformGesture.original.y + movement.y }, false, undefined, true);
         setPrecisionMeasurement({ x: activeTransformGesture.original.x + movement.x, y: activeTransformGesture.original.y + movement.y, width: activeTransformGesture.original.width, height: activeTransformGesture.original.height });
       } else if (activeTransformGesture.action === "resize") {
-        const width = Math.max(80, activeTransformGesture.original.width + deltaX);
-        let height = Math.max(60, activeTransformGesture.original.height + deltaY);
-        if (event.shiftKey) height = Math.max(60, width * (activeTransformGesture.original.height / activeTransformGesture.original.width));
+        const minimum = activeTransformGesture.ref.kind === "text" ? TEXT_BOX_MINIMUM : DEFAULT_TRANSFORM_MINIMUM;
+        const resized = resizeDimensionsFromWorldDelta(activeTransformGesture.original, { x: deltaX, y: deltaY }, minimum);
+        const width = resized.width;
+        let height = resized.height;
+        if (event.shiftKey) height = Math.max(minimum.height, width * (activeTransformGesture.original.height / activeTransformGesture.original.width));
         const proposed = { ...activeTransformGesture.original, width, height };
         const result = resolveResizeSnap(proposed, activeTransformGesture.guides, { zoom: activeNote.mode === "canvas" ? activeNote.canvas.zoom : notebookZoom / 100, enabled: !event.altKey });
         setActiveSnapGuides(result.guides);
-        const recovered = activeNote.mode === "notebook" ? clampTransformToBounds(result.rect) : result.rect;
+        const recovered = activeNote.mode === "notebook" ? clampTransformToBounds(result.rect, NOTEBOOK_PAGE_BOUNDS, minimum) : result.rect;
         const textHeightChanged = activeTransformGesture.ref.kind === "text" || activeTransformGesture.ref.kind === "shape";
         const manualOverflow = !textHeightChanged ? undefined
           : recovered.height < activeTransformGesture.original.height - 1 ? "clip"
@@ -1831,7 +2022,7 @@ export function Workspace() {
       const isSmallDrag = Math.hypot(current.x - start.x, current.y - start.y) * zoom < 8;
       const unsnapped = isSmallDrag
         ? { x: start.x, y: start.y, width: 340, height: 130, rotation: 0 }
-        : { x: Math.min(start.x, current.x), y: Math.min(start.y, current.y), width: Math.max(80, width), height: Math.max(40, height), rotation: 0 };
+        : { x: Math.min(start.x, current.x), y: Math.min(start.y, current.y), width: Math.max(TEXT_BOX_MINIMUM.width, width), height: Math.max(TEXT_BOX_MINIMUM.height, height), rotation: 0 };
       const bypass = event?.altKey ?? textCreationGesture.bypass;
       const rect = textCreationGesture.preview ?? snapTransform(unsnapped, { guides: textCreationGesture.guides, bypass, baselineOffset: renderedFirstLineBaselineOffset({ fontFamily: activeNote.font, fontSize: 17, lineHeight: activeNote.lineHeight, paddingTop: 8 }) });
       addBlock("body", { x: rect.x, y: rect.y }, rect, false, true);
@@ -1848,7 +2039,7 @@ export function Workspace() {
         setSelected(primary ? { kind: primary.type, id: primary.id, noteId: activeNote.id, pageId: activePage.id } : undefined);
       } else { setSelected(undefined); setSelectedTextIds([]); }
     }
-    if (transformGestureRef.current || transformGesture || panning || drawingStrokeId || textCreationGesture) finishInteraction();
+    if (transformGestureRef.current || transformGesture || arrowHandleGestureRef.current || arrowHandleGesture || panning || drawingStrokeId || textCreationGesture) finishInteraction();
     const points = lassoPoints;
     if (lassoStart.current && points.length > 2) {
       const bounds = lassoBounds(points);
@@ -1860,6 +2051,8 @@ export function Workspace() {
     }
     transformGestureRef.current = null;
     setTransformGesture(null);
+    arrowHandleGestureRef.current = null;
+    setArrowHandleGesture(null);
     setTextCreationGesture(null);
     setSelectionMarquee(null);
     setActiveSnapGuides([]);
@@ -1883,9 +2076,42 @@ export function Workspace() {
     window.requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-editor-id="${block.id}"]`)?.focus());
   };
 
+  const addPrimitiveShape = (point: { x: number; y: number }, primitive: ShapeType) => {
+    const size = primitive === "arrow" ? { width: 240, height: 150 } : { width: 170, height: 170 };
+    const rect = snapTransform({ x: point.x, y: point.y, ...size, rotation: 0 });
+    const block: TextBlock = {
+      id: createId("shape"), type: "shape", kind: "shape", html: "", ...rect,
+      shapeType: primitive,
+      ...(primitive === "arrow" ? { arrow: { ...DEFAULT_ARROW_GEOMETRY } } : {}),
+    };
+    updatePage((page) => ({ ...page, blocks: [...page.blocks, block] }));
+    selectTextBlock({ kind: "shape", id: block.id, noteId: activeNote.id, pageId: activePage.id });
+    setActiveSnapGuides([]);
+    setTool("select");
+  };
+
+  const addStraightArrow = (start: { x: number; y: number }, end: { x: number; y: number }) => {
+    const pad = 10;
+    const width = Math.max(48, Math.abs(end.x - start.x) + pad * 2);
+    const height = Math.max(48, Math.abs(end.y - start.y) + pad * 2);
+    const x = (start.x + end.x - width) / 2;
+    const y = (start.y + end.y - height) / 2;
+    const rect = snapTransform({ x, y, width, height, rotation: 0 }, { bypass: true });
+    const block: TextBlock = { id: createId("shape"), type: "shape", kind: "shape", html: "", ...rect, shapeType: "arrow", arrow: {
+      tail: { x: (start.x - rect.x) / rect.width, y: (start.y - rect.y) / rect.height },
+      tip: { x: (end.x - rect.x) / rect.width, y: (end.y - rect.y) / rect.height },
+    } };
+    updatePage((page) => ({ ...page, blocks: [...page.blocks, block] }));
+    selectTextBlock({ kind: "shape", id: block.id, noteId: activeNote.id, pageId: activePage.id });
+    setActiveSnapGuides([]);
+    setPendingArrowStart(null);
+    setPendingArrowPoint(null);
+    setTool("select");
+  };
+
   const handleSurfacePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
-    if (target.closest(".surface-heading, .tool-rail")) return;
+    if (target.closest(".surface-heading, .tool-rail, .shape-tool-rail")) return;
     if (target.closest(".note-object, .attachment-card, .linked-region") && !["lasso", "draw", "text", "shape"].includes(tool)) return;
     const point = toWorld(event.clientX, event.clientY);
     if (activeNote.mode === "canvas" && (spaceDown || event.button === 1)) {
@@ -1905,7 +2131,12 @@ export function Workspace() {
       setTextCreationGesture({ start: point, current: point, guides: precisionGuides(), bypass: event.altKey });
       event.currentTarget.setPointerCapture?.(event.pointerId);
     }
-    else if (tool === "shape") addBlock("shape", point);
+    else if (tool === "shape") {
+      if (shapeType === "arrow") {
+        if (pendingArrowStart) addStraightArrow(pendingArrowStart, point);
+        else { setPendingArrowStart(point); setPendingArrowPoint(point); }
+      } else addPrimitiveShape(point, shapeType);
+    }
     else if (tool === "draw") {
       const id = createId("stroke");
       beginInteraction();
@@ -2361,7 +2592,7 @@ export function Workspace() {
       }
       const shortcut: Partial<Record<string, Tool>> = { v: "select", t: "text", d: "draw", s: "shape", l: "lasso", x: "delete" };
       const nextTool = shortcut[event.key.toLowerCase()];
-      if (nextTool) setTool(nextTool);
+      if (nextTool) { setPendingArrowStart(null); setPendingArrowPoint(null); setTool(nextTool); }
     };
     const keyup = (event: KeyboardEvent) => { if (event.code === "Space") setSpaceDown(false); };
     window.addEventListener("keydown", keydown);
@@ -2428,7 +2659,7 @@ export function Workspace() {
       }
       applyWorkspace(() => importedWorkspace);
       setSelected(undefined);
-      if (templateOptions.analyze) setQueuedTemplateAnalysis({ templateId: added.template.id });
+      if (templateOptions.analyze) setQueuedTemplateAnalysis({ templateId: added.template.id, format: templateOptions.suggestionFormat ?? "individual" });
       setToast(templateOptions.savedLayoutId ? `${appliedFields} writing field${appliedFields === 1 ? "" : "s"} applied from an adapted local layout` : file.type === "application/pdf" ? "PDF set as a notebook template (background only)" : "PNG set as a notebook template (background only)");
       return;
     }
@@ -2574,6 +2805,16 @@ export function Workspace() {
     writeUiSize(next);
   };
 
+  const handleColorThemeChange = (next: ColorTheme) => {
+    setColorTheme(next);
+    writeColorTheme(next);
+  };
+
+  const handleToolbarPreferencesChange = (next: ToolbarPreferences) => {
+    setToolbarPreferences(next);
+    writeToolbarPreferences(next);
+  };
+
   const closeClearWorkspaceDialog = () => {
     if (workspaceResetting) return;
     setClearWorkspaceDialogOpen(false);
@@ -2684,6 +2925,7 @@ export function Workspace() {
       setHelpOpen(false);
       setPendingMaterialImport(null);
       setQueuedTemplateAnalysis(null);
+      setSuggestionFormatDialogOpen(false);
       templateAnalysis?.controller.abort();
       setTemplateAnalysis(null);
       setLayoutDesigner(null);
@@ -3029,6 +3271,8 @@ export function Workspace() {
   const otherNotebookConnections = notebookConnections.filter((link) => !focusedConnectionIds.has(link.id));
   const selectedTransform = selected ? objectTransform(activePage, selected) : undefined;
   const path = folderPath(workspace, activeNote.folderId);
+  const activePageOrdinal = Math.max(1, activeNote.pages.findIndex((page) => page.id === activePage.id) + 1);
+  const directoryPageLabel = activeNote.title === activePage.title ? `Page ${activePageOrdinal}` : activePage.title;
   const activeTraceForView = activeProjectTrace?.projectId === workspace.id
     ? { ...activeProjectTrace, stations: activeProjectTrace.stations.map((station, index) => ({ ...station, current: index === activeProjectTrace.cursor })) }
     : seedTraceFromOrigin(workspace, workspace.id, activeNote, activePage);
@@ -3421,22 +3665,26 @@ export function Workspace() {
       {activePage.blocks.map((block) => {
         const ref: SelectedObject = { kind: block.type, id: block.id, noteId: activeNote.id, pageId: activePage.id };
         const sourceLink = workspace.links.find((link) => link.source.id === block.id && !link.broken);
+        const linkedPrimitive = !!sourceLink && !!block.shapeType;
         const renderedBlockHtml = renderDurableTextLinks(block.html, block.id, workspace.links);
         const baselineOffset = renderedFirstLineBaselineOffset({ fontFamily: block.fontFamily ?? activeNote.font, fontSize: block.fontSize ?? defaultBlockFontSize(block.kind), lineHeight: block.lineHeight ?? activeNote.lineHeight, paddingTop: block.padding?.top ?? 8 });
         const controlStyle = notebookControlStyle(block, activeNote.mode === "notebook");
         const textBoxState = focusedEditorId === block.id ? "editing" : selected?.id === block.id || selectedTextIds.includes(block.id) ? "selected" : "passive";
+        const compactTextBox = block.type === "text" && !block.templateField && !block.padding && block.height <= 48;
         return (
           <div
             data-testid={`object-${block.id}`}
             data-text-box-state={textBoxState}
-            className={`note-object note-block kind-${block.kind} ${sourceLink ? "linked-object" : ""} ${selected?.id === block.id ? "selected" : ""} ${selectedTextIds.includes(block.id) ? "multi-selected" : ""} ${highlightedId === block.id ? "highlighted" : ""}`}
+            className={`note-object note-block kind-${block.kind} ${block.shapeType ? `primitive-shape primitive-shape-${block.shapeType}` : ""} ${block.templateField ? "template-field-block" : ""} ${compactTextBox ? "compact-text-block" : ""} ${sourceLink ? "linked-object" : ""} ${selected?.id === block.id ? "selected" : ""} ${selectedTextIds.includes(block.id) ? "multi-selected" : ""} ${highlightedId === block.id ? "highlighted" : ""}`}
+            {...(linkedPrimitive ? { role: "link", tabIndex: 0, "aria-label": `Open linked object: ${sourceLink.label}` } : {})}
             key={block.id}
-            style={{ left: block.x, top: block.y, width: block.width, height: block.height, transform: `rotate(${block.rotation}deg)`, fontFamily: fontStack(block.fontFamily ?? activeNote.font), fontSize: block.fontSize, lineHeight: block.lineHeight ?? activeNote.lineHeight, color: block.color, textAlign: block.textAlign, "--field-padding-top": `${block.padding?.top ?? 8}px`, "--field-padding-right": `${block.padding?.right ?? 10}px`, "--field-padding-bottom": `${block.padding?.bottom ?? 8}px`, "--field-padding-left": `${block.padding?.left ?? 10}px`, "--field-overflow": block.overflow ?? "grow", "--field-vertical-align": block.verticalAlign === "middle" ? "center" : block.verticalAlign === "bottom" ? "flex-end" : "flex-start", ...controlStyle } as CSSProperties}
+            style={{ left: block.x, top: block.y, width: block.width, height: block.height, minHeight: block.templateField ? block.height : undefined, transform: `rotate(${block.rotation}deg)`, fontFamily: fontStack(block.fontFamily ?? activeNote.font), fontSize: block.fontSize, lineHeight: block.lineHeight ?? activeNote.lineHeight, color: block.color, textAlign: block.textAlign, "--field-padding-top": `${block.padding?.top ?? (compactTextBox ? 4 : 8)}px`, "--field-padding-right": `${block.padding?.right ?? (compactTextBox ? 6 : 10)}px`, "--field-padding-bottom": `${block.padding?.bottom ?? (compactTextBox ? 4 : 8)}px`, "--field-padding-left": `${block.padding?.left ?? (compactTextBox ? 6 : 10)}px`, "--field-overflow": block.overflow ?? "grow", "--field-vertical-align": block.verticalAlign === "middle" ? "center" : block.verticalAlign === "bottom" ? "flex-end" : "flex-start", ...controlStyle } as CSSProperties}
             onPointerDownCapture={(event) => { if (tool === "delete") { event.preventDefault(); event.stopPropagation(); deleteObject(ref); } }}
             onPointerDown={(event) => {
               if (["lasso", "draw", "text", "shape"].includes(tool)) return;
               event.stopPropagation();
               const target = event.target as HTMLElement;
+              if (block.shapeType && selected?.id === block.id && !target.closest(".arrow-point-handle, .link-cue")) { startTransform(event, ref, "move"); return; }
               if (isTextBlockFrameHit(event)) { startTransform(event, ref, "move"); return; }
               selectTextBlock(ref, event.metaKey || event.ctrlKey);
               if (sourceLink && !target.closest(".block-drag-handle, .resize-handle, .rotate-handle")) beginLinkPress(sourceLink.target, { x: event.clientX, y: event.clientY }, sourceLink);
@@ -3444,68 +3692,85 @@ export function Workspace() {
             onPointerUp={(event) => { endPointerGesture(event); if (sourceLink) endLinkPress(); }}
             onPointerCancel={(event) => { endPointerGesture(event); if (sourceLink) endLinkPress(); }}
             onLostPointerCapture={endPointerGesture}
-            onClick={(event) => { if (sourceLink && !(event.target as HTMLElement).closest(".block-drag-handle, .resize-handle, .rotate-handle")) { event.stopPropagation(); activateLink(sourceLink.target, sourceLink); } }}
+            onClick={(event) => { if (sourceLink && !(event.target as HTMLElement).closest(".block-drag-handle, .resize-handle, .rotate-handle, .arrow-point-handle, .shape-arrow-hit-layer")) { event.stopPropagation(); activateLink(sourceLink.target, sourceLink); } }}
+            onKeyDown={(event) => {
+              if (!linkedPrimitive || event.target !== event.currentTarget) return;
+              if (event.key !== "Enter" && event.key !== " ") return;
+              event.preventDefault();
+              if (event.shiftKey) previewLink(sourceLink.target, sourceLink);
+              else activateLink(sourceLink.target, sourceLink);
+            }}
           >
-            <i className="first-line-baseline-marker" aria-hidden="true" data-first-line-baseline={block.y + baselineOffset} style={{ top: baselineOffset }} />
-            {textBoxState !== "passive" && <div className="text-block-frame" aria-hidden="true">
-              <span className="text-block-frame-edge top" onPointerDown={(event) => startTransform(event, ref, "move")} />
-              <span className="text-block-frame-edge right" onPointerDown={(event) => startTransform(event, ref, "move")} />
-              <span className="text-block-frame-edge bottom" onPointerDown={(event) => startTransform(event, ref, "move")} />
-              <span className="text-block-frame-edge left" onPointerDown={(event) => startTransform(event, ref, "move")} />
-            </div>}
-            <button className="block-drag-handle" aria-label="Move text block" onPointerDown={(event) => startTransform(event, ref, "move")}><GripVertical size={14} /></button>
-            <RichTextBlock
-              id={block.id}
-              html={renderedBlockHtml}
-              label={`${block.kind} text block`}
-              className="rich-editor"
-              placeholder={block.placeholder}
-              multiline={block.multiline}
-              onChange={(html) => {
-                // A collapsed-caret format command can finish the focus
-                // interaction without changing authored HTML. Start a fresh
-                // boundary when the first subsequent keystroke publishes so
-                // prospective formatting remains undoable with the text.
-                if (!interactionStart.current) beginInteraction();
-                updatePage((page) => ({ ...page, blocks: page.blocks.map((item) => item.id === block.id ? { ...item, html } : item) }), false);
-              }}
-              onFocus={(element) => {
-                const changedEditor = activeEditorRef.current !== element;
-                if (changedEditor) {
-                  formattingRangeRef.current = null;
-                  lastNonEmptyTextRangeRef.current = null;
-                  setFormatState(emptyFormatState());
-                }
-                activeEditorRef.current = element;
-                setActiveEditorId(block.id);
-                setFocusedEditorId(block.id);
-                const selection = window.getSelection();
-                const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
-                if (range && rangeIsInsideEditor(range, element)) {
-                  formattingRangeRef.current = { editorId: block.id, range: range.cloneRange() };
-                  if (!range.collapsed) lastNonEmptyTextRangeRef.current = { editorId: block.id, range: range.cloneRange() };
-                  setFormatState(currentFormatState(element));
-                }
-                setSelected(ref);
-                beginInteraction();
-              }}
-              onBlur={() => { setFocusedEditorId((current) => current === block.id ? null : current); finishInteraction(); }}
-              onLinkActivate={activateInlineLink}
-              onLinkPressStart={(target, position) => { const ref = resolveInlineLink(target); if (ref) beginLinkPress(ref, position, authoredLinkForInlineTarget(target, ref)); }}
-              onLinkPressEnd={endLinkPress}
-              onLinkPreview={(target) => { const ref = resolveInlineLink(target); if (ref) previewLink(ref, authoredLinkForInlineTarget(target, ref)); }}
-              selectionRestore={editorSelectionRestore?.id === block.id ? editorSelectionRestore : undefined}
-              onSelectionRestored={() => setEditorSelectionRestore((current) => current?.id === block.id ? null : current)}
-              wrapExclusions={activePage.wrapTextAroundImages ? rectangularTextWrapExclusions(activePage, block) : []}
-              availableHeight={block.height}
-              overflow={block.overflow ?? "grow"}
-              onHeightRequest={block.overflow === "clip" || block.overflow === "shrink" ? undefined : (height) => updatePage((page) => {
-                const currentBlock = page.blocks.find((item) => item.id === block.id);
-                if (!currentBlock || height <= currentBlock.height + 1) return page;
-                return { ...page, blocks: page.blocks.map((item) => item.id === block.id ? { ...item, height } : item) };
-              }, false, false)}
-            />
-            {sourceLink && <button className="link-cue" aria-label={`Open linked object: ${sourceLink.label}`} title={`Linked to ${sourceLink.label}`} onPointerDown={(event) => { event.stopPropagation(); beginLinkPress(sourceLink.target, { x: event.clientX, y: event.clientY }, sourceLink); }} onPointerUp={endLinkPress} onPointerCancel={endLinkPress} onClick={(event) => { event.stopPropagation(); activateLink(sourceLink.target, sourceLink); }} onKeyDown={(event) => { if (event.key === "Enter" && event.shiftKey) { event.preventDefault(); previewLink(sourceLink.target, sourceLink); } }}><Link2 size={11} /></button>}
+            {block.shapeType ? <PrimitiveShape
+              block={block}
+              selected={selected?.id === block.id}
+              onArrowHandlePointerDown={(event, handle) => startArrowHandle(event, ref, handle)}
+              onArrowHandlePointerMove={updateArrowHandleFromPointer}
+              onArrowHandlePointerEnd={endPointerGesture}
+              onArrowHandleKeyDown={(event, handle) => nudgeArrowHandle(event, ref, handle)}
+              onArrowStrokePointerDown={(event) => startArrowStrokePull(event, ref)}
+            /> : <>
+              <i className="first-line-baseline-marker" aria-hidden="true" data-first-line-baseline={block.y + baselineOffset} style={{ top: baselineOffset }} />
+              {textBoxState !== "passive" && <div className="text-block-frame" aria-hidden="true">
+                <span className="text-block-frame-edge top" onPointerDown={(event) => startTransform(event, ref, "move")} />
+                <span className="text-block-frame-edge right" onPointerDown={(event) => startTransform(event, ref, "move")} />
+                <span className="text-block-frame-edge bottom" onPointerDown={(event) => startTransform(event, ref, "move")} />
+                <span className="text-block-frame-edge left" onPointerDown={(event) => startTransform(event, ref, "move")} />
+              </div>}
+              <button className="block-drag-handle" aria-label="Move text block" onPointerDown={(event) => startTransform(event, ref, "move")}><GripVertical size={14} /></button>
+              <RichTextBlock
+                id={block.id}
+                html={renderedBlockHtml}
+                label={`${block.kind} text block`}
+                className="rich-editor"
+                placeholder={block.placeholder}
+                multiline={block.multiline}
+                onChange={(html) => {
+                  // A collapsed-caret format command can finish the focus
+                  // interaction without changing authored HTML. Start a fresh
+                  // boundary when the first subsequent keystroke publishes so
+                  // prospective formatting remains undoable with the text.
+                  if (!interactionStart.current) beginInteraction();
+                  updatePage((page) => ({ ...page, blocks: page.blocks.map((item) => item.id === block.id ? { ...item, html } : item) }), false);
+                }}
+                onFocus={(element) => {
+                  const changedEditor = activeEditorRef.current !== element;
+                  if (changedEditor) {
+                    formattingRangeRef.current = null;
+                    lastNonEmptyTextRangeRef.current = null;
+                    setFormatState(emptyFormatState());
+                  }
+                  activeEditorRef.current = element;
+                  setActiveEditorId(block.id);
+                  setFocusedEditorId(block.id);
+                  const selection = window.getSelection();
+                  const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+                  if (range && rangeIsInsideEditor(range, element)) {
+                    formattingRangeRef.current = { editorId: block.id, range: range.cloneRange() };
+                    if (!range.collapsed) lastNonEmptyTextRangeRef.current = { editorId: block.id, range: range.cloneRange() };
+                    setFormatState(currentFormatState(element));
+                  }
+                  setSelected(ref);
+                  beginInteraction();
+                }}
+                onBlur={() => { setFocusedEditorId((current) => current === block.id ? null : current); finishInteraction(); }}
+                onLinkActivate={activateInlineLink}
+                onLinkPressStart={(target, position) => { const ref = resolveInlineLink(target); if (ref) beginLinkPress(ref, position, authoredLinkForInlineTarget(target, ref)); }}
+                onLinkPressEnd={endLinkPress}
+                onLinkPreview={(target) => { const ref = resolveInlineLink(target); if (ref) previewLink(ref, authoredLinkForInlineTarget(target, ref)); }}
+                selectionRestore={editorSelectionRestore?.id === block.id ? editorSelectionRestore : undefined}
+                onSelectionRestored={() => setEditorSelectionRestore((current) => current?.id === block.id ? null : current)}
+                wrapExclusions={activePage.wrapTextAroundImages ? rectangularTextWrapExclusions(activePage, block) : []}
+                availableHeight={block.height}
+                overflow={block.overflow ?? "grow"}
+                onHeightRequest={block.templateField || block.overflow === "clip" || block.overflow === "shrink" ? undefined : (height) => updatePage((page) => {
+                  const currentBlock = page.blocks.find((item) => item.id === block.id);
+                  if (!currentBlock || height <= currentBlock.height + 1) return page;
+                  return { ...page, blocks: page.blocks.map((item) => item.id === block.id ? { ...item, height } : item) };
+                }, false, false)}
+              />
+            </>}
+            {sourceLink && !block.shapeType && <button className="link-cue" aria-label={`Open linked object: ${sourceLink.label}`} title={`Linked to ${sourceLink.label}`} onPointerDown={(event) => { event.stopPropagation(); beginLinkPress(sourceLink.target, { x: event.clientX, y: event.clientY }, sourceLink); }} onPointerUp={endLinkPress} onPointerCancel={endLinkPress} onClick={(event) => { event.stopPropagation(); activateLink(sourceLink.target, sourceLink); }} onKeyDown={(event) => { if (event.key === "Enter" && event.shiftKey) { event.preventDefault(); previewLink(sourceLink.target, sourceLink); } }}><Link2 size={11} /></button>}
             {renderObjectHandles(ref)}
           </div>
         );
@@ -3994,7 +4259,12 @@ export function Workspace() {
     ? formatState.fontSize
     : selectedTextBlock?.fontSize ?? (selectedTextBlock ? defaultBlockFontSize(selectedTextBlock.kind) : 16);
   const selectedLineHeight = selectedTextBlock?.lineHeight ?? activeNote.lineHeight;
+  const selectedTextAlignment = selectedTextBlock?.textAlign ?? "left";
   const activeEditorMatchesSelection = !!selectedTextBlock && activeEditorId === selectedTextBlock.id;
+  const applyTextAlignment = (textAlign: NonNullable<TextBlock["textAlign"]>) => {
+    if (!selectedTextBlock) return;
+    updatePage((page) => ({ ...page, blocks: page.blocks.map((block) => block.id === selectedTextBlock.id ? { ...block, textAlign } : block) }));
+  };
   const hasPendingUndo = !!interactionStartSnapshot && JSON.stringify(interactionStartSnapshot) !== JSON.stringify(history.present);
   const applyLiveFontSize = useCallback((rawValue: string) => {
     const parsed = Number(rawValue);
@@ -4087,7 +4357,7 @@ export function Workspace() {
       setToast(`${result.report.created} field${result.report.created === 1 ? "" : "s"} added; ${result.report.synchronized} synchronized; ${result.report.preserved} protected.`);
     } catch (error) { setToast(error instanceof Error ? error.message : "The layout could not be applied."); }
   };
-  const suggestWritingFields = async () => {
+  const suggestWritingFields = async (format: SuggestionFormat = "individual") => {
     if (!activePage.backgroundAssetId || !activePage.backgroundMime) {
       setToast("Built-in templates have exact guides; draw fields in the layout designer.");
       openLayoutDesigner();
@@ -4115,7 +4385,7 @@ export function Workspace() {
           if (activePage.notebookTemplateId) updateTemplatePageCount(activePage.notebookTemplateId, authoritativeCount);
           setTemplateAnalysis((current) => current ? { ...current, total: authoritativeCount } : current);
         }
-        suggestionsBySourcePage[sourcePage] = result.suggestions;
+        suggestionsBySourcePage[sourcePage] = formatFieldSuggestions(result.suggestions, format);
         guidesBySourcePage[sourcePage] = result.guides;
         setTemplateAnalysis((current) => current ? { ...current, completed: index + 1, progress: (index + 1) / sourcePages.length } : current);
       }
@@ -4136,7 +4406,7 @@ export function Workspace() {
     const requestedTemplateId = queuedTemplateAnalysis.templateId;
     const timer = window.setTimeout(() => {
       setQueuedTemplateAnalysis((current) => current?.templateId === requestedTemplateId ? null : current);
-      void suggestWritingFieldsRef.current();
+      void suggestWritingFieldsRef.current(queuedTemplateAnalysis.format);
     }, 0);
     return () => window.clearTimeout(timer);
   }, [activePage.notebookTemplateId, queuedTemplateAnalysis]);
@@ -4220,6 +4490,7 @@ export function Workspace() {
   };
 
   const openPageSettings = () => {
+    setWorkspaceMenuOpen(false);
     setDashboardOpen(false);
     setFileSystemOpen(false);
     setRightOpen(true);
@@ -4309,8 +4580,46 @@ export function Workspace() {
     }, 90);
   };
 
+  const activeToolbarControlIds = toolbarPreferences[formatToolbarCollapsed ? "shortened" : "full"];
+  const renderToolbarControl = (controlId: ToolbarControlId) => {
+    switch (controlId) {
+      case "undo":
+        return <button className="command-icon" aria-label="Undo" disabled={!history.past.length && !hasPendingUndo} onClick={undo}><Undo2 size={17} /></button>;
+      case "redo":
+        return <button className="command-icon" aria-label="Redo" disabled={!history.future.length} onClick={redo}><Redo2 size={17} /></button>;
+      case "font":
+        return <select aria-label="Font" value={selectedFont} disabled={!selectedTextBlock} onChange={(event) => applyTextStyle("font-family", event.target.value)}><option>Inter</option><option>Source Serif 4</option><option>Georgia</option><option>Monospace</option></select>;
+      case "fontSize":
+        return <label className="font-size-control"><span>Size</span><input aria-label="Font size" type="number" min="8" max="96" step="1" inputMode="numeric" value={fontSizeDraft ?? String(Math.round(selectedFontSize))} disabled={!selectedTextBlock} onFocus={(event) => { setFontSizeDraft(event.currentTarget.value); event.currentTarget.select(); }} onChange={(event) => { setFontSizeDraft(event.target.value); applyLiveFontSize(event.target.value); }} onBlur={(event) => commitFontSizeDraft(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commitFontSizeDraft(event.currentTarget.value); event.currentTarget.blur(); } }} /></label>;
+      case "textAlign":
+        return <div className="text-align-control" role="group" aria-label="Text alignment">{([
+          { value: "left", label: "Align left", icon: AlignLeft },
+          { value: "center", label: "Align center", icon: AlignCenter },
+          { value: "right", label: "Align right", icon: AlignRight },
+        ] as const).map(({ value, label, icon: Icon }) => <button key={value} type="button" className="format-button" aria-label={label} title={label} aria-pressed={selectedTextAlignment === value} disabled={!selectedTextBlock} onMouseDown={(event) => { event.preventDefault(); applyTextAlignment(value); }} onKeyDown={(event) => handleFormatKeyDown(event, () => applyTextAlignment(value))}><Icon size={15} /></button>)}</div>;
+      case "bold":
+        return <button className="format-button" aria-label="Bold" title="Toggle bold" aria-pressed={formatState.bold} disabled={!activeEditorMatchesSelection} onMouseDown={(event) => { event.preventDefault(); runFormat("bold"); }} onKeyDown={(event) => handleFormatKeyDown(event, () => runFormat("bold"))}><strong>B</strong></button>;
+      case "italic":
+        return <button className="format-button italic" aria-label="Italic" title="Toggle italic" aria-pressed={formatState.italic} disabled={!activeEditorMatchesSelection} onMouseDown={(event) => { event.preventDefault(); runFormat("italic"); }} onKeyDown={(event) => handleFormatKeyDown(event, () => runFormat("italic"))}>I</button>;
+      case "underline":
+        return <button className="format-button underline" aria-label="Underline" title="Toggle underline" aria-pressed={formatState.underline} disabled={!activeEditorMatchesSelection} onMouseDown={(event) => { event.preventDefault(); runFormat("underline"); }} onKeyDown={(event) => handleFormatKeyDown(event, () => runFormat("underline"))}>U</button>;
+      case "bulletedList":
+        return <button className="format-button" aria-label="Bulleted list" title="Toggle bulleted list" aria-pressed={formatState.unorderedList} disabled={!activeEditorMatchesSelection} onMouseDown={(event) => { event.preventDefault(); runFormat("insertUnorderedList"); }} onKeyDown={(event) => handleFormatKeyDown(event, () => runFormat("insertUnorderedList"))}><ListIcon size={16} /></button>;
+      case "numberedList":
+        return <button className="format-button" aria-label="Numbered list" title="Toggle numbered list" aria-pressed={formatState.orderedList} disabled={!activeEditorMatchesSelection} onMouseDown={(event) => { event.preventDefault(); runFormat("insertOrderedList"); }} onKeyDown={(event) => handleFormatKeyDown(event, () => runFormat("insertOrderedList"))}><ListOrdered size={16} /></button>;
+      case "highlight":
+        return <button className="format-button" aria-label="Highlight" title="Highlight selected text" aria-pressed={formatState.highlight} disabled={!activeEditorMatchesSelection} onMouseDown={(event) => { event.preventDefault(); applyInlineStyle("background-color", "#fff0a8"); }} onKeyDown={(event) => handleFormatKeyDown(event, () => applyInlineStyle("background-color", "#fff0a8"))}><Highlighter size={16} /></button>;
+      case "textColor":
+        return <label className="color-control" aria-label="Text color"><input type="color" defaultValue="#354153" disabled={!activeEditorMatchesSelection} onChange={(event) => applyInlineStyle("color", event.target.value)} /></label>;
+      case "lineSpacing":
+        return <select aria-label="Line spacing" value={selectedLineHeight} disabled={!selectedTextBlock} onChange={(event) => { const lineHeight = Number(event.target.value); updatePage((page) => ({ ...page, blocks: page.blocks.map((block) => block.id === selectedTextBlock?.id ? { ...block, lineHeight } : block) })); }}>{lineSpacingOptionsFor(selectedLineHeight).map((preset) => <option key={preset.value} value={preset.value}>{preset.label}</option>)}</select>;
+      case "deepLink":
+        return <button className="command-icon" aria-label="Create deep link" title="Link selected text or the selected object" onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()} onClick={openLinkDialog}><Link2 size={17} /></button>;
+    }
+  };
+
   return (
-    <main className="app-shell" data-ui-size={uiSize} dir="ltr">
+    <main className="app-shell" data-ui-size={uiSize} data-theme={colorTheme} dir="ltr">
       <header ref={topbarRef} className={`topbar ui-chrome ${workspaceMenuOpen ? "is-menu-open" : ""} ${fileSystemOpen ? "is-file-system" : ""}`} aria-label="Workspace utilities" onMouseEnter={openWorkspaceMenuFromHover} onMouseLeave={closeWorkspaceMenuAfterHover}>
         {!fileSystemOpen && <button ref={workspaceMenuButtonRef} className="icon-button menu-button" aria-label="Workspace menu" aria-haspopup="menu" aria-controls="workspace-menu" aria-expanded={workspaceMenuOpen} onPointerDown={(event) => { event.stopPropagation(); if (event.pointerType === "touch") setWorkspaceMenuOpen((open) => !open); else setWorkspaceMenuOpen(true); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setWorkspaceMenuOpen((open) => !open); } }}><Menu size={18} /></button>}
         <span className="topbar-surface" aria-hidden="true" />
@@ -4344,24 +4653,10 @@ export function Workspace() {
         <div className="commandbar-content">
         {!fileSystemOpen && <button className="icon-button sidebar-toggle" aria-label="Toggle sidebar" onClick={toggleSidebar}>{sidebarShown ? <PanelLeftClose size={18} /> : <ListTree size={18} />}</button>}
         <div className="global-search"><Search size={17} /><input aria-label="Search workspace" value={searchQuery} onFocus={() => { if (!fileSystemOpen) showSidebar("search"); }} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search notes, canvases, pages, and material…" /></div>
-        <div className="command-divider" />
-        <button className="command-icon" aria-label="Undo" disabled={!history.past.length && !hasPendingUndo} onClick={undo}><Undo2 size={17} /></button>
-        <button className="command-icon" aria-label="Redo" disabled={!history.future.length} onClick={redo}><Redo2 size={17} /></button>
-        {!globalSurfaceOpen && !fileSystemOpen && <>
-        <div className="command-divider" />
-        <select aria-label="Font" value={selectedFont} disabled={!selectedTextBlock} onChange={(event) => applyTextStyle("font-family", event.target.value)}><option>Inter</option><option>Source Serif 4</option><option>Georgia</option><option>Monospace</option></select>
-        <label className="font-size-control"><span>Size</span><input aria-label="Font size" type="number" min="8" max="96" step="1" inputMode="numeric" value={fontSizeDraft ?? String(Math.round(selectedFontSize))} disabled={!selectedTextBlock} onFocus={(event) => { setFontSizeDraft(event.currentTarget.value); event.currentTarget.select(); }} onChange={(event) => { setFontSizeDraft(event.target.value); applyLiveFontSize(event.target.value); }} onBlur={(event) => commitFontSizeDraft(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commitFontSizeDraft(event.currentTarget.value); event.currentTarget.blur(); } }} /></label>
-        <button className="format-button" aria-label="Bold" title="Toggle bold" aria-pressed={formatState.bold} disabled={!activeEditorMatchesSelection} onMouseDown={(event) => { event.preventDefault(); runFormat("bold"); }} onKeyDown={(event) => handleFormatKeyDown(event, () => runFormat("bold"))}><strong>B</strong></button>
-        <button className="format-button italic" aria-label="Italic" title="Toggle italic" aria-pressed={formatState.italic} disabled={!activeEditorMatchesSelection} onMouseDown={(event) => { event.preventDefault(); runFormat("italic"); }} onKeyDown={(event) => handleFormatKeyDown(event, () => runFormat("italic"))}>I</button>
-        <button className="format-button underline" aria-label="Underline" title="Toggle underline" aria-pressed={formatState.underline} disabled={!activeEditorMatchesSelection} onMouseDown={(event) => { event.preventDefault(); runFormat("underline"); }} onKeyDown={(event) => handleFormatKeyDown(event, () => runFormat("underline"))}>U</button>
-        <button className="format-button" aria-label="Bulleted list" title="Toggle bulleted list" aria-pressed={formatState.unorderedList} disabled={!activeEditorMatchesSelection} onMouseDown={(event) => { event.preventDefault(); runFormat("insertUnorderedList"); }} onKeyDown={(event) => handleFormatKeyDown(event, () => runFormat("insertUnorderedList"))}><ListIcon size={16} /></button>
-        <button className="format-button" aria-label="Numbered list" title="Toggle numbered list" aria-pressed={formatState.orderedList} disabled={!activeEditorMatchesSelection} onMouseDown={(event) => { event.preventDefault(); runFormat("insertOrderedList"); }} onKeyDown={(event) => handleFormatKeyDown(event, () => runFormat("insertOrderedList"))}><ListOrdered size={16} /></button>
-        <button className="format-button" aria-label="Highlight" title="Highlight selected text" aria-pressed={formatState.highlight} disabled={!activeEditorMatchesSelection} onMouseDown={(event) => { event.preventDefault(); applyInlineStyle("background-color", "#fff0a8"); }} onKeyDown={(event) => handleFormatKeyDown(event, () => applyInlineStyle("background-color", "#fff0a8"))}><Highlighter size={16} /></button>
-        <label className="color-control" aria-label="Text color"><input type="color" defaultValue="#354153" disabled={!activeEditorMatchesSelection} onChange={(event) => applyInlineStyle("color", event.target.value)} /></label>
-        <div className="command-divider" />
-        <select aria-label="Line spacing" value={selectedLineHeight} disabled={!selectedTextBlock} onChange={(event) => { const lineHeight = Number(event.target.value); updatePage((page) => ({ ...page, blocks: page.blocks.map((block) => block.id === selectedTextBlock?.id ? { ...block, lineHeight } : block) })); }}>{lineSpacingOptionsFor(selectedLineHeight).map((preset) => <option key={preset.value} value={preset.value}>{preset.label}</option>)}</select>
-        <button className="command-icon" aria-label="Create deep link" title="Link selected text or the selected object" onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()} onClick={openLinkDialog}><Link2 size={17} /></button>
-        </>}
+        {activeToolbarControlIds.map((controlId, index) => <Fragment key={controlId}>
+          {index > 0 && TOOLBAR_CONTROL_GROUP[controlId] !== TOOLBAR_CONTROL_GROUP[activeToolbarControlIds[index - 1]] && <div className="command-divider" />}
+          {renderToolbarControl(controlId)}
+        </Fragment>)}
         <div className="command-spacer" />
         {!globalSurfaceOpen && !fileSystemOpen && <div className="mode-indicator" aria-label={`${activeNote.mode === "notebook" ? "Notebook note" : "Canvas"}; surface is fixed`} title="The surface is chosen when the item is created">
           {activeNote.mode === "notebook" ? <BookOpen size={15} /> : <LayoutGrid size={15} />}{activeNote.mode === "notebook" ? "Notebook" : "Canvas"}<span>Fixed</span>
@@ -4395,7 +4690,7 @@ export function Workspace() {
               >
                 <button data-testid={`page-${page.id}`} className="page-thumbnail-button" onClick={() => navigateTo(activeNote.id, page.id)}>
                   <span className="page-index">{String(index + 1).padStart(2, "0")}</span>
-                  <div className={`page-thumbnail template-${page.template}`}><div className="thumb-title">{stripHtml(page.blocks.find((block) => block.kind === "title")?.html ?? page.title)}</div><div className="thumb-lines"><i /><i /><i /><i /></div>{!!page.attachments.length && <ImageIcon size={12} />}</div>
+                  <div className={`page-thumbnail template-${page.template} ${colorTheme === "dark" && !page.backgroundAssetId ? "dark-page" : ""}`}><div className="thumb-title">{stripHtml(page.blocks.find((block) => block.kind === "title")?.html ?? page.title)}</div><div className="thumb-lines"><i /><i /><i /><i /></div>{!!page.attachments.length && <ImageIcon size={12} />}</div>
                   <span className="thumb-name">{page.title}</span>
                 </button>
                 <div className="page-actions"><button aria-label={`Duplicate ${page.title}`} onClick={() => duplicatePage(page.id)}><Copy size={12} /></button><button aria-label={`Delete ${page.title}`} onClick={() => removePage(page.id)}><Trash2 size={12} /></button></div>
@@ -4424,7 +4719,25 @@ export function Workspace() {
           onPointerLeave={() => { setToolRailNear(false); setFilmstripNear(false); }}
         >
           {!globalSurfaceOpen && <>
-            <div ref={toolRailRef} className={`tool-rail ui-chrome ${toolRailNear || activeNote.mode === "canvas" || tool !== "select" ? "is-proximity-visible" : ""}`} aria-label={`${documentKindTitle(activeNote)} tools`}>{toolItems.map((item) => { const Icon = item.icon; return <button data-testid={`tool-${item.id}`} key={item.id} className={`${tool === item.id ? "active" : ""} ${item.id === "delete" ? "delete-object-tool" : ""}`} aria-pressed={tool === item.id} onClick={() => { const activatingDelete = item.id === "delete" && tool !== "delete"; setTool(item.id === "delete" && tool === "delete" ? "select" : item.id); if (item.id === "delete") setSelected(undefined); if (activatingDelete) setToast("Quick delete on — click an object to move it to Trash. Press Esc to stop."); }} aria-label={item.id === "delete" ? "Quick delete objects" : item.label} title={`${item.id === "delete" ? "Toggle quick delete" : item.label} (${item.key})`}><Icon size={19} /><span>{item.label}</span></button>; })}<button aria-label="Import PDF or image" onClick={() => stickerInput.current?.click()}><Upload size={19} /><span>Import</span></button></div>
+            {tool === "shape" && <div data-testid="shape-tool-rail" className="shape-tool-rail ui-chrome" role="toolbar" aria-label="Shape options">
+              {([
+                ["circle", Circle],
+                ["square", Square],
+                ["triangle", Triangle],
+                ["arrow", ArrowUpRight],
+              ] as const).map(([id, Icon]) => <button
+                data-testid={`shape-option-${id}`}
+                key={id}
+                type="button"
+                className={shapeType === id ? "active" : ""}
+                aria-label={`Choose ${id} shape`}
+                aria-pressed={shapeType === id}
+                title={`Choose ${id} shape`}
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={() => { setPendingArrowStart(null); setPendingArrowPoint(null); setShapeType(id); setTool("shape"); }}
+              ><Icon size={18} aria-hidden="true" /></button>)}
+            </div>}
+            <div ref={toolRailRef} className={`tool-rail ui-chrome ${toolRailNear || activeNote.mode === "canvas" || tool !== "select" ? "is-proximity-visible" : ""}`} aria-label={`${documentKindTitle(activeNote)} tools`}>{toolItems.map((item) => { const Icon = item.icon; return <button data-testid={`tool-${item.id}`} key={item.id} className={`${tool === item.id ? "active" : ""} ${item.id === "delete" ? "delete-object-tool" : ""}`} aria-pressed={tool === item.id} onClick={() => { const activatingDelete = item.id === "delete" && tool !== "delete"; setPendingArrowStart(null); setPendingArrowPoint(null); setTool(item.id === "delete" && tool === "delete" ? "select" : item.id); if (item.id === "delete") setSelected(undefined); if (activatingDelete) setToast("Quick delete on — click an object to move it to Trash. Press Esc to stop."); }} aria-label={item.id === "delete" ? "Quick delete objects" : item.label} title={`${item.id === "delete" ? "Toggle quick delete" : item.label} (${item.key})`}><Icon size={19} /><span>{item.label}</span></button>; })}<button aria-label="Import PDF or image" onClick={() => stickerInput.current?.click()}><Upload size={19} /><span>Import</span></button></div>
             {selectedMultiBlocks.length > 1 && <div className="multi-layout-actions" role="toolbar" aria-label={`${selectedMultiBlocks.length} selected writing fields`}>
               <button aria-label="Align selected fields left" title="Align left" onClick={() => applyMultiGeometry((items) => alignGeometry(items, "left"))}><AlignLeft size={15} /></button>
               <button aria-label="Align selected fields center" title="Align center" onClick={() => applyMultiGeometry((items) => alignGeometry(items, "center"))}><AlignCenter size={15} /></button>
@@ -4439,7 +4752,7 @@ export function Workspace() {
               <button aria-label="Delete selected writing fields" title="Delete" onClick={deleteSelectedFields}><Trash2 size={15} /></button>
             </div>}
             {tool === "delete" && <div className="quick-delete-hint" role="status"><Trash2 size={13} />Quick delete on · click an object · Esc to stop</div>}
-            {tool === "draw" && <div className="brush-popover"><span>Brush</span>{["#2d4058", "#2166d1", "#d2553f", "#c8892f"].map((color) => <button key={color} aria-label={`Brush color ${color}`} className={brushColor === color ? "active" : ""} style={{ background: color }} onClick={() => setBrushColor(color)} />)}<input aria-label="Brush size" type="range" min="1" max="12" value={brushSize} onChange={(event) => setBrushSize(Number(event.target.value))} /></div>}
+            {tool === "draw" && <div className="brush-popover"><span>Brush</span>{["#2d4058", "#2166d1", "#d2553f", "#c8892f"].map((color) => { const displayedColor = colorTheme === "dark" && color === "#2d4058" ? "#f1f2f4" : color; return <button key={color} aria-label={color === "#2d4058" ? "Brush color default" : `Brush color ${color}`} className={brushColor === color ? "active" : ""} style={{ background: displayedColor }} onClick={() => setBrushColor(color)} />; })}<input aria-label="Brush size" type="range" min="1" max="12" value={brushSize} onChange={(event) => setBrushSize(Number(event.target.value))} /></div>}
           </>}
           <input ref={stickerInput} aria-label="Material file input" hidden multiple type="file" accept="image/png,image/jpeg,image/webp,application/pdf" onChange={(event) => { const files = Array.from(event.currentTarget.files ?? []); if (files.length) chooseMaterialImport(files, globalSurfaceOpen ? "dashboard" : "note"); event.currentTarget.value = ""; }} />
           <input ref={templateInput} aria-label="Notebook template file input" hidden type="file" accept="image/png,application/pdf" onChange={(event) => { const file = event.currentTarget.files?.[0]; if (file) setPendingMaterialImport({ files: [file], source: "note", kind: "template" }); event.currentTarget.value = ""; }} />
@@ -4530,7 +4843,7 @@ export function Workspace() {
               <div
                 ref={stageRef}
                 data-testid="note-stage"
-                className={`page-stage template-${activePage.template} tool-${tool} ${activePage.backgroundAssetId && activePage.backgroundMime === "image/png" ? "has-bitmap-template" : ""}`}
+                className={`page-stage template-${activePage.template} tool-${tool} ${activePage.backgroundAssetId && activePage.backgroundMime === "image/png" ? "has-bitmap-template" : ""} ${colorTheme === "dark" && !activePage.backgroundAssetId ? "dark-page" : ""}`}
                 style={{ backgroundImage: activePage.backgroundAssetId && activePage.backgroundMime !== "application/pdf" && assetUrls[activePage.backgroundAssetId] ? `url(${assetUrls[activePage.backgroundAssetId]})` : undefined, fontFamily: fontStack(activeNote.font), lineHeight: activeNote.lineHeight }}
                 onPointerDown={handleSurfacePointerDown}
                 onPointerMove={handlePointerMove}
@@ -4546,6 +4859,7 @@ export function Workspace() {
                   onPageChange={() => undefined}
                   onPageCount={(pageCount) => activePage.notebookTemplateId && updateTemplatePageCount(activePage.notebookTemplateId, pageCount)}
                 />}
+                {tool === "shape" && shapeType === "arrow" && pendingArrowStart && pendingArrowPoint && <PendingArrowPreview start={pendingArrowStart} end={pendingArrowPoint} />}
                 {renderPageObjects()}
               </div>
             </div>
@@ -4558,7 +4872,7 @@ export function Workspace() {
             onPointerUp={endPointerGesture}
             onPointerCancel={endPointerGesture}
             onLostPointerCapture={endPointerGesture}
-          ><div className="canvas-world" style={{ transform: `translate(${activeNote.canvas.panX}px,${activeNote.canvas.panY}px) scale(${activeNote.canvas.zoom})`, fontFamily: fontStack(activeNote.font), lineHeight: activeNote.lineHeight }}>{renderPageObjects()}</div><div className="canvas-origin" style={{ left: activeNote.canvas.panX, top: activeNote.canvas.panY }} /></div>}
+          ><div className="canvas-world" style={{ transform: `translate(${activeNote.canvas.panX}px,${activeNote.canvas.panY}px) scale(${activeNote.canvas.zoom})`, fontFamily: fontStack(activeNote.font), lineHeight: activeNote.lineHeight }}>{tool === "shape" && shapeType === "arrow" && pendingArrowStart && pendingArrowPoint && <PendingArrowPreview start={pendingArrowStart} end={pendingArrowPoint} />}{renderPageObjects()}</div><div className="canvas-origin" style={{ left: activeNote.canvas.panX, top: activeNote.canvas.panY }} /></div>}
 
           <ZoomControls
             mode={activeNote.mode}
@@ -4570,7 +4884,7 @@ export function Workspace() {
             onFit={activeNote.mode === "canvas" ? fitCanvasContent : fitNotebookPage}
           />
           {activeNote.mode === "notebook" && <div ref={filmstripRef} className={`page-filmstrip ui-chrome ${filmstripNear ? "is-proximity-visible" : ""}`} aria-label="Notebook pages">
-            <div ref={filmstripPagesRef} className="filmstrip-pages">{activeNote.pages.map((page, index) => <div className={`filmstrip-page ${page.id === activePage.id ? "active" : ""}`} key={page.id} draggable onDragStart={() => setDraggedPageId(page.id)} onDragOver={(event) => event.preventDefault()} onDrop={() => { if (draggedPageId) updateNote(activeNote.id, (note) => reorderPage(note, draggedPageId, index)); setDraggedPageId(null); }}><button data-testid={`filmstrip-page-${page.id}`} aria-label={`Open ${page.title}`} aria-current={page.id === activePage.id ? "page" : undefined} onClick={() => navigateTo(activeNote.id, page.id)}><span className={`filmstrip-preview template-${page.template}`}><strong>{stripHtml(page.blocks.find((block) => block.kind === "title")?.html ?? page.title)}</strong><i /><i /><i />{!!page.attachments.length && <ImageIcon size={11} />}</span><small>{index + 1}</small></button><span className="filmstrip-actions"><button aria-label={`Duplicate ${page.title}`} onClick={() => duplicatePage(page.id)}><Copy size={11} /></button><button aria-label={`Delete ${page.title}`} onClick={() => removePage(page.id)}><Trash2 size={11} /></button></span></div>)}</div>
+            <div ref={filmstripPagesRef} className="filmstrip-pages">{activeNote.pages.map((page, index) => <div className={`filmstrip-page ${page.id === activePage.id ? "active" : ""}`} key={page.id} draggable onDragStart={() => setDraggedPageId(page.id)} onDragOver={(event) => event.preventDefault()} onDrop={() => { if (draggedPageId) updateNote(activeNote.id, (note) => reorderPage(note, draggedPageId, index)); setDraggedPageId(null); }}><button data-testid={`filmstrip-page-${page.id}`} aria-label={`Open ${page.title}`} aria-current={page.id === activePage.id ? "page" : undefined} onClick={() => navigateTo(activeNote.id, page.id)}><span className={`filmstrip-preview template-${page.template} ${colorTheme === "dark" && !page.backgroundAssetId ? "dark-page" : ""}`}><strong>{stripHtml(page.blocks.find((block) => block.kind === "title")?.html ?? page.title)}</strong><i /><i /><i />{!!page.attachments.length && <ImageIcon size={11} />}</span><small>{index + 1}</small></button><span className="filmstrip-actions"><button aria-label={`Duplicate ${page.title}`} onClick={() => duplicatePage(page.id)}><Copy size={11} /></button><button aria-label={`Delete ${page.title}`} onClick={() => removePage(page.id)}><Trash2 size={11} /></button></span></div>)}</div>
             <div className="filmstrip-navigation"><span className="filmstrip-position" aria-label="Notebook page position">Page {activeNote.pages.findIndex((page) => page.id === activePage.id) + 1} of {activeNote.pages.length}</span><button aria-label="Previous notebook page" disabled={activeNote.pages[0].id === activePage.id} onClick={() => { const index = activeNote.pages.findIndex((page) => page.id === activePage.id); if (index > 0) navigateTo(activeNote.id, activeNote.pages[index - 1].id); }}><ChevronLeft size={16} /></button><button aria-label="Next notebook page" disabled={activeNote.pages.at(-1)?.id === activePage.id} onClick={() => { const index = activeNote.pages.findIndex((page) => page.id === activePage.id); if (index < activeNote.pages.length - 1) navigateTo(activeNote.id, activeNote.pages[index + 1].id); }}><ChevronRight size={16} /></button><button data-testid="filmstrip-new-page" aria-label="Add page" onClick={addPage}><Plus size={16} /></button></div>
           </div>}
           </>}
@@ -4592,8 +4906,8 @@ export function Workspace() {
               {!openedFile && <section className="inspector-section" aria-label={`Connections across ${documentKind(activeNote)} ${activeNote.title}`}><div className="inspector-heading"><span>Connections across this {documentKind(activeNote)}</span><small>{otherNotebookConnections.length}</small></div>{otherNotebookConnections.length ? otherNotebookConnections.map(renderNotebookConnection) : <div className="empty-references"><Link2 size={19} /><p>No connections on other pages yet.</p><span>Current page and whole-item links remain above so each connection is listed once.</span></div>}</section>}
             </>}
             {inspectorTab === "properties" && <>
-              <section className="inspector-section settings-section"><div className="inspector-heading"><span>{documentKindTitle(activeNote)}</span></div><label>Folder<select value={activeNote.folderId} onChange={(event) => applyWorkspace((current) => moveNote(current, activeNote.id, event.target.value))}>{workspace.folders.map((folder) => <option key={folder.id} value={folder.id}>{getFolderName(workspace, folder.id)}</option>)}</select></label><label>Page title<input value={activePage.title} onChange={(event) => updatePage((page) => renamePage(page, event.target.value))} /></label><label>Template<select value={activePage.template} onChange={(event) => updatePage((page) => ({ ...page, template: event.target.value as PageTemplate, backgroundAssetId: undefined }))}><option value="plain">Plain</option><option value="ruled">Ruled</option><option value="grid">Grid</option><option value="dots">Dotted</option></select></label><label className="page-wrap-toggle"><input type="checkbox" checked={activePage.wrapTextAroundImages === true} onChange={(event) => updatePage((page) => ({ ...page, wrapTextAroundImages: event.target.checked }))} /><span><strong>Wrap text around images on this page</strong><small>Image-only obstacles; narrow columns flow below.</small></span></label><button className="secondary-action" onClick={() => templateInput.current?.click()}><ImageIcon size={15} />Use image as template</button>{activePage.backgroundAssetId && <button className="remove-background" onClick={() => updatePage((page) => ({ ...page, backgroundAssetId: undefined }))}><Trash2 size={14} />Remove custom template</button>}</section>
-              <section className="inspector-section writing-layouts-section" aria-label="Writing layouts"><div className="inspector-heading"><span>Writing layout</span><small>{matchingLayouts.length}</small></div><button className="secondary-action" onClick={() => openLayoutDesigner()}><BoxSelect size={15} />Design layout</button><button className="secondary-action" onClick={() => void suggestWritingFields()} disabled={!!templateAnalysis}><Sparkles size={15} />Suggest fields</button>{matchingLayouts.length > 0 && <button className="secondary-action" onClick={openLayoutApplyDialog}><Plus size={15} />Apply layout</button>}{matchingLayouts.map((layout) => <div className="writing-layout-row" key={layout.id}><span><strong>{layout.name}</strong><small>v{layout.version} · {layout.pages.reduce((count, entry) => count + entry.fields.length, 0)} fields</small></span><button aria-label={`Edit ${layout.name}`} onClick={() => openLayoutDesigner(layout)}>Edit</button></div>)}<small>Layouts are local, page-aware, and only update empty unchanged instances.</small></section>
+              <section className="inspector-section settings-section"><div className="inspector-heading"><span>{documentKindTitle(activeNote)}</span></div><label>Folder<select value={activeNote.folderId} onChange={(event) => applyWorkspace((current) => moveNote(current, activeNote.id, event.target.value))}>{workspace.folders.map((folder) => <option key={folder.id} value={folder.id}>{getFolderName(workspace, folder.id)}</option>)}</select></label><label>Note name<input key={`${activeNote.id}:${activeNote.title}`} defaultValue={activeNote.title} onBlur={(event) => commitNoteName(event.currentTarget)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} /></label><label>Page name<input value={activePage.title} onChange={(event) => updatePage((page) => renamePage(page, event.target.value))} /></label><label>Template<select value={activePage.template} onChange={(event) => updatePage((page) => ({ ...page, template: event.target.value as PageTemplate, backgroundAssetId: undefined }))}><option value="plain">Plain</option><option value="ruled">Ruled</option><option value="grid">Grid</option><option value="dots">Dotted</option></select></label><label className="page-wrap-toggle"><input type="checkbox" checked={activePage.wrapTextAroundImages === true} onChange={(event) => updatePage((page) => ({ ...page, wrapTextAroundImages: event.target.checked }))} /><span><strong>Wrap text around images on this page</strong><small>Image-only obstacles; narrow columns flow below.</small></span></label><button className="secondary-action" onClick={() => templateInput.current?.click()}><ImageIcon size={15} />Use image as template</button>{activePage.backgroundAssetId && <button className="remove-background" onClick={() => updatePage((page) => ({ ...page, backgroundAssetId: undefined }))}><Trash2 size={14} />Remove custom template</button>}</section>
+              <section className="inspector-section writing-layouts-section" aria-label="Writing layouts"><div className="inspector-heading"><span>Writing layout</span><small>{matchingLayouts.length}</small></div><button className="secondary-action" onClick={() => openLayoutDesigner()}><BoxSelect size={15} />Design layout</button><button className="secondary-action" onClick={() => setSuggestionFormatDialogOpen(true)} disabled={!!templateAnalysis}><Sparkles size={15} />Suggest fields</button>{matchingLayouts.length > 0 && <button className="secondary-action" onClick={openLayoutApplyDialog}><Plus size={15} />Apply layout</button>}{matchingLayouts.map((layout) => <div className="writing-layout-row" key={layout.id}><span><strong>{layout.name}</strong><small>v{layout.version} · {layout.pages.reduce((count, entry) => count + entry.fields.length, 0)} fields</small></span><button aria-label={`Edit ${layout.name}`} onClick={() => openLayoutDesigner(layout)}>Edit</button></div>)}<small>Layouts are local, page-aware, and only update empty unchanged instances.</small></section>
               {selected && selectedTransform && <section className="inspector-section transform-properties"><div className="inspector-heading"><span>Selected {selected.kind}</span></div>{(["x", "y", "width", "height", "rotation"] as const).map((key) => <label key={key}>{key[0].toUpperCase() + key.slice(1)}<input type="number" value={Math.round(selectedTransform[key])} onChange={(event) => updateSelectedTransform(selected, { [key]: Number(event.target.value) }, true)} /></label>)}</section>}
               <section className="inspector-section local-card"><div className="local-icon"><Sparkles size={18} /></div><div><strong>Durable and local</strong><p>Notes and canvases use IndexedDB; attachments are separate blobs. Export a .lattice file for backup or transfer.</p></div></section>
             </>}
@@ -4610,9 +4924,9 @@ export function Workspace() {
         <nav className="breadcrumbs has-navigation-trace" aria-label="Current location">
           <button onClick={() => openDashboard()}>{workspace.title}</button><ChevronRight size={14} />
           {dashboardOpen ? <button className="current-crumb" onClick={() => openDashboard()}>Dashboard</button> : referencesMapOpen ? <button className="current-crumb" onClick={() => openReferencesMap(false)}>References</button> : <>
-            {path.map((folder) => <span className="crumb-part" key={folder.id}><button onClick={() => { showSidebar("files"); setFocusedFolderId(folder.id); }}>{folder.name}</button><ChevronRight size={14} /></span>)}
+            {path.map((folder) => <span className="crumb-part" key={folder.id}><button onClick={() => openFileSystem(folder.id)}>{folder.name}</button><ChevronRight size={14} /></span>)}
             {immediatePredecessor?.kind === "note" && immediatePredecessor.canonicalId !== `note:${activeNote.id}` && <span className="crumb-part linked-path-crumb" data-testid="immediate-trail-predecessor"><button className="linked-path-button" title={`Open ${immediatePredecessor.label}`} onClick={() => navigateTo(immediatePredecessor.canonicalId.replace(/^note:/, ""), immediatePredecessor.pageId)}><Link2 size={11} /><span>{immediatePredecessor.label}</span></button><ChevronRight size={14} /></span>}
-            <span className="current-crumb">{activeNote.title}</span><ChevronRight size={14} /><span className="page-crumb">{activePage.title}</span>
+            <span className="current-crumb">{activeNote.title}</span><ChevronRight size={14} /><span className="page-crumb" aria-label={`Current page: ${activePage.title}`}>{directoryPageLabel}</span>
             <button ref={navigationTraceButtonRef} className="navigation-trace-trigger" aria-label={linkPathTriggerLabel} aria-haspopup="dialog" aria-expanded={navigationTraceOpen} aria-controls="navigation-trace-popover" title="Show current path" onClick={(event) => { setNavigationTraceOpenedByKeyboard(event.detail === 0); setNavigationTraceOpen((open) => !open); }}><ListTree size={13} /></button>
           </>}
         </nav>
@@ -4664,6 +4978,14 @@ export function Workspace() {
         </section>
       </div>}
 
+      {suggestionFormatDialogOpen && <div className="modal-backdrop" role="presentation" onMouseDown={() => setSuggestionFormatDialogOpen(false)}>
+        <section className="layout-apply-dialog suggestion-format-dialog" role="dialog" aria-modal="true" aria-labelledby="suggestion-format-title" onMouseDown={(event) => event.stopPropagation()}>
+          <header><div><span className="eyebrow">Local template analysis</span><h2 id="suggestion-format-title">Choose a suggestion format</h2><p>The same detected geometry can become separate inputs or natural multiline writing regions.</p></div><button aria-label="Close suggestion format" onClick={() => setSuggestionFormatDialogOpen(false)}><X size={16} /></button></header>
+          <button type="button" className="suggestion-format-option" onClick={() => { setSuggestionFormatDialogOpen(false); void suggestWritingFields("individual"); }}><Rows3 size={20} /><span><strong>Individual fields</strong><small>One single-line field per detected row. Best for forms, checklists, and tabbed entry.</small></span><ChevronRight size={16} /></button>
+          <button type="button" className="suggestion-format-option" onClick={() => { setSuggestionFormatDialogOpen(false); void suggestWritingFields("text-blocks"); }}><Type size={20} /><span><strong>Text blocks</strong><small>Merge stable repeated rows. Enter advances using the template’s measured line spacing.</small></span><ChevronRight size={16} /></button>
+        </section>
+      </div>}
+
       {layoutApplyDialog && <div className="modal-backdrop" role="presentation" onMouseDown={() => setLayoutApplyDialog(null)}>
         <section className="layout-apply-dialog" role="dialog" aria-modal="true" aria-labelledby="layout-apply-title" onMouseDown={(event) => event.stopPropagation()}>
           <header><div><span className="eyebrow">Safe application</span><h2 id="layout-apply-title">Apply writing layout</h2><p>Authored or customized text is never overwritten.</p></div><button aria-label="Close apply layout" onClick={() => setLayoutApplyDialog(null)}><X size={16} /></button></header>
@@ -4681,14 +5003,14 @@ export function Workspace() {
         role={linkPeek.pinned ? "dialog" : "status"}
         aria-label={`Link preview: ${linkPeekContent.title}`}
       >
-        <button type="button" className="link-peek-resize-handle" aria-label="Resize link preview" title="Drag to resize preview" onPointerDown={beginLinkPeekResize} onPointerUp={endLinkPeekResize} onPointerCancel={endLinkPeekResize} />
+        <button type="button" className="link-peek-resize-handle" aria-label="Resize link preview" title="Drag to resize preview" onPointerDown={beginLinkPeekResize} onPointerUp={endLinkPeekResize} onPointerCancel={endLinkPeekResize}><MoveDiagonal2 size={14} /></button>
         <header><span><Link2 size={14} />Focus preview</span><span className="link-peek-header-actions"><small>{linkPeekContent.type}</small><button aria-label={linkPeekExpanded ? "Restore link preview size" : "Expand link preview"} onClick={() => { setLinkPeekFrame(null); setLinkPeekExpanded((expanded) => !expanded); }}>{linkPeekExpanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button></span></header>
         <div className="link-peek-media-shell">
           <div ref={linkPeekMediaRef} className="link-peek-media" onWheel={handleLinkPeekWheel}>
             <div className="link-peek-viewport" style={{ width: `${linkPeekViewport.zoom * 100}%`, height: `${linkPeekViewport.zoom * 100}%`, marginInline: linkPeekViewport.zoom <= 1 ? "auto" : 0 }}>
               {linkPeekContent.preview
                 ? linkPeekContent.preview.kind === "pdf" ? <PdfPreview sourceUrl={linkPeekContent.preview.url} page={linkPeekContent.preview.page ?? 1} label={linkPeekContent.preview.label} presentation="peek" onPageChange={() => undefined} /> : <div className="link-peek-image" role="img" aria-label={`Preview of ${linkPeekContent.preview.label}`} style={{ backgroundImage: `url(${linkPeekContent.preview.url})` }} />
-                : <ModelFocusPreview workspace={workspace} target={linkPeek.target} assetUrls={assetUrls} label={linkPeekContent.title} />}
+                : <ModelFocusPreview workspace={workspace} target={linkPeek.target} assetUrls={assetUrls} label={linkPeekContent.title} darkMode={colorTheme === "dark"} />}
             </div>
           </div>
           <div className="link-peek-zoom" aria-label="Focus preview zoom controls">
@@ -4757,7 +5079,7 @@ export function Workspace() {
               {webLinkTarget && <button className="web-link-target" aria-label={`Link to web address ${webLinkTarget.detail}`} onClick={() => chooseLinkTarget(webLinkTarget)}><Globe2 size={17} /><span><strong>{webLinkTarget.label}</strong><small>Web link · {webLinkTarget.detail}</small></span><ArrowUpRight size={15} /></button>}
               {linkTargets.map((target) => <button key={`${target.ref.kind}-${target.ref.id}`} onClick={() => chooseLinkTarget(target)}>{target.ref.kind === "folder" ? <Folder size={17} /> : target.ref.kind === "image" ? <ImageIcon size={17} /> : <FileText size={17} />}<span><strong>{target.label}</strong><small>{target.detail}</small></span><ArrowRight size={15} /></button>)}
             </div>
-            <button className="create-target" onClick={() => { const note = createEmptyNote(getDefaultFolderId(workspace, "new-notes"), linkedNoteTitle(), "notebook"); createLink({ kind: "page", id: note.pages[0].id, noteId: note.id, pageId: note.pages[0].id }, note.title, note); }}><Plus size={16} />Create and link a notebook note</button>
+            <button className="create-target" onClick={() => { const note = nameLinkedNote(createEmptyNote(getDefaultFolderId(workspace, "new-notes"), "Untitled note", "notebook", "plain", "Page 1"), linkedNoteTitle()); createLink({ kind: "page", id: note.pages[0].id, noteId: note.id, pageId: note.pages[0].id }, note.title, note); }}><Plus size={16} />Create and link a notebook note</button>
           </>}
         </div>
       </div>}
@@ -4791,7 +5113,7 @@ export function Workspace() {
           <div className="modal-copy"><span className="eyebrow">Import into notebook</span><h2 id="material-import-title">How should {pendingImportIsBatch ? "these materials" : "this material"} be used?</h2><p>{pendingImportFile.name}{pendingImportIsBatch ? ` · ${pendingMaterialImport.files.length} files selected` : ""}</p></div>
           <button type="button" className="modal-close" aria-label="Close import choices" onClick={() => setPendingMaterialImport(null)}><X size={17} /></button>
           <div className="material-import-choices">
-            {!pendingImportIsBatch && (pendingImportSupportsTemplate || pendingMaterialImport.kind === "template") && (pendingMaterialImport.templateStep === "saved-layout" ? <div className="template-import-layout-choice"><button type="button" className="pdf-link-back" onClick={() => setPendingMaterialImport((current) => current ? { ...current, templateStep: "choices" } : current)}><ChevronLeft size={15} />Back to template choices</button><label>Saved writing layout<select aria-label="Saved writing layout" value={pendingMaterialImport.layoutId ?? ""} onChange={(event) => setPendingMaterialImport((current) => current ? { ...current, layoutId: event.target.value } : current)}><option value="">Choose a layout</option>{workspace.templateLayouts.map((layout) => <option key={layout.id} value={layout.id}>{layout.name} · {layout.pages.reduce((count, entry) => count + entry.fields.length, 0)} fields</option>)}</select></label><fieldset><legend>Apply scope</legend><label><input type="radio" checked={(pendingMaterialImport.layoutScope ?? "all") === "current"} onChange={() => setPendingMaterialImport((current) => current ? { ...current, layoutScope: "current" } : current)} />Current imported page</label><label><input type="radio" checked={(pendingMaterialImport.layoutScope ?? "all") === "all"} onChange={() => setPendingMaterialImport((current) => current ? { ...current, layoutScope: "all" } : current)} />All imported matching pages</label></fieldset><small>The saved geometry is copied and explicitly retargeted to this new template; the original layout remains unchanged.</small><button type="button" className="primary" disabled={!pendingMaterialImport.layoutId} onClick={() => importPendingFile({ asTemplate: true, savedLayoutId: pendingMaterialImport.layoutId, layoutScope: pendingMaterialImport.layoutScope ?? "all" })}>Import background and apply layout</button></div> : <><button type="button" onClick={() => importPendingFile({ asTemplate: true })}><span className="import-choice-icon"><BookOpen size={21} /></span><span><strong>Background only</strong><small>Default. Adds the PNG/PDF as a writable background and creates no text fields.</small></span><ChevronRight size={16} /></button><button type="button" disabled={!workspace.templateLayouts.length} onClick={() => setPendingMaterialImport((current) => current ? { ...current, templateStep: "saved-layout", layoutScope: "all" } : current)}><span className="import-choice-icon"><BoxSelect size={21} /></span><span><strong>Use saved writing layout</strong><small>Choose a local layout and an explicit application scope.</small></span><ChevronRight size={16} /></button><button type="button" onClick={() => importPendingFile({ asTemplate: true, analyze: true })}><span className="import-choice-icon"><Sparkles size={21} /></span><span><strong>Suggest writing fields</strong><small>Import the background, then run cancellable local PDF/PNG analysis for review.</small></span><ChevronRight size={16} /></button></>)}
+            {!pendingImportIsBatch && (pendingImportSupportsTemplate || pendingMaterialImport.kind === "template") && (pendingMaterialImport.templateStep === "saved-layout" ? <div className="template-import-layout-choice"><button type="button" className="pdf-link-back" onClick={() => setPendingMaterialImport((current) => current ? { ...current, templateStep: "choices" } : current)}><ChevronLeft size={15} />Back to template choices</button><label>Saved writing layout<select aria-label="Saved writing layout" value={pendingMaterialImport.layoutId ?? ""} onChange={(event) => setPendingMaterialImport((current) => current ? { ...current, layoutId: event.target.value } : current)}><option value="">Choose a layout</option>{workspace.templateLayouts.map((layout) => <option key={layout.id} value={layout.id}>{layout.name} · {layout.pages.reduce((count, entry) => count + entry.fields.length, 0)} fields</option>)}</select></label><fieldset><legend>Apply scope</legend><label><input type="radio" checked={(pendingMaterialImport.layoutScope ?? "all") === "current"} onChange={() => setPendingMaterialImport((current) => current ? { ...current, layoutScope: "current" } : current)} />Current imported page</label><label><input type="radio" checked={(pendingMaterialImport.layoutScope ?? "all") === "all"} onChange={() => setPendingMaterialImport((current) => current ? { ...current, layoutScope: "all" } : current)} />All imported matching pages</label></fieldset><small>The saved geometry is copied and explicitly retargeted to this new template; the original layout remains unchanged.</small><button type="button" className="primary" disabled={!pendingMaterialImport.layoutId} onClick={() => importPendingFile({ asTemplate: true, savedLayoutId: pendingMaterialImport.layoutId, layoutScope: pendingMaterialImport.layoutScope ?? "all" })}>Import background and apply layout</button></div> : pendingMaterialImport.templateStep === "suggest-format" ? <div className="template-import-layout-choice suggestion-format-choice"><button type="button" className="pdf-link-back" onClick={() => setPendingMaterialImport((current) => current ? { ...current, templateStep: "choices" } : current)}><ChevronLeft size={15} />Back to template choices</button><strong>Choose a suggestion format</strong><button type="button" onClick={() => importPendingFile({ asTemplate: true, analyze: true, suggestionFormat: "individual" })}><span className="import-choice-icon"><Rows3 size={21} /></span><span><b>Individual fields</b><small>One single-line field per detected row for form-like entry and tabbing.</small></span><ChevronRight size={16} /></button><button type="button" onClick={() => importPendingFile({ asTemplate: true, analyze: true, suggestionFormat: "text-blocks" })}><span className="import-choice-icon"><Type size={21} /></span><span><b>Text blocks</b><small>Merge stable repeated rows so Enter follows the template’s printed lines.</small></span><ChevronRight size={16} /></button></div> : <><button type="button" onClick={() => importPendingFile({ asTemplate: true })}><span className="import-choice-icon"><BookOpen size={21} /></span><span><strong>Background only</strong><small>Default. Adds the PNG/PDF as a writable background and creates no text fields.</small></span><ChevronRight size={16} /></button><button type="button" disabled={!workspace.templateLayouts.length} onClick={() => setPendingMaterialImport((current) => current ? { ...current, templateStep: "saved-layout", layoutScope: "all" } : current)}><span className="import-choice-icon"><BoxSelect size={21} /></span><span><strong>Use saved writing layout</strong><small>Choose a local layout and an explicit application scope.</small></span><ChevronRight size={16} /></button><button type="button" onClick={() => setPendingMaterialImport((current) => current ? { ...current, templateStep: "suggest-format" } : current)}><span className="import-choice-icon"><Sparkles size={21} /></span><span><strong>Suggest writing fields</strong><small>Choose individual fields or grouped multiline text blocks before local review.</small></span><ChevronRight size={16} /></button></>)}
             {pendingMaterialImport.kind === "material" && <button type="button" onClick={importPendingFilesAsElements}><span className="import-choice-icon"><BoxSelect size={21} /></span><span><strong>Place {pendingImportIsBatch ? "all as separate elements" : "as a separate element"}</strong><small>{pendingImportIsBatch ? "Place every selected file in order on the current notebook page." : "Move, resize, rotate, link, or remove it like any other notebook object."}</small></span><ChevronRight size={16} /></button>}
           </div>
           {pendingImportIsBatch && <small className="material-import-batch-note">To use a PDF or PNG as a notebook template, select it by itself so its template choices can be applied safely.</small>}
@@ -4815,7 +5137,25 @@ export function Workspace() {
 
       {helpOpen && <div className="modal-backdrop" role="presentation" onMouseDown={() => setHelpOpen(false)}><div className="help-modal" role="dialog" aria-modal="true" aria-labelledby="help-title" onMouseDown={(event) => event.stopPropagation()}><div className="modal-icon"><CircleHelp size={20} /></div><div className="modal-copy"><span className="eyebrow">Lattice basics</span><h2 id="help-title">Work locally, link deeply.</h2><p>Use the File system surface for folders and imported material. Select text or an object and press ⌘K to create a durable connection. Hold a link to peek without navigating.</p></div><button className="modal-close" aria-label="Close help" onClick={() => setHelpOpen(false)}><X size={17} /></button><div className="help-grid"><span><kbd>V</kbd>Select</span><span><kbd>T</kbd>Text</span><span><kbd>D</kbd>Draw</span><span><kbd>L</kbd>Lasso link</span><span><kbd>⌘ K</kbd>Deep link</span><span><kbd>⇧ Enter</kbd>Pin link peek</span><span><kbd>⌥ ←/→</kbd>History</span><span><kbd>Esc</kbd>Close</span></div></div></div>}
 
-      {applicationSettingsOpen && <ApplicationSettingsDialog uiSize={uiSize} onUiSizeChange={handleUiSizeChange} onClose={closeApplicationSettings} />}
+      {applicationSettingsOpen && <ApplicationSettingsDialog
+        uiSize={uiSize}
+        onUiSizeChange={handleUiSizeChange}
+        colorTheme={colorTheme}
+        onColorThemeChange={handleColorThemeChange}
+        toolbarPreferences={toolbarPreferences}
+        onToolbarPreferencesChange={handleToolbarPreferencesChange}
+        toolbarPreviewState={{
+          font: selectedFont,
+          fontSize: fontSizeDraft ?? String(Math.round(selectedFontSize)),
+          lineSpacing: selectedLineHeight,
+          canUndo: !!history.past.length || hasPendingUndo,
+          canRedo: !!history.future.length,
+          hasTextBlock: !!selectedTextBlock,
+          activeEditorMatchesSelection,
+          formats: { ...formatState, textAlign: selectedTextAlignment },
+        }}
+        onClose={closeApplicationSettings}
+      />}
 
       {saveError && <div className="save-error-banner" role="alert">{saveError}<button onClick={() => setSaveError(null)} aria-label="Dismiss save error"><X size={14} /></button></div>}
       {toast && <div className="toast" role="status">{toast}</div>}

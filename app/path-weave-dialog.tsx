@@ -57,14 +57,15 @@ export function PathWeaveDialog({ open, currentLabel, activeTrace, openedByKeybo
 
   if (!open) return null;
   const returnTransfers = layout.transfers.filter((transfer) => transfer.kind === "location-to-saved");
-  const stageStyle = {
-    width: layout.width, height: layout.height,
+  const railStyle = {
     "--production-filesystem-x": `${layout.filesystemX}px`, "--production-saved-x": `${layout.savedX}px`,
     "--production-saved-node-size": `${layout.savedNodeRadius * 2}px`, "--production-filesystem-node-size": `${layout.filesystemNodeRadius * 2}px`,
     "--production-filesystem-glyph-inset": `${layout.filesystemNodeRadius - 12.5}px`,
   } as CSSProperties;
+  const stageStyle = { width: layout.width, height: layout.height } as CSSProperties;
 
-  return <div ref={popoverRef} id="navigation-trace-popover" className="path-dialog navigation-trace-popover production-path-rail is-single-trail" role="dialog" aria-modal="false" aria-labelledby="navigation-trace-title" data-active-trace-project={activeTrace.projectId}>
+  const compactTrail = activeTrace.stations.length === 1;
+  return <div ref={popoverRef} id="navigation-trace-popover" className={`path-dialog navigation-trace-popover production-path-rail is-single-trail ${compactTrail ? "is-compact-trail" : ""}`} style={railStyle} role="dialog" aria-modal="false" aria-labelledby="navigation-trace-title" data-active-trace-project={activeTrace.projectId}>
     <header><div className="path-title"><span>Current path</span><strong id="navigation-trace-title">Journey to {currentLabel}</strong></div><button className="close-dialog" type="button" aria-label="Close current path" onClick={onClose}><X size={18} /></button></header>
     <div ref={listRef} className="path-scroll navigation-trace-list production-rail-list" role="list" aria-label="Current origin or contextual trail">
       <div className="lane-headings"><span><Folder size={13} />Location</span><span><Link2 size={13} />Connections</span></div>

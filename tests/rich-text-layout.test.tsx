@@ -310,7 +310,7 @@ describe("rich text layout", () => {
     expect(editor.scrollLeft).toBe(0);
   });
 
-  it("keeps clip fields fixed and computes a deterministic shrink scale", () => {
+  it("keeps clip fields fixed, exposes overflow, and computes a deterministic shrink scale", () => {
     const request = vi.fn();
     const { rerender } = render(<RichTextBlock id="overflow" html="<div>Long text</div>" label="Overflow field" className="rich-editor" onChange={() => undefined} availableHeight={40} overflow="clip" onHeightRequest={request} />);
     const editor = screen.getByRole("textbox", { name: "Overflow field" });
@@ -319,10 +319,29 @@ describe("rich text layout", () => {
     rerender(<RichTextBlock id="overflow" html="<div>Long changed text</div>" label="Overflow field" className="rich-editor" onChange={() => undefined} availableHeight={40} overflow="clip" onHeightRequest={request} />);
     expect(request).not.toHaveBeenCalled();
     expect(editor).toHaveAttribute("data-overflow", "clip");
+    expect(editor).toHaveAttribute("data-fit-overflow", "true");
+    expect(editor).toHaveAttribute("aria-description", "This fixed writing field contains more text than its detected rows can show.");
     rerender(<RichTextBlock id="overflow" html="<div>Long changed text again</div>" label="Overflow field" className="rich-editor" onChange={() => undefined} availableHeight={40} overflow="shrink" onHeightRequest={request} />);
     expect(request).not.toHaveBeenCalled();
     expect(Number(editor.style.getPropertyValue("--field-fit-scale"))).toBeGreaterThanOrEqual(.5);
     expect(Number(editor.style.getPropertyValue("--field-fit-scale"))).toBeLessThan(1);
+  });
+
+  it("keeps fixed single-line fields on one line and fits both dimensions", () => {
+    const { rerender } = render(<RichTextBlock id="single-fit" html="<div>Planning, quality, progress</div>" label="Single fit" className="rich-editor" onChange={() => undefined} availableHeight={24} overflow="shrink" multiline={false} />);
+    const editor = screen.getByRole("textbox", { name: "Single fit" });
+    Object.defineProperties(editor, {
+      clientHeight: { configurable: true, value: 24 },
+      scrollHeight: { configurable: true, value: 30 },
+      clientWidth: { configurable: true, value: 120 },
+      scrollWidth: { configurable: true, value: 240 },
+    });
+    rerender(<RichTextBlock id="single-fit" html="<div>Planning, quality, progress.</div>" label="Single fit" className="rich-editor" onChange={() => undefined} availableHeight={24} overflow="shrink" multiline={false} />);
+    expect(editor).toHaveAttribute("aria-multiline", "false");
+    expect(editor).toHaveAttribute("data-multiline", "false");
+    expect(editor).toHaveStyle({ whiteSpace: "nowrap", overflowWrap: "normal", wordBreak: "normal" });
+    expect(editor.style.getPropertyValue("--field-fit-scale")).toBe("0.5");
+    expect(editor.style.getPropertyValue("--field-fit-padding-top")).not.toBe("");
   });
 
   it("remeasures repeated shrink passes from the unscaled authored layout", () => {

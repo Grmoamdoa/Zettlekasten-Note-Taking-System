@@ -1,4 +1,4 @@
-import { normalizeTemplateLayout } from "./template-layout-model";
+import { isTemplateFieldCustomized, normalizeTemplateLayout, templateFieldSnapshot } from "./template-layout-model";
 import type { TemplateFieldProvenance, TemplateLayout } from "./template-layout-model";
 
 export const WORKSPACE_SCHEMA_VERSION = 4;
@@ -63,11 +63,26 @@ export type Transform = {
   rotation: number;
 };
 
+/** Shapes offered by the compact Shape tool rail. */
+export type ShapeType = "circle" | "square" | "triangle" | "arrow";
+
+/** Arrow control points are normalized to their owning block's local bounds. */
+export type ArrowGeometry = {
+  tail: { x: number; y: number };
+  /** Optional authored pull point. New arrows begin as a straight segment. */
+  bend?: { x: number; y: number };
+  tip: { x: number; y: number };
+};
+
 export type TextBlock = Transform & {
   id: string;
   type: "text" | "shape";
   html: string;
   kind: "title" | "body" | "callout" | "shape";
+  /** Primitive shape blocks omit rich text and render from this metadata. */
+  shapeType?: ShapeType;
+  /** Persisted local arrow geometry; absent on non-arrow and legacy blocks. */
+  arrow?: ArrowGeometry;
   /** Optional block-level typography chosen from the formatting toolbar. */
   fontFamily?: string;
   fontSize?: number;
@@ -390,14 +405,15 @@ export function createEmptyNote(
   title = UNTITLED_NOTE_LABEL,
   mode: ViewMode = "notebook",
   template: PageTemplate = "plain",
+  firstPageTitle?: string,
 ): Note {
   const normalizedTitle = normalizeNoteTitle(title);
-  // The phrase used to create a linked note is its first page's real name as
-  // well as the visible title block. Page ordinals remain presentation metadata
-  // in the notebook controls rather than becoming the page title itself.
-  const page = createEmptyPage(normalizedTitle, template);
+  // Note and page names are independent when a caller supplies a page name.
+  // The authored title block belongs to the page, not the containing note.
+  const pageTitle = firstPageTitle ?? normalizedTitle;
+  const page = createEmptyPage(pageTitle, template);
   page.blocks.unshift({
-    id: createId("block"), type: "text", kind: "title", html: `<div>${escapeHtml(normalizedTitle)}</div>`,
+    id: createId("block"), type: "text", kind: "title", html: `<div>${escapeHtml(pageTitle)}</div>`,
     x: 82, y: 32, width: 640, height: 62, rotation: 0,
   });
   page.blocks[1].y = 130;
@@ -406,6 +422,13 @@ export function createEmptyNote(
     lineHeight: 1.6, updatedAt: now(), canvas: { panX: 0, panY: 0, zoom: 0.82 },
     activity: { openCount: 0, editSessionCount: 0 },
   };
+}
+
+/** Applies an already-derived link title only to an untouched scaffold. */
+export function nameLinkedNote(note: Note, derivedTitle?: string): Note {
+  if (note.title !== UNTITLED_NOTE_LABEL) return note;
+  const title = normalizeNoteTitle(derivedTitle);
+  return title === note.title ? note : { ...note, title };
 }
 
 const activityCount = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
@@ -578,11 +601,13 @@ export function migrateLegacyWorkspace(value: unknown): WorkspaceDocument {
       const blocks = (Array.isArray(source.blocks) ? source.blocks : []).map((rawBlock): TextBlock => {
         const block = rawBlock as Record<string, unknown>;
         const kind = ["title", "body", "callout", "shape"].includes(String(block.kind)) ? block.kind as TextBlock["kind"] : "body";
+        const shapeType = shapeTypes.includes(String(block.shapeType) as ShapeType) ? String(block.shapeType) as ShapeType : undefined;
         return {
           id: String(block.id || createId("block")), type: kind === "shape" ? "shape" : "text", kind,
           html: typeof block.html === "string" ? block.html : textToHtml(String(block.content ?? "")),
           x: Number(block.x ?? 82), y: Number(block.y ?? 92), width: Number(block.width ?? 320),
           height: Number(block.height ?? 130), rotation: Number(block.rotation ?? 0),
+          ...(shapeType ? { shapeType, ...(shapeType === "arrow" ? { arrow: normalizeArrowGeometry(block.arrow) } : {}) } : {}),
           fontFamily: typeof block.fontFamily === "string" ? block.fontFamily : undefined,
           fontSize: Number.isFinite(Number(block.fontSize)) ? Number(block.fontSize) : undefined,
           lineHeight: Number.isFinite(Number(block.lineHeight)) ? Number(block.lineHeight) : undefined,
@@ -726,10 +751,36 @@ export function ensureWorkspaceDefaults(workspace: WorkspaceDocument): Workspace
     }
   }
   if (templateLayouts.length !== normalized.templateLayouts.length || templateLayouts.some((layout, index) => JSON.stringify(layout) !== JSON.stringify(normalized.templateLayouts[index]))) changed = true;
+  const normalizedFields = new Map(templateLayouts.flatMap((layout) => layout.pages.flatMap((page) => page.fields.map((field) => [`${layout.id}:${field.id}`, { layout, field }] as const))));
   const notes = normalized.notes.map((note) => {
     const pages = renumberOrdinalPageTitles(note.pages.map((page) => {
       const isImportedTemplate = !!page.backgroundAssetId && (page.backgroundMime === "application/pdf" || page.backgroundMime === "image/png" || !!page.notebookTemplateId);
-      const blocks = page.blocks.map((block) => normalizeTextBlockLayoutData(block));
+      const blocks = page.blocks.map((sourceBlock) => {
+        const block = normalizeTextBlockLayoutData(sourceBlock);
+        const provenance = block.templateField;
+        const target = provenance ? normalizedFields.get(`${provenance.layoutId}:${provenance.fieldId}`) : undefined;
+        // The exact former automatic preset is upgraded by layout
+        // normalization. Mirror only its typography into an otherwise
+        // untouched instance; HTML and field geometry are never rewritten.
+        if (!target || !provenance || isTemplateFieldCustomized(block)) return block;
+        const snapshot = templateFieldSnapshot(target.field);
+        if (JSON.stringify(provenance.snapshot) === JSON.stringify(snapshot)) return block;
+        changed = true;
+        return {
+          ...block,
+          fontFamily: target.field.fontFamily,
+          fontSize: target.field.fontSize,
+          lineHeight: target.field.lineHeight,
+          color: target.field.color,
+          textAlign: target.field.textAlign,
+          verticalAlign: target.field.verticalAlign,
+          padding: structuredClone(target.field.padding),
+          overflow: target.field.overflow,
+          multiline: target.field.multiline,
+          placeholder: target.field.placeholder,
+          templateField: { ...provenance, snapshot },
+        };
+      });
       const hasNormalizedBlocks = blocks.some((block, index) => block !== page.blocks[index]);
       const withPageSettings = typeof page.wrapTextAroundImages === "boolean"
         ? page
@@ -755,11 +806,47 @@ const finiteNumber = (value: unknown): value is number => typeof value === "numb
 const validPadding = (value: unknown): value is NonNullable<TextBlock["padding"]> => !!value && typeof value === "object"
   && ["top", "right", "bottom", "left"].every((key) => finiteNumber((value as Record<string, unknown>)[key]) && (value as Record<string, number>)[key] >= 0);
 
+export const DEFAULT_ARROW_GEOMETRY: ArrowGeometry & { bend: { x: number; y: number } } = {
+  // Keep the starter arrow visibly elbowed: it leaves the tail vertically,
+  // turns at the bend, and finishes with a horizontal tip like the approved
+  // Shape rail concept. Points remain local so the elbow scales with its block.
+  tail: { x: .2, y: .76 },
+  bend: { x: .2, y: .28 },
+  tip: { x: .78, y: .28 },
+};
+
+const shapeTypes: ShapeType[] = ["circle", "square", "triangle", "arrow"];
+const normalizedShapePoint = (value: unknown, fallback: { x: number; y: number }) => {
+  if (!value || typeof value !== "object") return { ...fallback };
+  const source = value as Record<string, unknown>;
+  return {
+    x: finiteNumber(source.x) ? Math.max(0, Math.min(1, source.x)) : fallback.x,
+    y: finiteNumber(source.y) ? Math.max(0, Math.min(1, source.y)) : fallback.y,
+  };
+};
+
+const normalizeArrowGeometry = (value: unknown): ArrowGeometry => {
+  const source = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  return {
+    tail: normalizedShapePoint(source.tail, DEFAULT_ARROW_GEOMETRY.tail),
+    ...(Object.prototype.hasOwnProperty.call(source, "bend") ? { bend: normalizedShapePoint(source.bend, DEFAULT_ARROW_GEOMETRY.bend) } : {}),
+    tip: normalizedShapePoint(source.tip, DEFAULT_ARROW_GEOMETRY.tip),
+  };
+};
+
 /** Drops malformed optional layout metadata while retaining every legacy block's visible content and geometry. */
 export function normalizeTextBlockLayoutData(block: TextBlock): TextBlock {
   const source = block as TextBlock & { templateField?: unknown };
   const next: TextBlock = { ...source };
   let changed = false;
+  if (next.shapeType !== undefined && !shapeTypes.includes(next.shapeType)) { delete next.shapeType; changed = true; }
+  if (next.shapeType === "arrow") {
+    const arrow = normalizeArrowGeometry(next.arrow);
+    if (JSON.stringify(arrow) !== JSON.stringify(next.arrow)) { next.arrow = arrow; changed = true; }
+  } else if (next.arrow !== undefined) {
+    delete next.arrow;
+    changed = true;
+  }
   if (next.color !== undefined && typeof next.color !== "string") { delete next.color; changed = true; }
   if (next.textAlign !== undefined && !["left", "center", "right"].includes(next.textAlign)) { delete next.textAlign; changed = true; }
   if (next.verticalAlign !== undefined && !["top", "middle", "bottom", "baseline"].includes(next.verticalAlign)) { delete next.verticalAlign; changed = true; }

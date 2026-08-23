@@ -28,6 +28,11 @@ const openSidebar = async (user: ReturnType<typeof userEvent.setup>) => {
   }
 };
 
+const expandFormattingToolbar = async (user: ReturnType<typeof userEvent.setup>) => {
+  const expand = screen.queryByRole("button", { name: "Expand formatting toolbar" });
+  if (expand) await user.click(expand);
+};
+
 const saveSingleFieldLayout = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
   if (!screen.queryByRole("tab", { name: "Properties" })) await user.click(screen.getByRole("button", { name: "Page settings" }));
   await user.click(screen.getByRole("tab", { name: "Properties" }));
@@ -123,6 +128,7 @@ describe("PDF notebook behavior", () => {
     await openSidebar(user);
     await user.dblClick(screen.getByTestId("note-systems-note"));
     await user.click(screen.getByRole("button", { name: "Page settings" }));
+    await expandFormattingToolbar(user);
 
     await user.click(screen.getAllByRole("button", { name: "Create deep link" })[0]);
     await user.click(await screen.findByRole("button", { name: /linked-source.pdfFile · Imported Material/ }));
@@ -142,6 +148,7 @@ describe("PDF notebook behavior", () => {
     await openSidebar(user);
     await user.dblClick(screen.getByTestId("note-systems-note"));
     await user.click(screen.getByRole("button", { name: "Page settings" }));
+    await expandFormattingToolbar(user);
 
     await user.click(screen.getAllByRole("button", { name: "Create deep link" })[0]);
     await user.click(await screen.findByRole("button", { name: /citation.pdfFile · Imported Material/ }));
@@ -169,6 +176,7 @@ describe("PDF notebook behavior", () => {
     await screen.findByRole("tree", { name: "Files and folders" });
     await user.dblClick(screen.getByTestId("note-systems-note"));
     await user.click(screen.getByRole("button", { name: "Page settings" }));
+    await expandFormattingToolbar(user);
 
     await user.upload(screen.getByLabelText("Material file input"), new File(["pdf"], "placed-citation.pdf", { type: "application/pdf" }));
     await user.click(await screen.findByRole("button", { name: /Place as a separate element/ }));

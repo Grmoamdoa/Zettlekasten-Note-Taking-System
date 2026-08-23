@@ -3,7 +3,8 @@ import { starterWorkspace } from "../app/starter-workspace";
 import { createEmptyPage, expandNotebookTemplatePages } from "../app/workspace-model";
 import {
   applyTemplateLayout, builtInTemplateGuides, createTemplateField, detachOrRemoveMissingLayoutFields, fieldsForPage,
-  instantiateLayoutsForNewPage, layoutSynchronizationConflicts, saveTemplateLayout, validateTemplateLayout,
+  fitTemplateFieldTypography, instantiateLayoutsForNewPage, layoutSynchronizationConflicts, saveTemplateLayout,
+  templateFieldTypographyFits, upgradeAutomaticFieldTypography, validateTemplateLayout,
 } from "../app/template-layout-model";
 import { alignGeometry, distributeGeometry, equalizeGeometry, repeatGeometry } from "../app/multi-selection";
 import { objectSnapGuides, pageSnapGuides, resolveResizeSnap, resolveSnap, screenPixelsToPageUnits } from "../app/snap-engine";
@@ -16,6 +17,26 @@ const ruledLayout = () => ({
 });
 
 describe("template layout model", () => {
+  it("fits short single-line fields inside the real nested editor chrome", () => {
+    const fitted = fitTemplateFieldTypography({ x: 0, y: 0, width: 240, height: 34 }, false);
+    expect(fitted).toMatchObject({ lineHeight: 1.2, padding: { top: 2, bottom: 2 }, fits: true });
+    expect(fitted.fontSize).toBeGreaterThanOrEqual(16);
+    const field = createTemplateField({ rect: { x: 0, y: 0, width: 240, height: 34 }, multiline: false, origin: "raster", overflow: "shrink" });
+    expect(templateFieldTypographyFits(field)).toBe(true);
+  });
+
+  it("upgrades only the exact legacy automatic clipping preset", () => {
+    const legacy = createTemplateField({
+      id: "raster-cell-legacy", rect: { x: 0, y: 0, width: 240, height: 34 }, multiline: false,
+      origin: "raster", verticalAlign: "baseline", overflow: "clip", fontSize: 17, lineHeight: 1.6,
+      padding: { top: 8, right: 10, bottom: 8, left: 10 },
+    });
+    const upgraded = upgradeAutomaticFieldTypography(legacy);
+    expect(upgraded).toMatchObject({ overflow: "shrink", verticalAlign: "middle", lineHeight: 1.2, padding: { top: 2, bottom: 2 } });
+    expect(templateFieldTypographyFits(upgraded)).toBe(true);
+    expect(upgradeAutomaticFieldTypography({ ...legacy, fontSize: 15 })).toMatchObject({ fontSize: 15, overflow: "clip" });
+  });
+
   it("validates layouts and applies them idempotently with durable provenance", () => {
     const created = saveTemplateLayout(structuredClone(starterWorkspace), ruledLayout());
     const pageId = created.workspace.notes[0].pages[0].id;

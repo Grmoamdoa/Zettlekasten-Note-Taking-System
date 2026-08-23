@@ -1,4 +1,5 @@
 import { createId, Page, PageTemplate, TextBlock, WorkspaceDocument } from "./workspace-model";
+import { textBlockEditorHeight } from "./baseline-metrics";
 
 export const CANONICAL_PAGE_WIDTH = 820;
 export const CANONICAL_PAGE_HEIGHT = 1060;
@@ -74,23 +75,84 @@ const clone = <T,>(value: T): T => structuredClone(value);
 const emptyHtml = (html: string) => html.replace(/<br\s*\/?\s*>/gi, "").replace(/<[^>]*>/g, "").replace(/&nbsp;/gi, " ").trim() === "";
 const close = (left: number | undefined, right: number | undefined) => left === right || (typeof left === "number" && Number.isFinite(left) && typeof right === "number" && Number.isFinite(right) && Math.abs(left - right) < .01);
 
-export const defaultFieldPadding = (): TemplateFieldDefinition["padding"] => ({ top: 8, right: 10, bottom: 8, left: 10 });
+export const MIN_TEMPLATE_FIELD_FONT_SIZE = 8;
+
+export type FittedTemplateFieldTypography = Pick<TemplateFieldDefinition, "fontSize" | "lineHeight" | "padding"> & {
+  editorHeight: number;
+  contentHeight: number;
+  fits: boolean;
+};
+
+/**
+ * Produces a readable first-line style that fits the real nested editor box.
+ * Field geometry stays authoritative; short rows compact their vertical
+ * padding and leading before reducing the font.
+ */
+export function fitTemplateFieldTypography(rect: TemplateFieldDefinition["rect"], multiline: boolean): FittedTemplateFieldTypography {
+  const editorHeight = textBlockEditorHeight(rect.height);
+  const lineHeight = multiline ? 1.35 : 1.2;
+  const preferredVerticalPadding = multiline ? 4 : 2;
+  const maximumVerticalPadding = Math.max(0, (editorHeight - MIN_TEMPLATE_FIELD_FONT_SIZE * lineHeight) / 2);
+  const verticalPadding = Math.round(Math.min(preferredVerticalPadding, maximumVerticalPadding) * 10) / 10;
+  const availableLineHeight = Math.max(0, editorHeight - verticalPadding * 2);
+  const fontSize = Math.max(MIN_TEMPLATE_FIELD_FONT_SIZE, Math.min(17, Math.floor(availableLineHeight / lineHeight * 10) / 10));
+  const contentHeight = verticalPadding * 2 + fontSize * lineHeight;
+  return {
+    fontSize,
+    lineHeight,
+    padding: { top: verticalPadding, right: 10, bottom: verticalPadding, left: 10 },
+    editorHeight,
+    contentHeight,
+    fits: contentHeight <= editorHeight + .01,
+  };
+}
+
+/** Static first-line guard shared by the designer and model tests. */
+export function templateFieldTypographyFits(field: Pick<TemplateFieldDefinition, "rect" | "fontSize" | "lineHeight" | "padding">) {
+  const editorHeight = textBlockEditorHeight(field.rect.height);
+  const required = field.padding.top + field.padding.bottom + (field.fontSize ?? 17) * (field.lineHeight ?? 1.6);
+  return required <= editorHeight + .01;
+}
+
+export const defaultFieldPadding = (): TemplateFieldDefinition["padding"] => ({ top: 4, right: 10, bottom: 4, left: 10 });
+
+const isLegacyAutomaticTypography = (field: TemplateFieldDefinition) => field.origin !== "manual"
+  && field.fontSize === 17
+  && field.lineHeight === 1.6
+  && field.padding.top === 8
+  && field.padding.right === 10
+  && field.padding.bottom === 8
+  && field.padding.left === 10
+  && field.overflow === "clip";
+
+/** Repairs only the exact earlier automatic preset, preserving user styling. */
+export function upgradeAutomaticFieldTypography(field: TemplateFieldDefinition): TemplateFieldDefinition {
+  if (!isLegacyAutomaticTypography(field)) return field;
+  const fitted = fitTemplateFieldTypography(field.rect, field.multiline);
+  const verticalAlign = field.origin === "raster" && field.id.startsWith("raster-cell-") && !field.multiline && field.verticalAlign === "baseline"
+    ? "middle"
+    : field.verticalAlign;
+  return { ...field, fontSize: fitted.fontSize, lineHeight: fitted.lineHeight, padding: fitted.padding, overflow: "shrink", verticalAlign };
+}
 
 export function createTemplateField(partial: Partial<TemplateFieldDefinition> = {}): TemplateFieldDefinition {
+  const rect = partial.rect ? clone(partial.rect) : { x: 82, y: 130, width: 300, height: 42 };
+  const multiline = partial.multiline ?? true;
+  const fitted = fitTemplateFieldTypography(rect, multiline);
   return {
     id: partial.id ?? createId("field"),
     name: partial.name?.trim() || "Writing field",
     placeholder: partial.placeholder,
-    rect: partial.rect ? clone(partial.rect) : { x: 82, y: 130, width: 300, height: 42 },
+    rect,
     rotation: partial.rotation ?? 0,
     fontFamily: partial.fontFamily,
-    fontSize: partial.fontSize ?? 17,
-    lineHeight: partial.lineHeight ?? 1.6,
+    fontSize: partial.fontSize ?? fitted.fontSize,
+    lineHeight: partial.lineHeight ?? fitted.lineHeight,
     color: partial.color ?? "#242424",
     textAlign: partial.textAlign ?? "left",
     verticalAlign: partial.verticalAlign ?? "baseline",
-    padding: partial.padding ? clone(partial.padding) : defaultFieldPadding(),
-    multiline: partial.multiline ?? true,
+    padding: partial.padding ? clone(partial.padding) : fitted.padding,
+    multiline,
     overflow: partial.overflow ?? "grow",
     tabOrder: partial.tabOrder ?? 0,
     origin: partial.origin ?? "manual",
@@ -147,7 +209,7 @@ export function normalizeTemplateLayout(value: Partial<TemplateLayout>, workspac
     version: Math.max(1, Math.floor(value.version ?? 1)),
     pages: (value.pages ?? [{ sourcePage: "all", fields: [], guides: [] }]).map((page) => ({
       sourcePage: page.sourcePage === "all" ? "all" : Math.max(1, Math.floor(page.sourcePage ?? 1)),
-      fields: (page.fields ?? []).map((field, index) => createTemplateField({ ...field, tabOrder: field.tabOrder ?? index })),
+      fields: (page.fields ?? []).map((field, index) => upgradeAutomaticFieldTypography(createTemplateField({ ...field, tabOrder: field.tabOrder ?? index }))),
       guides: (page.guides ?? []).filter((guide) => guide && (guide.axis === "x" || guide.axis === "y") && finite(guide.position)).map((guide) => ({ ...guide, id: guide.id || createId("guide") })),
     })),
     instantiateOnNewPage: value.instantiateOnNewPage ?? false,

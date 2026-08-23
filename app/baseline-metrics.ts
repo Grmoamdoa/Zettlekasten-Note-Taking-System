@@ -1,6 +1,15 @@
 export type BaselineMetricOptions = { fontFamily: string; fontSize: number; lineHeight: number; paddingTop: number; borderTop?: number };
-/** Chrome between a text block's geometry origin and its rich editor. */
-export const TEXT_BLOCK_CHROME = { borderTop: 1, paddingTop: 4 } as const;
+/** Chrome between a text block's geometry edges and its rich editor. */
+export const TEXT_BLOCK_CHROME = { borderTop: 1, borderBottom: 1, paddingTop: 4, paddingBottom: 4 } as const;
+
+/** Height available to the nested rich editor inside a fixed text rectangle. */
+export function textBlockEditorHeight(blockHeight: number) {
+  return Math.max(0, blockHeight
+    - TEXT_BLOCK_CHROME.borderTop
+    - TEXT_BLOCK_CHROME.borderBottom
+    - TEXT_BLOCK_CHROME.paddingTop
+    - TEXT_BLOCK_CHROME.paddingBottom);
+}
 
 const metrics = new Map<string, number>();
 const keyFor = (options: BaselineMetricOptions) => [options.fontFamily, options.fontSize, options.lineHeight, options.paddingTop, options.borderTop ?? 0].join("|");

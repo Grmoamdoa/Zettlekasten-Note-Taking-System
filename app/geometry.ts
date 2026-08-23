@@ -3,6 +3,8 @@ import type { Transform } from "./workspace-model";
 export type Point = { x: number; y: number };
 
 export const NOTEBOOK_PAGE_BOUNDS = { width: 820, height: 1060 } as const;
+export const DEFAULT_TRANSFORM_MINIMUM = { width: 80, height: 60 } as const;
+export const TEXT_BOX_MINIMUM = { width: 40, height: 32 } as const;
 
 export type RectBounds = { width: number; height: number };
 
@@ -27,7 +29,7 @@ export function rotatedAxisAlignedBounds(transform: Transform): Transform {
  * during reading, but makes a selected object's visible footprint and handles
  * reachable once the user begins moving, resizing, or rotating it.
  */
-export function clampTransformToBounds(transform: Transform, bounds: RectBounds = NOTEBOOK_PAGE_BOUNDS, minimum = { width: 80, height: 60 }): Transform {
+export function clampTransformToBounds(transform: Transform, bounds: RectBounds = NOTEBOOK_PAGE_BOUNDS, minimum: Pick<Transform, "width" | "height"> = DEFAULT_TRANSFORM_MINIMUM): Transform {
   let width = clamp(transform.width, Math.min(minimum.width, bounds.width), bounds.width);
   let height = clamp(transform.height, Math.min(minimum.height, bounds.height), bounds.height);
   const finite = (value: number, fallback: number) => Number.isFinite(value) ? value : fallback;
@@ -53,6 +55,21 @@ export function clampTransformToBounds(transform: Transform, bounds: RectBounds 
     ...candidate,
     x: clamp(candidate.x, -horizontalInset, bounds.width - visual.width - horizontalInset),
     y: clamp(candidate.y, -verticalInset, bounds.height - visual.height - verticalInset),
+  };
+}
+
+/** Convert a page-space pointer delta into the selected object's local axes. */
+export function resizeDimensionsFromWorldDelta(
+  transform: Transform,
+  delta: Point,
+  minimum: Pick<Transform, "width" | "height"> = DEFAULT_TRANSFORM_MINIMUM,
+) {
+  const radians = (transform.rotation * Math.PI) / 180;
+  const localX = delta.x * Math.cos(radians) + delta.y * Math.sin(radians);
+  const localY = -delta.x * Math.sin(radians) + delta.y * Math.cos(radians);
+  return {
+    width: Math.max(minimum.width, transform.width + localX),
+    height: Math.max(minimum.height, transform.height + localY),
   };
 }
 

@@ -1,10 +1,12 @@
 import { CANONICAL_PAGE_HEIGHT, CANONICAL_PAGE_WIDTH, TemplateFieldDefinition, TemplateGuide, createTemplateField } from "./template-layout-model";
+import { renderedFirstLineBaselineOffset, TEXT_BLOCK_CHROME } from "./baseline-metrics";
 
-export const TEMPLATE_ANALYSIS_VERSION = "1";
+export const TEMPLATE_ANALYSIS_VERSION = "3";
 
 export type SourceRect = { x: number; y: number; width: number; height: number };
 export type SourceSize = { width: number; height: number };
 export type AnalysisOrigin = "pdf-form" | "pdf-vector" | "raster" | "ocr";
+export type SuggestionFormat = "individual" | "text-blocks";
 export type FieldSuggestion = { id: string; field: TemplateFieldDefinition; confidence: number; origin: AnalysisOrigin; selected: boolean; reasons: string[] };
 export type AnalysisResult = { suggestions: FieldSuggestion[]; guides: TemplateGuide[]; cacheKey: string; sourcePage: number; sourcePageCount?: number; warnings: string[] };
 export type RasterPixels = { width: number; height: number; data: Uint8ClampedArray };
@@ -47,6 +49,7 @@ export function formFieldSuggestion(input: { id?: string; name?: string; rect: [
     rect: canonical,
     multiline: input.multiline ?? canonical.height > 56,
     textAlign: input.alignment ?? "left",
+    overflow: "shrink",
     origin: "pdf-form",
     confidence: 1,
   });
@@ -67,9 +70,16 @@ export type PdfViewport = {
 
 export function pdfViewportRectangleToSource(rect: [number, number, number, number], viewport: PdfViewport): SourceRect {
   const converted = viewport.convertToViewportRectangle?.(rect);
-  // The fallback only supports deliberately minimal test doubles. Real PDF.js
-  // always supplies the conversion methods above, including rotation/crop-box.
-  const [x1, y1, x2, y2] = converted && converted.length >= 4 ? converted : rect;
+  const first = !converted && viewport.convertToViewportPoint?.(rect[0], rect[1]);
+  const second = !converted && viewport.convertToViewportPoint?.(rect[2], rect[3]);
+  // PDF.js 6 exposes point conversion without rectangle conversion in some
+  // builds. Converting both corners retains crop-box/rotation behavior; the raw
+  // fallback remains only for deliberately minimal test doubles.
+  const [x1, y1, x2, y2] = converted && converted.length >= 4
+    ? converted
+    : first && second && first.length >= 2 && second.length >= 2
+      ? [first[0], first[1], second[0], second[1]]
+      : rect;
   return { x: Math.min(x1, x2), y: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) };
 }
 
@@ -84,6 +94,7 @@ export function pdfFormFieldSuggestion(input: Omit<Parameters<typeof formFieldSu
     rect: canonical,
     multiline: input.multiline ?? canonical.height > 56,
     textAlign: input.alignment ?? "left",
+    overflow: "shrink",
     origin: "pdf-form",
     confidence: 1,
   });
@@ -96,42 +107,137 @@ export function vectorRuleSuggestions(input: { source: SourceSize; rules: Source
     const nearby = input.labels?.filter((label) => label.y >= rule.y - 28 && label.y <= rule.y + 28 && label.x <= rule.x + 12).sort((left, right) => right.x - left.x)[0];
     const confidence = nearby ? .78 : .56;
     const canonical = sourceRectToCanonical({ x: rule.x, y: Math.max(0, rule.y - 20), width: rule.width, height: Math.max(32, rule.height + 28) }, input.source);
-    const field = createTemplateField({ id: `pdf-vector-${index + 1}`, name: nearby?.text?.replace(/[:\s]+$/, "") || `Writing field ${index + 1}`, rect: canonical, multiline: false, verticalAlign: "baseline", origin: "pdf-vector", confidence });
+    const field = createTemplateField({ id: `pdf-vector-${index + 1}`, name: nearby?.text?.replace(/[:\s]+$/, "") || `Writing field ${index + 1}`, rect: canonical, multiline: false, verticalAlign: "baseline", overflow: "shrink", origin: "pdf-vector", confidence });
     return [{ id: field.id, field, confidence, origin: "pdf-vector" as const, selected: confidence >= .75, reasons: nearby ? ["Label adjacent to vector rule"] : ["Unlabeled horizontal vector rule"] }];
   });
 }
 
-const luminance = (pixels: RasterPixels, x: number, y: number) => {
-  const offset = (y * pixels.width + x) * 4;
-  return pixels.data[offset] * .2126 + pixels.data[offset + 1] * .7152 + pixels.data[offset + 2] * .0722;
-};
-
 type RasterRun = { axis: "horizontal" | "vertical"; position: number; start: number; end: number; density: number };
 type RasterAnalysis = { suggestions: FieldSuggestion[]; guides: TemplateGuide[] };
+type DetectedLine = RasterRun & { id: string; firstPosition: number; lastPosition: number };
+type LineLevel = { position: number; lines: DetectedLine[] };
 
-const longestInkRun = (pixels: RasterPixels, axis: RasterRun["axis"], position: number) => {
-  const limit = axis === "horizontal" ? pixels.width : pixels.height;
-  let longestStart = 0; let longestEnd = 0; let start = -1;
-  for (let offset = 2; offset < limit - 2; offset += 1) {
-    const dark = luminance(pixels, axis === "horizontal" ? offset : position, axis === "horizontal" ? position : offset) < 150;
-    if (dark && start < 0) start = offset;
-    if ((!dark || offset === limit - 3) && start >= 0) {
-      const end = dark ? offset + 1 : offset;
-      if (end - start > longestEnd - longestStart) { longestStart = start; longestEnd = end; }
-      start = -1;
-    }
-  }
-  return { start: longestStart, end: longestEnd };
+const median = (values: number[]) => {
+  const sorted = [...values].sort((left, right) => left - right);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 };
 
-const clusteredRuns = (runs: RasterRun[], tolerance = 3) => runs.reduce<RasterRun[]>((grouped, run) => {
-  const previous = grouped.at(-1);
-  if (previous && run.position - previous.position <= tolerance && Math.abs(run.start - previous.start) <= 10 && Math.abs(run.end - previous.end) <= 10) {
-    previous.position = Math.round((previous.position + run.position) / 2);
-    previous.start = Math.min(previous.start, run.start); previous.end = Math.max(previous.end, run.end); previous.density = Math.max(previous.density, run.density);
-  } else grouped.push({ ...run });
-  return grouped;
-}, []);
+/**
+ * Build one adaptive foreground mask up front. Transparent pixels are composed
+ * over white, matching the notebook paper instead of being mistaken for black
+ * ink. The median chooses the page's dominant polarity; long-run filtering
+ * below removes ordinary text and isolated scan noise.
+ */
+const rasterInkMask = (pixels: RasterPixels) => {
+  const count = pixels.width * pixels.height;
+  const luminances = new Uint8Array(count);
+  const histogram = new Uint32Array(256);
+  for (let index = 0; index < count; index += 1) {
+    const offset = index * 4;
+    const alpha = (pixels.data[offset + 3] ?? 255) / 255;
+    const foreground = pixels.data[offset] * .2126 + pixels.data[offset + 1] * .7152 + pixels.data[offset + 2] * .0722;
+    const value = Math.round(255 - (255 - foreground) * alpha);
+    luminances[index] = value; histogram[value] += 1;
+  }
+  const percentile = (fraction: number) => {
+    const target = Math.max(0, Math.min(count - 1, Math.round((count - 1) * fraction)));
+    let seen = 0;
+    for (let value = 0; value < histogram.length; value += 1) {
+      seen += histogram[value];
+      if (seen > target) return value;
+    }
+    return 255;
+  };
+  const background = percentile(.5);
+  const darkContrast = background - percentile(.01);
+  const lightContrast = percentile(.99) - background;
+  const darkOnLight = background >= 128 || darkContrast >= lightContrast;
+  const contrast = Math.max(darkContrast, lightContrast);
+  const separation = clamp(contrast * .2, 12, 48);
+  const threshold = darkOnLight ? background - separation : background + separation;
+  const mask = new Uint8Array(count);
+  for (let index = 0; index < count; index += 1) mask[index] = darkOnLight ? Number(luminances[index] <= threshold) : Number(luminances[index] >= threshold);
+  return mask;
+};
+
+/** Preserve every meaningful run on every scanline, bridging tiny raster seams. */
+const directionalRuns = (mask: Uint8Array, width: number, height: number, axis: RasterRun["axis"]) => {
+  const lineCount = axis === "horizontal" ? height : width;
+  const limit = axis === "horizontal" ? width : height;
+  const minimumLength = Math.max(12, Math.round(limit * (axis === "horizontal" ? .055 : .025)));
+  const gapTolerance = Math.max(3, Math.round(limit * .004));
+  const runs: RasterRun[] = [];
+  for (let position = 0; position < lineCount; position += 1) {
+    let start = -1; let lastInk = -1; let ink = 0;
+    const finish = () => {
+      if (start < 0 || lastInk < start) return;
+      const end = lastInk + 1; const length = end - start; const density = ink / Math.max(1, length);
+      if (length >= minimumLength && density >= .68) runs.push({ axis, position, start, end, density });
+      start = -1; lastInk = -1; ink = 0;
+    };
+    for (let offset = 0; offset < limit; offset += 1) {
+      const index = axis === "horizontal" ? position * width + offset : offset * width + position;
+      if (mask[index]) {
+        if (start < 0) start = offset;
+        lastInk = offset; ink += 1;
+      } else if (start >= 0 && offset - lastInk > gapTolerance) finish();
+    }
+    finish();
+  }
+  return runs;
+};
+
+/** Merge adjacent scanline runs into one stroke while retaining disjoint segments. */
+const detectedLines = (runs: RasterRun[], axisLength: number, crossLength: number) => {
+  type Cluster = { axis: RasterRun["axis"]; starts: number[]; ends: number[]; positions: number[]; densities: number[]; lastPosition: number };
+  const joinTolerance = Math.max(1, Math.round(crossLength * .0015));
+  const endpointTolerance = Math.max(3, Math.round(axisLength * .004));
+  const clusters: Cluster[] = [];
+  let active: Cluster[] = [];
+  runs.sort((left, right) => left.position - right.position || left.start - right.start).forEach((run) => {
+    active = active.filter((cluster) => run.position - cluster.lastPosition <= joinTolerance);
+    let best: Cluster | undefined; let bestScore = 0;
+    active.forEach((cluster) => {
+      const start = median(cluster.starts); const end = median(cluster.ends);
+      const overlap = Math.max(0, Math.min(end, run.end) - Math.max(start, run.start));
+      const score = overlap / Math.max(1, Math.min(end - start, run.end - run.start));
+      const endpointsMatch = Math.abs(start - run.start) <= endpointTolerance && Math.abs(end - run.end) <= endpointTolerance;
+      if ((score >= .65 || endpointsMatch) && score + Number(endpointsMatch) > bestScore) { best = cluster; bestScore = score + Number(endpointsMatch); }
+    });
+    if (!best) {
+      best = { axis: run.axis, starts: [], ends: [], positions: [], densities: [], lastPosition: run.position };
+      clusters.push(best); active.push(best);
+    }
+    best.starts.push(run.start); best.ends.push(run.end); best.positions.push(run.position); best.densities.push(run.density); best.lastPosition = run.position;
+  });
+  return clusters.map((cluster, index): DetectedLine => {
+    const longest = cluster.starts.reduce((best, _start, member) => cluster.ends[member] - cluster.starts[member] > cluster.ends[best] - cluster.starts[best] ? member : best, 0);
+    return {
+      id: `${cluster.axis === "horizontal" ? "h" : "v"}-${index + 1}`,
+      axis: cluster.axis,
+      position: median(cluster.positions),
+      firstPosition: Math.min(...cluster.positions),
+      lastPosition: Math.max(...cluster.positions),
+      // The longest member represents the stroke core. Median endpoints can
+      // truncate a page-edge line when one antialiased fringe pixel exists for
+      // only part of its length after resampling.
+      start: cluster.starts[longest],
+      end: cluster.ends[longest],
+      density: Math.max(...cluster.densities),
+    };
+  });
+};
+
+const lineLevels = (lines: DetectedLine[], tolerance: number) => lines
+  .sort((left, right) => left.position - right.position || left.start - right.start)
+  .reduce<LineLevel[]>((levels, line) => {
+    const previous = levels.at(-1);
+    if (previous && Math.abs(previous.position - line.position) <= tolerance) {
+      previous.lines.push(line); previous.position = median(previous.lines.map((entry) => entry.position));
+    } else levels.push({ position: line.position, lines: [line] });
+    return levels;
+  }, []);
 
 const sourceGuide = (id: string, axis: "x" | "y", position: number, kind: TemplateGuide["kind"], source: SourceSize): TemplateGuide => ({
   id,
@@ -149,72 +255,250 @@ const overlaps = (left: SourceRect, right: SourceRect) => {
 /** Local rectangle/cell and line detector for scanned PNG/PDF raster pages. */
 export function analyzeRasterPixels(pixels: RasterPixels, source: SourceSize = { width: pixels.width, height: pixels.height }): RasterAnalysis {
   if (!pixels.width || !pixels.height || pixels.data.length < pixels.width * pixels.height * 4) return { suggestions: [], guides: [] };
-  const horizontal = clusteredRuns(Array.from({ length: Math.max(0, pixels.height - 6) }, (_, index) => index + 3).flatMap((y) => {
-    const { start, end } = longestInkRun(pixels, "horizontal", y); const width = end - start;
-    return width >= pixels.width * .18 && width < pixels.width * .92 ? [{ axis: "horizontal" as const, position: y, start, end, density: width / pixels.width }] : [];
-  })).filter((run) => run.position > pixels.height * .04 && run.position < pixels.height * .96);
-  const vertical = clusteredRuns(Array.from({ length: Math.max(0, pixels.width - 6) }, (_, index) => index + 3).flatMap((x) => {
-    const { start, end } = longestInkRun(pixels, "vertical", x); const height = end - start;
-    return height >= pixels.height * .045 && height < pixels.height * .92 ? [{ axis: "vertical" as const, position: x, start, end, density: height / pixels.height }] : [];
-  })).filter((run) => run.position > pixels.width * .04 && run.position < pixels.width * .96);
-
+  const mask = rasterInkMask(pixels);
+  const horizontal = detectedLines(directionalRuns(mask, pixels.width, pixels.height, "horizontal"), pixels.width, pixels.height);
+  const vertical = detectedLines(directionalRuns(mask, pixels.width, pixels.height, "vertical"), pixels.height, pixels.width);
+  const positionTolerance = Math.max(1, Math.round(Math.min(pixels.width, pixels.height) * .0015));
+  const coverageTolerance = Math.max(2, Math.round(Math.min(pixels.width, pixels.height) * .003));
+  const horizontalLevels = lineLevels(horizontal, positionTolerance);
+  const verticalLevels = lineLevels(vertical, positionTolerance);
+  const minimumCellWidth = Math.max(8, pixels.width * .012);
+  const minimumCellHeight = Math.max(8, pixels.height * .015);
+  const usedHorizontalLines = new Set<string>();
   const cells: SourceRect[] = [];
-  // Adjacent horizontal boundaries form a row/cell. Pairing every later line
-  // would create nested 2-, 3-, … row boxes in grids and quadratic work.
-  for (let topIndex = 0; topIndex + 1 < horizontal.length; topIndex += 1) {
-    const top = horizontal[topIndex]; const bottom = horizontal[topIndex + 1];
-    const height = bottom.position - top.position;
-    if (height < 16 || height > pixels.height * .58) continue;
-    const left = Math.max(top.start, bottom.start); const right = Math.min(top.end, bottom.end);
-    const width = right - left;
-    if (width < pixels.width * .16 || width > pixels.width * .9) continue;
-    const leftBoundary = vertical.find((line) => Math.abs(line.position - left) <= 6 && line.start <= top.position + 5 && line.end >= bottom.position - 5);
-    const rightBoundary = vertical.find((line) => Math.abs(line.position - right) <= 6 && line.start <= top.position + 5 && line.end >= bottom.position - 5);
-    if (!leftBoundary || !rightBoundary) continue;
-    const cell = { x: Math.max(0, Math.min(leftBoundary.position, rightBoundary.position) + 1), y: top.position + 1, width: Math.abs(rightBoundary.position - leftBoundary.position) - 2, height: height - 2 };
-    if (cell.width < pixels.width * .12 || cell.height < 12 || cell.x < pixels.width * .025 || cell.y < pixels.height * .025 || cell.x + cell.width > pixels.width * .975 || cell.y + cell.height > pixels.height * .975) continue;
-    const contains = (outer: SourceRect, inner: SourceRect) => outer.x <= inner.x + 2 && outer.y <= inner.y + 2 && outer.x + outer.width >= inner.x + inner.width - 2 && outer.y + outer.height >= inner.y + inner.height - 2;
-    if (!cells.some((existing) => overlaps(existing, cell) > .86 || contains(existing, cell) || contains(cell, existing))) cells.push(cell);
+  const cellRows = new Map<string, SourceRect[]>();
+  const levelSpans = (level: LineLevel, start: number, end: number) => {
+    const intervals = level.lines.map((line) => ({ start: line.start, end: line.end })).sort((left, right) => left.start - right.start);
+    const merged = intervals.reduce<Array<{ start: number; end: number }>>((groups, interval) => {
+      const previous = groups.at(-1);
+      if (previous && interval.start <= previous.end + coverageTolerance * 2) previous.end = Math.max(previous.end, interval.end);
+      else groups.push({ ...interval });
+      return groups;
+    }, []);
+    return merged.some((interval) => interval.start <= start + coverageTolerance && interval.end >= end - coverageTolerance);
+  };
+
+  // Consider all boundary pairs, but reject a pair if a nearer horizontal rule
+  // spans that same local x interval. This handles T-junctions and merged rows
+  // without letting an unrelated short rule split every column on the page.
+  for (let topIndex = 0; topIndex + 1 < horizontalLevels.length; topIndex += 1) {
+    const top = horizontalLevels[topIndex];
+    for (let bottomIndex = topIndex + 1; bottomIndex < horizontalLevels.length; bottomIndex += 1) {
+      const bottom = horizontalLevels[bottomIndex]; const height = bottom.position - top.position;
+      if (height < minimumCellHeight) continue;
+      if (height > pixels.height * .92) break;
+      const boundaries = verticalLevels.filter((level) => levelSpans(level, top.position, bottom.position));
+      for (let boundaryIndex = 0; boundaryIndex + 1 < boundaries.length; boundaryIndex += 1) {
+        const left = boundaries[boundaryIndex]; const right = boundaries[boundaryIndex + 1]; const width = right.position - left.position;
+        if (width < minimumCellWidth) continue;
+        const topLines = levelSpans(top, left.position, right.position) ? top.lines : [];
+        const bottomLines = levelSpans(bottom, left.position, right.position) ? bottom.lines : [];
+        if (!topLines.length || !bottomLines.length) continue;
+        const divided = horizontalLevels.slice(topIndex + 1, bottomIndex).some((level) => levelSpans(level, left.position, right.position));
+        if (divided) continue;
+        // Field bounds use the detected rule centerlines. This makes the review
+        // overlay sit directly on the imported template borders and keeps the
+        // canonical geometry invariant when the same source is resampled.
+        const cell = { x: left.position, y: top.position, width, height };
+        if (cell.width < 8 || cell.height < 6) continue;
+        if (cell.width > pixels.width * .94 && cell.height > pixels.height * .94) continue;
+        const key = `${Math.round(cell.x * 2)}:${Math.round(cell.y * 2)}:${Math.round(cell.width * 2)}:${Math.round(cell.height * 2)}`;
+        if (cells.some((existing) => `${Math.round(existing.x * 2)}:${Math.round(existing.y * 2)}:${Math.round(existing.width * 2)}:${Math.round(existing.height * 2)}` === key)) continue;
+        cells.push(cell);
+        const rowKey = `${Math.round(top.position * 2)}:${Math.round(bottom.position * 2)}`;
+        cellRows.set(rowKey, [...(cellRows.get(rowKey) ?? []), cell]);
+        topLines.forEach((line) => usedHorizontalLines.add(line.id)); bottomLines.forEach((line) => usedHorizontalLines.add(line.id));
+      }
+    }
   }
 
+  const interiorInk = (cell: SourceRect) => {
+    const inset = Math.max(2, Math.round(Math.min(cell.width, cell.height) * .1));
+    const left = Math.max(0, Math.ceil(cell.x + inset)); const right = Math.min(pixels.width, Math.floor(cell.x + cell.width - inset));
+    const top = Math.max(0, Math.ceil(cell.y + inset)); const bottom = Math.min(pixels.height, Math.floor(cell.y + cell.height - inset));
+    let count = 0;
+    for (let y = top; y < bottom; y += 1) for (let x = left; x < right; x += 1) count += mask[y * pixels.width + x];
+    return count >= Math.max(8, (right - left) * (bottom - top) * .001);
+  };
+  const nonWritingCells = new Set<SourceRect>();
+  cellRows.forEach((row) => {
+    const widest = Math.max(...row.map((cell) => cell.width));
+    // Reject local index/spacer lanes only when this row also establishes a
+    // much wider writing region. Equal-width 12/16-column grids stay intact.
+    row.filter((cell) => cell.width < widest * .2).forEach((cell) => nonWritingCells.add(cell));
+    // A dense, labeled strip at the page top (Jan-Dec in the supplied planner)
+    // is a header. Blank top-of-page writing grids and two-column section-title
+    // rows remain fields.
+    const labeled = row.filter(interiorInk);
+    const uniformlyNarrow = Math.min(...row.map((cell) => cell.width)) >= widest * .55;
+    if (row.length >= 4 && uniformlyNarrow && Math.min(...row.map((cell) => cell.y)) < pixels.height * .12 && labeled.length / row.length >= .6) row.forEach((cell) => nonWritingCells.add(cell));
+  });
+  const writingCells = cells.filter((cell) => !nonWritingCells.has(cell)).sort((left, right) => left.y - right.y || left.x - right.x);
+
   const suggestions: FieldSuggestion[] = [];
-  cells.forEach((cell, index) => {
+  writingCells.forEach((cell, index) => {
     const canonical = sourceRectToCanonical(cell, source);
-    const multiline = cell.height >= Math.max(52, pixels.height * .075);
-    const confidence = .87;
-    const field = createTemplateField({ id: `raster-cell-${index + 1}`, name: `Writing field ${index + 1}`, rect: canonical, multiline, verticalAlign: multiline ? "top" : "baseline", origin: "raster", confidence });
+    const multiline = canonical.height > 56;
+    const confidence = .94;
+    const field = createTemplateField({ id: `raster-cell-${index + 1}`, name: `Writing field ${index + 1}`, rect: canonical, multiline, verticalAlign: multiline ? "top" : "middle", overflow: "shrink", tabOrder: index, origin: "raster", confidence });
     suggestions.push({ id: field.id, field, confidence, origin: "raster", selected: true, reasons: ["Detected rectangular writing cell", multiline ? "Tall cell supports multiple lines" : "Paired horizontal and vertical boundaries"] });
   });
-  const rules = horizontal.filter((row) => !cells.some((cell) => Math.abs(row.position - cell.y) < 5 || Math.abs(row.position - (cell.y + cell.height)) < 5));
+  const maximumRuleThickness = Math.max(5, pixels.height * .006);
+  const rules = horizontal.filter((line) => line.density >= .88 && line.lastPosition - line.firstPosition + 1 <= maximumRuleThickness && line.end - line.start >= Math.max(12, pixels.width * .12) && !usedHorizontalLines.has(line.id) && !((line.position <= coverageTolerance || line.position >= pixels.height - 1 - coverageTolerance) && line.end - line.start >= pixels.width * .9));
   rules.forEach((row) => {
-    const repeated = rules.filter((other) => Math.abs(other.end - other.start - (row.end - row.start)) < 18).length;
+    const repeated = rules.filter((other) => Math.abs(other.end - other.start - (row.end - row.start)) < Math.max(8, pixels.width * .015) && Math.abs(other.start - row.start) < Math.max(8, pixels.width * .015)).length;
     const confidence = clamp(.5 + Math.min(.22, repeated * .05) + Math.min(.18, row.density * .2), 0, .9);
-    const sourceRect = { x: row.start, y: Math.max(0, row.position - 27), width: row.end - row.start, height: 34 };
-    if (cells.some((cell) => overlaps(cell, sourceRect) > .58)) return;
+    const sourceRect = { x: row.start, y: Math.max(0, row.position - 27), width: Math.max(1, row.end - row.start - 1), height: 34 };
+    if (writingCells.some((cell) => overlaps(cell, sourceRect) > .58)) return;
     const rect = sourceRectToCanonical(sourceRect, source);
-    const field = createTemplateField({ id: `raster-rule-${suggestions.length + 1}`, name: `Writing field ${suggestions.length + 1}`, rect, multiline: false, verticalAlign: "baseline", origin: "raster", confidence });
+    const field = createTemplateField({ id: `raster-rule-${suggestions.length + 1}`, name: `Writing field ${suggestions.length + 1}`, rect, multiline: false, verticalAlign: "baseline", overflow: "shrink", tabOrder: suggestions.length, origin: "raster", confidence });
     suggestions.push({ id: field.id, field, confidence, origin: "raster", selected: confidence >= .75, reasons: repeated > 1 ? ["Repeated horizontal writing rule"] : ["Horizontal writing rule"] });
   });
   const guides = [
-    ...vertical.map((line, index) => sourceGuide(`raster-v-${index + 1}`, "x", line.position, "edge", source)),
-    ...horizontal.map((line, index) => sourceGuide(`raster-h-${index + 1}`, "y", line.position, "line", source)),
+    ...verticalLevels.map((level, index) => sourceGuide(`raster-v-${index + 1}`, "x", level.position, "edge", source)),
+    ...horizontalLevels.map((level, index) => sourceGuide(`raster-h-${index + 1}`, "y", level.position, "line", source)),
   ];
-  return { suggestions: suggestions.sort((left, right) => right.confidence - left.confidence || left.id.localeCompare(right.id)), guides };
+  return { suggestions: suggestions.sort((left, right) => right.confidence - left.confidence || left.field.tabOrder - right.field.tabOrder), guides };
 }
 
 export function suggestRasterFields(pixels: RasterPixels, source: SourceSize = { width: pixels.width, height: pixels.height }): FieldSuggestion[] {
   return analyzeRasterPixels(pixels, source).suggestions;
 }
 
+const suggestionLaneTolerance = (left: FieldSuggestion, right: FieldSuggestion) => Math.max(1.5, Math.min(left.field.rect.width, right.field.rect.width) * .006);
+const sameSuggestionLane = (left: FieldSuggestion, right: FieldSuggestion) => {
+  const tolerance = suggestionLaneTolerance(left, right);
+  return Math.abs(left.field.rect.x - right.field.rect.x) <= tolerance
+    && Math.abs(left.field.rect.width - right.field.rect.width) <= tolerance
+    && Math.abs(left.field.rotation - right.field.rotation) <= .1;
+};
+/**
+ * Reinterprets stable vertical runs as multiline writing regions. This is a
+ * deterministic presentation choice over the same reviewed detector output;
+ * it never changes individual mode or joins neighboring columns.
+ */
+export function formatFieldSuggestions(suggestions: readonly FieldSuggestion[], format: SuggestionFormat): FieldSuggestion[] {
+  if (format === "individual" || suggestions.length < 3) return suggestions.map((suggestion) => structuredClone(suggestion));
+  const candidates = suggestions.map((suggestion, index) => ({ suggestion, index }));
+  const assigned = new Set<number>();
+  const groups: Array<Array<{ suggestion: FieldSuggestion; index: number }>> = [];
+
+  for (const candidate of candidates) {
+    if (assigned.has(candidate.index)) continue;
+    const lane = candidates
+      .filter((other) => !assigned.has(other.index) && sameSuggestionLane(candidate.suggestion, other.suggestion))
+      .sort((left, right) => left.suggestion.field.rect.y - right.suggestion.field.rect.y || left.index - right.index);
+    if (lane.length < 3) continue;
+    let start = 0;
+    while (start < lane.length) {
+      let end = start + 1;
+      let expectedPitch: number | undefined;
+      while (end < lane.length) {
+        const previous = lane[end - 1].suggestion.field.rect;
+        const current = lane[end].suggestion.field.rect;
+        const pitch = current.y - previous.y;
+        const heightTolerance = Math.max(2, Math.min(previous.height, current.height) * .15);
+        const stableHeight = Math.abs(previous.height - current.height) <= heightTolerance;
+        if (!(pitch > 0) || !stableHeight) break;
+        if (expectedPitch === undefined) expectedPitch = pitch;
+        else {
+          const pitchTolerance = Math.max(2, expectedPitch * .12);
+          if (Math.abs(pitch - expectedPitch) > pitchTolerance) break;
+          expectedPitch = (expectedPitch * (end - start - 1) + pitch) / (end - start);
+        }
+        end += 1;
+      }
+      const run = lane.slice(start, end);
+      if (run.length >= 3) {
+        groups.push(run);
+        run.forEach((member) => assigned.add(member.index));
+      }
+      start = Math.max(end, start + 1);
+    }
+  }
+
+  const groupedMembers = new Set(groups.flatMap((group) => group.map((member) => member.index)));
+  const output: Array<{ suggestion: FieldSuggestion; sourceOrder: number }> = candidates
+    .filter((candidate) => !groupedMembers.has(candidate.index))
+    .map((candidate) => ({ suggestion: structuredClone(candidate.suggestion), sourceOrder: candidate.index }));
+
+  groups.forEach((group, groupIndex) => {
+    const ordered = [...group].sort((left, right) => left.suggestion.field.rect.y - right.suggestion.field.rect.y);
+    const first = ordered[0].suggestion;
+    const last = ordered.at(-1)!.suggestion;
+    const pitches = ordered.slice(1).map((member, index) => member.suggestion.field.rect.y - ordered[index].suggestion.field.rect.y);
+    const pitch = median(pitches);
+    const fontSize = first.field.fontSize ?? 17;
+    const lineHeight = pitch / Math.max(1, fontSize);
+    const originalBaseline = first.field.rect.y + renderedFirstLineBaselineOffset({
+      fontFamily: first.field.fontFamily ?? "Inter",
+      fontSize,
+      lineHeight: first.field.lineHeight ?? 1.6,
+      paddingTop: first.field.padding.top,
+    });
+    const groupedBaselineOffset = renderedFirstLineBaselineOffset({
+      fontFamily: first.field.fontFamily ?? "Inter",
+      fontSize,
+      lineHeight,
+      paddingTop: first.field.padding.top,
+    });
+    const y = Math.max(0, originalBaseline - groupedBaselineOffset);
+    // Extend through the nested editor's bottom chrome so the final row's
+    // descenders remain visible above the printed rule. The passive field is
+    // transparent, so this does not alter the visual writing-region edges.
+    const bottom = Math.min(CANONICAL_PAGE_HEIGHT, last.field.rect.y + last.field.rect.height + TEXT_BLOCK_CHROME.paddingBottom + TEXT_BLOCK_CHROME.borderBottom);
+    const id = `text-block-${first.id}-${ordered.length}`;
+    const confidence = Math.min(...ordered.map((member) => member.suggestion.confidence));
+    const field = createTemplateField({
+      ...first.field,
+      id,
+      name: `Text block ${groupIndex + 1}`,
+      rect: { x: first.field.rect.x, y, width: first.field.rect.width, height: Math.max(20, bottom - y) },
+      fontSize,
+      lineHeight,
+      multiline: true,
+      verticalAlign: "top",
+      // The line box intentionally follows printed pitch. The visible glyphs
+      // fit above the last rule even though the final CSS line box is clipped.
+      overflow: "clip",
+      tabOrder: Math.min(...ordered.map((member) => member.suggestion.field.tabOrder)),
+      confidence,
+    });
+    output.push({
+      sourceOrder: Math.min(...ordered.map((member) => member.index)),
+      suggestion: {
+        id,
+        field,
+        confidence,
+        origin: first.origin,
+        selected: ordered.every((member) => member.suggestion.selected),
+        reasons: [`Merged ${ordered.length} repeating rows`, `Line spacing follows the ${Math.round(pitch * 100) / 100}-unit row pitch`],
+      },
+    });
+  });
+
+  return output
+    .sort((left, right) => left.suggestion.field.rect.y - right.suggestion.field.rect.y || left.suggestion.field.rect.x - right.suggestion.field.rect.x || left.sourceOrder - right.sourceOrder)
+    .map(({ suggestion }, tabOrder) => ({ ...suggestion, field: { ...suggestion.field, tabOrder } }));
+}
+
 export function normalizeAnalysisResult(input: Omit<AnalysisResult, "suggestions"> & { suggestions: FieldSuggestion[] }): AnalysisResult {
-  const seen = new Set<string>();
-  const suggestions = input.suggestions.filter((suggestion) => {
+  const authority: Record<AnalysisOrigin, number> = { "pdf-form": 4, "pdf-vector": 3, raster: 2, ocr: 1 };
+  const candidates = input.suggestions.filter((suggestion) => {
     const rect = suggestion.field.rect;
-    const key = `${Math.round(rect.x / 8)}:${Math.round(rect.y / 8)}:${Math.round(rect.width / 8)}:${Math.round(rect.height / 8)}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
     return rect.width > 12 && rect.height > 12;
-  }).sort((left, right) => right.confidence - left.confidence || left.id.localeCompare(right.id));
+  }).sort((left, right) => authority[right.origin] - authority[left.origin] || right.confidence - left.confidence || left.field.tabOrder - right.field.tabOrder || left.id.localeCompare(right.id));
+  const intersectionCoverage = (left: SourceRect, right: SourceRect) => {
+    const width = Math.max(0, Math.min(left.x + left.width, right.x + right.width) - Math.max(left.x, right.x));
+    const height = Math.max(0, Math.min(left.y + left.height, right.y + right.height) - Math.max(left.y, right.y));
+    return width * height / Math.max(1, Math.min(left.width * left.height, right.width * right.height));
+  };
+  const suggestions: FieldSuggestion[] = [];
+  candidates.forEach((candidate) => {
+    const duplicate = suggestions.some((accepted) => overlaps(candidate.field.rect, accepted.field.rect) >= .82 || intersectionCoverage(candidate.field.rect, accepted.field.rect) >= .9);
+    if (!duplicate) suggestions.push(candidate);
+  });
+  suggestions.sort((left, right) => right.confidence - left.confidence || authority[right.origin] - authority[left.origin] || left.field.tabOrder - right.field.tabOrder || left.id.localeCompare(right.id));
   return { ...input, suggestions };
 }
 
