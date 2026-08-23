@@ -78,6 +78,7 @@ height remains active below the existing 700px cap.
 - [x] Expose independent Note name and Page name controls in Page Settings > Properties
 - [x] Preserve existing note/page data and protect manually renamed notes from automatic relabeling
 - [x] Complete focused regression and build verification
+- [x] Publish the verified linked-note naming update to the existing public site
 
 Link-created notebook notes now use the selected source phrase for both their
 note name and initial page name. Properties edits continue to target the note
@@ -88,7 +89,8 @@ Enter, while an empty commit restores the durable current name. Verification
 completed on 2026-08-22: the production build, both rendered-server checks, all
 353 Vitest tests across 31 files, TypeScript, and ESLint with zero errors plus
 the same six pre-existing unused-variable warnings in the navigation-trace
-prototype pass.
+prototype pass. The user approved public publication on 2026-08-22, and this
+verified revision is the release served by the existing Lattice site.
 
 ## Current work: native notebook pages in dark mode
 
