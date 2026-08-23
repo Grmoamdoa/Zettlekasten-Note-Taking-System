@@ -162,6 +162,40 @@ describe("rich text layout", () => {
     expect(editor).toHaveTextContent("Chosen text stays visible");
   });
 
+  it("keeps a linked word editable at the character caret while the text box is in edit mode", () => {
+    const onChange = vi.fn();
+    const onLinkActivate = vi.fn();
+    render(<RichTextBlock
+      id="linked-editing"
+      html={'<div><a href="#" class="inline-deep-link" data-note-id="target" data-source-id="span-1" data-target-kind="note">Chosen text</a> stays visible</div>'}
+      label="Editable linked text"
+      className="rich-editor"
+      onChange={onChange}
+      onLinkActivate={onLinkActivate}
+    />);
+    const editor = screen.getByRole("textbox", { name: "Editable linked text" });
+    const link = editor.querySelector<HTMLAnchorElement>("a.inline-deep-link")!;
+    const linkedText = link.firstChild!;
+    editor.focus();
+
+    const range = document.createRange();
+    range.setStart(linkedText, 4);
+    range.collapse(true);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    fireEvent.pointerDown(link, { pointerId: 7, clientX: 40, clientY: 12 });
+    fireEvent.pointerUp(link, { pointerId: 7, clientX: 40, clientY: 12 });
+    fireEvent.click(link);
+
+    expect(onLinkActivate).not.toHaveBeenCalled();
+    expect(window.getSelection()?.anchorNode).toBe(linkedText);
+    expect(window.getSelection()?.anchorOffset).toBe(4);
+
+    linkedText.textContent = "ChosXn text";
+    fireEvent.input(editor);
+    expect(onChange).toHaveBeenLastCalledWith(expect.stringContaining(">ChosXn text</a>"));
+  });
+
   it("turns lassoed character hits into exact text slices instead of a whole text box", () => {
     const text = "First line Second line Third line";
     const start = text.indexOf("Second");

@@ -237,6 +237,7 @@ const authoredVisibleBottom = (editor: HTMLDivElement) => {
 
 export function RichTextBlock({ id, html, label, className, onChange, onFocus, onBlur, onLinkActivate, onLinkPressStart, onLinkPressEnd, onLinkPreview, wrapExclusions = [], availableHeight, onHeightRequest, overflow = "grow", placeholder, multiline = true, selectionRestore, onSelectionRestored }: RichTextBlockProps) {
   const editorRef = useRef<HTMLDivElement>(null);
+  const pointerLinkEditsTextRef = useRef<boolean | null>(null);
   const heightRequestRef = useRef(onHeightRequest);
   const pendingHeightRequestRef = useRef<number | null>(null);
   const heightRequestFrameRef = useRef<number | null>(null);
@@ -470,6 +471,11 @@ export function RichTextBlock({ id, html, label, className, onChange, onFocus, o
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
     const anchor = (event.target as HTMLElement).closest<HTMLAnchorElement>("a[data-note-id]");
     if (!anchor || !onLinkActivate) return;
+    // Capture the mode at pointer-down. Focusing a passive editor can rerender
+    // it before click, but that first reading-mode gesture should still follow
+    // the link. A gesture that begins in edit mode must remain caret-first.
+    pointerLinkEditsTextRef.current = document.activeElement === event.currentTarget;
+    if (pointerLinkEditsTextRef.current) return;
     event.stopPropagation();
     onLinkPressStart?.({
       noteId: anchor.dataset.noteId!, pageId: anchor.dataset.pageId, pdfPage: anchor.dataset.pdfPage ? Number(anchor.dataset.pdfPage) : undefined, objectId: anchor.dataset.objectId,
@@ -477,13 +483,23 @@ export function RichTextBlock({ id, html, label, className, onChange, onFocus, o
     }, { x: event.clientX, y: event.clientY });
   };
 
-  const handlePointerEnd = () => onLinkPressEnd?.();
+  const handlePointerEnd = () => {
+    if (pointerLinkEditsTextRef.current !== true) onLinkPressEnd?.();
+  };
+
+  const handlePointerCancel = () => {
+    pointerLinkEditsTextRef.current = null;
+    onLinkPressEnd?.();
+  };
 
   const handleClick = (event: MouseEvent<HTMLDivElement>) => {
     const anchor = (event.target as HTMLElement).closest<HTMLAnchorElement>("a[data-note-id]");
     if (!anchor || !onLinkActivate) return;
+    const editsText = pointerLinkEditsTextRef.current ?? document.activeElement === event.currentTarget;
+    pointerLinkEditsTextRef.current = null;
     event.preventDefault();
     event.stopPropagation();
+    if (editsText) return;
     activateAnchor(anchor);
   };
 
@@ -549,7 +565,7 @@ export function RichTextBlock({ id, html, label, className, onChange, onFocus, o
       onPaste={handlePaste}
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerEnd}
-      onPointerCancel={handlePointerEnd}
+      onPointerCancel={handlePointerCancel}
       onFocus={(event) => onFocus?.(event.currentTarget)}
       onBlur={onBlur}
       onClick={handleClick}

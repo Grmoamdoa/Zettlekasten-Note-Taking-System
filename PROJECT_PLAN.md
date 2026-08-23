@@ -1,5 +1,26 @@
 # Lattice V1 project plan
 
+## Current work: caret-first editing inside linked text
+
+- [x] Preserve single-click link activation while a text box is in passive reading mode
+- [x] Make pointer gestures that begin in edit mode place the caret without opening the link
+- [x] Show a text cursor over linked words while their text box is being edited
+- [x] Add focused interaction coverage and complete full regression verification
+- [x] Stage the verified revision for publication
+
+Linked words now distinguish the mode present when a pointer gesture begins.
+Passive reading gestures still follow their destination, even if focusing the
+editor rerenders it before the click completes. Gestures that begin while the
+text box is already being edited keep the browser's native character-level
+caret placement and do not start a link preview or navigate away.
+Verification completed on 2026-08-23: the production build, both rendered-server
+checks, all 355 Vitest tests across 31 files, TypeScript, and ESLint with zero
+errors plus the same six pre-existing unused-variable warnings in the retained
+navigation-trace prototype pass. The local site responds successfully on its
+exact development URL and is ready to stage for the existing hosted project.
+The verified revision has been prepared for the existing source repository and
+hosted project; public deployment awaits the required publication approval.
+
 ## Current work: dark standalone file previews and PDF fit controls
 
 - [x] Keep PDF and image content in its original colors while darkening viewer chrome
