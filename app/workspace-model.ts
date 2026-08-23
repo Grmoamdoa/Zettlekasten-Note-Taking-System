@@ -424,11 +424,16 @@ export function createEmptyNote(
   };
 }
 
-/** Applies an already-derived link title only to an untouched scaffold. */
+/** Applies an already-derived link title to an untouched note and first-page scaffold. */
 export function nameLinkedNote(note: Note, derivedTitle?: string): Note {
   if (note.title !== UNTITLED_NOTE_LABEL) return note;
   const title = normalizeNoteTitle(derivedTitle);
-  return title === note.title ? note : { ...note, title };
+  if (title === note.title) return note;
+  const [firstPage, ...remainingPages] = note.pages;
+  const pages = firstPage?.title === "Page 1"
+    ? [renamePage(firstPage, title), ...remainingPages]
+    : note.pages;
+  return { ...note, title, pages };
 }
 
 const activityCount = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;

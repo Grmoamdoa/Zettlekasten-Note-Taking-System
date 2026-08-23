@@ -1589,11 +1589,11 @@ describe("workspace interactions", () => {
     const linkedObject = screen.getByRole("button", { name: /Open linked object:/ });
     expect(linkedObject).toHaveAccessibleName(`Open linked object: ${linkedTitle}`);
     await user.click(linkedObject);
-    expect(await screen.findByRole("button", { name: "Open Page 1" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("textbox", { name: "title text block" })).toHaveTextContent("Page 1");
+    expect(await screen.findByRole("button", { name: `Open ${linkedTitle}` })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("textbox", { name: "title text block" })).toHaveTextContent(linkedTitle);
     await user.click(screen.getByRole("tab", { name: "Properties" }));
     expect(screen.getByRole("textbox", { name: "Note name" })).toHaveValue(linkedTitle);
-    expect(screen.getByRole("textbox", { name: "Page name" })).toHaveValue("Page 1");
+    expect(screen.getByRole("textbox", { name: "Page name" })).toHaveValue(linkedTitle);
     await openSidebar(user);
     await waitFor(() => expect(screen.getByRole("treeitem", { name: /New Notes 2 items/ })).toHaveTextContent("The useful unit is not the file—it is the idea. A paragraph,…"));
     expect(screen.queryByRole("treeitem", { name: /Untitled note/ })).not.toBeInTheDocument();

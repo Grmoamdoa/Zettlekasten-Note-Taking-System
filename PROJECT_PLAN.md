@@ -72,21 +72,23 @@ transfer pills remain in place, and the panel closes immediately after the
 provenance message. A separate one-station browser check confirmed content-sized
 height remains active below the existing 700px cap.
 
-## Current work: independent note and page names for linked notes
+## Current work: linked-note naming defaults with independent editing
 
-- [x] Initialize link-created notes with the selected text as the note name and an independent `Page 1` page name
+- [x] Initialize link-created notes with the selected text as both the note name and first page name
 - [x] Expose independent Note name and Page name controls in Page Settings > Properties
 - [x] Preserve existing note/page data and protect manually renamed notes from automatic relabeling
 - [x] Complete focused regression and build verification
 
-Link-created notebook notes now keep the selected source phrase at note scope,
-while their first page starts at `Page 1`. Properties edits target the note or
-active page independently; existing serialized titles are not migrated.
+Link-created notebook notes now use the selected source phrase for both their
+note name and initial page name. Properties edits continue to target the note
+or active page independently, so either default can be changed later; existing
+serialized titles are not migrated.
 The note-name field supports clearing and retyping before committing on blur or
 Enter, while an empty commit restores the durable current name. Verification
-completed on 2026-08-17: the production build, rendered-source checks, all 349
-Vitest tests across 31 files, TypeScript, ESLint with zero errors, and
-`git diff --check` pass.
+completed on 2026-08-22: the production build, both rendered-server checks, all
+353 Vitest tests across 31 files, TypeScript, and ESLint with zero errors plus
+the same six pre-existing unused-variable warnings in the navigation-trace
+prototype pass.
 
 ## Current work: native notebook pages in dark mode
 

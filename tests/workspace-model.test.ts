@@ -55,12 +55,12 @@ describe("workspace model", () => {
     expect(renamed.blocks.find((block) => block.kind === "title")?.html).toBe("<div>User-chosen &lt;page&gt; name</div>");
   });
 
-  it("names only an untouched link-created note while keeping its page independently ordinal", () => {
+  it("names an untouched link-created note and first page from the linked phrase", () => {
     const scaffold = createEmptyNote("folder-new-notes", "Untitled note", "notebook", "plain", "Page 1");
     const linked = nameLinkedNote(scaffold, "A useful backlink phrase");
     expect(linked.title).toBe("A useful backlink phrase");
-    expect(linked.pages[0].title).toBe("Page 1");
-    expect(linked.pages[0].blocks.find((block) => block.kind === "title")?.html).toBe("<div>Page 1</div>");
+    expect(linked.pages[0].title).toBe("A useful backlink phrase");
+    expect(linked.pages[0].blocks.find((block) => block.kind === "title")?.html).toBe("<div>A useful backlink phrase</div>");
 
     const manuallyNamed = { ...scaffold, title: "Already named by the user" };
     expect(nameLinkedNote(manuallyNamed, "A different link phrase")).toBe(manuallyNamed);
