@@ -1260,7 +1260,7 @@ of being clipped by the panel's right edge.
 - [x] Complete visual and automated verification before integration
 - [x] Integrate the exact prepared tip while preserving the live repository's safety guidance and planning history
 - [x] Re-run the complete automated gate and local browser smoke test in the integrated repository
-- [ ] Publish and deploy the verified local main only in a separate user-approved task
+- [x] Publish and deploy the verified local main only in a separate user-approved task
 
 Started on 2026-07-26 in
 `/Users/gregggeorge/Downloads/Zettlekasten Note Taking System-tweaks` on
@@ -1280,8 +1280,10 @@ navigation, all four line-spacing presets, page-scoped image-only wrapping,
 the compact two-row zoom disclosure, Actual Size, Fit Page/Fit Content, and
 Command-E fitting in Notebook and Canvas. It reported no console warnings or
 errors, and temporary wrapping, spacing, zoom, panel, toolbar, and navigation
-state was restored afterward. Publishing and deployment remain the only next
-release step and require separate user approval.
+state was restored afterward. The user approved the separate release task on
+2026-08-22. The integrated `main` source was pushed to the Sites repository and
+published to the existing public Lattice site; the final release-record commit
+was rebuilt, saved, deployed, and verified at the established production URL.
 ## Current work: protect directory navigation from Workspace sheet auto-reveal
 
 - [x] Identify the global left-edge proximity trigger that interrupts access to Back
