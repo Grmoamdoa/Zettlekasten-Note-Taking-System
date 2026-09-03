@@ -7,7 +7,7 @@
 - [x] Print every notebook page at canonical page geometry with authored backgrounds, text, drawings, shapes, images, and PDF material preserved where the browser can render it
 - [x] Add focused interaction and rendered-style regressions
 - [x] Complete type, lint, production-build, and full-suite verification
-- [ ] Publish the verified update to the existing public site after approval
+- [x] Publish the verified update to the existing public site after approval
 
 This separately scoped PDF export uses the browser's native print pipeline,
 with one canonical notebook sheet per output page. It does not mutate the note,
@@ -22,6 +22,9 @@ fonts, images, and PDF canvases, and opens the native print dialog with exact
 the production build, both server-render checks, and all 361 Vitest tests across
 31 files pass. ESLint reports zero errors and the same six pre-existing unused-
 variable warnings in the retained navigation-trace prototype.
+
+Published as public Sites version 47 on 2026-09-03 at
+`https://lattice-connected-notes.jetbooster91.chatgpt.site`.
 
 ## Current work: overscroll page creation
 
