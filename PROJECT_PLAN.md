@@ -30,6 +30,8 @@ tail, the detector also recognizes the rising delta pattern of a fresh touchpad
 gesture. This lets the first renewed overscroll charge immediately without
 waiting for scrollbar auto-hide, while the monotonically decaying tail remains
 ineligible.
+The success label now remains mounted until the indicator's fade completes, so
+the pull instruction no longer flashes for a split second after "New page added."
 
 ## Current work: continuous page scrolling
 

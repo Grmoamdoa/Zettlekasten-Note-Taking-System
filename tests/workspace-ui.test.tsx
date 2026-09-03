@@ -1039,6 +1039,9 @@ describe("workspace interactions", () => {
     fireEvent.wheel(scroller, { deltaY: 140, deltaMode: 0 });
     fireEvent.wheel(scroller, { deltaY: 140, deltaMode: 0 });
     expect(document.querySelectorAll(".continuous-page-wrap")).toHaveLength(4);
+    await new Promise((resolve) => window.setTimeout(resolve, 940));
+    expect(indicator).not.toHaveClass("is-visible");
+    expect(indicator).toHaveTextContent("New page added");
   });
 
   it("ignores the inertial tail of a flick that began above the document end", async () => {

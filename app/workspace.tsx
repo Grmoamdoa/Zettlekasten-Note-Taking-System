@@ -4227,7 +4227,12 @@ export function Workspace() {
     continuousPageOverscrollTimerRef.current = window.setTimeout(() => {
       continuousPageOverscrollRef.current = 0;
       setContinuousPagePullProgress(0);
-      setContinuousPageCreated(false);
+      // Keep the success copy mounted through the opacity transition so the
+      // underlying pull instruction cannot flash during the final fade.
+      continuousPageOverscrollTimerRef.current = window.setTimeout(() => {
+        setContinuousPageCreated(false);
+        continuousPageOverscrollTimerRef.current = null;
+      }, 220);
     }, 900);
   };
 
