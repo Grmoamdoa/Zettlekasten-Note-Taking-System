@@ -7,6 +7,8 @@
 - [x] Keep page boundaries, active-page editing, navigation, zoom, and ordinary single-page view working
 - [x] Add focused model, persistence, interaction, and rendered-style regressions
 - [x] Complete full regression and build verification
+- [x] Merge the reviewed feature into `main`
+- [x] Publish the verified merge to the existing public site
 
 Continuous scrolling will be opt-in from Page Settings > Properties. Enabled
 notes will show their existing fixed-size pages in one vertical document view,
@@ -20,7 +22,7 @@ and clicking a preview activates it without merging page data. Page overview,
 filmstrip, previous/next controls, zoom, native templates, imported image/PDF
 backgrounds, dark pages, save/reload, and portable workspace transfer retain
 their existing behavior. Verification passed with a production build, both
-rendered-server checks, all 356 Vitest tests across 31 files, TypeScript,
+rendered-server checks, all 357 Vitest tests across 31 files, TypeScript,
 `git diff --check`, and ESLint with zero errors plus the same six pre-existing
 unused-variable warnings in the retained navigation-trace prototype.
 
@@ -28,8 +30,9 @@ Follow-up on 2026-09-02 tightened the page-preview rail's proximity hysteresis:
 it reveals within 44px, hides vertically beyond 20px, and hides laterally
 beyond 8px. A document-level pointer sensor keeps lateral dismissal working
 even after the cursor leaves the editor surface. Focused coverage covers both
-near-miss suppression and prompt dismissal. The public site remains unchanged
-pending approval to publish this verified update.
+near-miss suppression and prompt dismissal. The reviewed feature was merged to
+`main` on 2026-09-02 and published as Sites version 39 to the existing public
+Lattice URL.
 
 ## Current work: caret-first editing inside linked text
 
