@@ -302,13 +302,13 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .note-workspace.mode-canvas { background-color: #e5e5e5; background-image: radial-gradient(#c5c5c5 1px, transparent 1px); background-size: 18px 18px; }
 .surface-scroll { position: absolute; inset: 0; overflow: auto; padding: 0 36px 80px 54px; }
 .editor-surface { position: absolute; inset: 0; }
-.notebook-scroll { overflow: auto; padding: 105px 28px 178px; background: #ededed; }
+.notebook-scroll { overflow: auto; padding-block: 105px 178px; padding-inline: max(18px, calc((100% - (820px * var(--zoom))) / 2)); background: #ededed; scrollbar-gutter: stable both-edges; }
 .note-title-input { border: 0; outline: 0; background: transparent; font-family: Georgia, "Times New Roman", serif; font-size: 15px; font-weight: 400; letter-spacing: 0; color: #737373; width: 430px; padding: 0; }
 .surface-actions { gap: 4px; }
 .surface-actions button { border: 1px solid #d9d9d9; background: rgba(255,255,255,.8); border-radius: 6px; height: 28px; display: flex; gap: 6px; align-items: center; padding: 0 8px; font-size: 9px; cursor: pointer; box-shadow: 0 1px 2px rgba(42,42,42,.04); }
 .surface-actions button span { background: var(--blue-soft); color: var(--blue); border-radius: 7px; padding: 1px 5px; font-weight: 700; font-size: 8px; }
-.canvas-wrap { min-width: 820px; width: calc(820px * var(--zoom)); height: calc(1060px * var(--zoom)); margin: 0 auto; position: relative; }
-.continuous-pages-wrap { min-width: 820px; width: calc(820px * var(--zoom)); margin: 0 auto; position: relative; display: grid; gap: calc(28px * var(--zoom)); }
+.canvas-wrap { width: calc(820px * var(--zoom)); height: calc(1060px * var(--zoom)); margin: 0; position: relative; }
+.continuous-pages-wrap { width: calc(820px * var(--zoom)); margin: 0; position: relative; display: grid; gap: calc(28px * var(--zoom)); }
 .continuous-page-wrap { width: calc(820px * var(--zoom)); height: calc(1060px * var(--zoom)); position: relative; }
 .continuous-page-stage { inset: 0 auto auto 0; }
 .continuous-page-wrap.active .continuous-page-stage { outline-color: #9aa8ba; box-shadow: 0 0 0 2px rgba(36,99,212,.16), 0 22px 55px rgba(34,34,34,.14), 0 2px 8px rgba(34,34,34,.08); }
@@ -543,6 +543,13 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .page-wrap-toggle span { display: grid; gap: 3px; }.page-wrap-toggle strong { color: #5f5f5f; font-size: 9px; font-weight: 650; }.page-wrap-toggle small { color: #999; font-size: 8px; line-height: 1.4; }
 .transform-properties { display: grid; grid-template-columns: 1fr 1fr; gap: 0 5px; }.transform-properties .inspector-heading, .transform-properties .remove-background { grid-column: 1 / -1; }
 .secondary-action, .remove-background { width: calc(100% - 8px); height: 30px; margin: 0 4px 6px; border: 1px solid #dbdbdb; background: #fff; border-radius: 5px; display: flex; gap: 6px; align-items: center; justify-content: center; font-size: 9px; color: #717171; cursor: pointer; }.secondary-action:hover { color: var(--blue); border-color: #c1c1c1; }.remove-background { color: #bd6356; }
+.note-export-settings > small { display: block; margin: 0 4px; color: #999; font-size: 8px; line-height: 1.45; }
+.note-pdf-export { position: fixed; top: 0; left: -100000px; width: 820px; opacity: 0; pointer-events: none; }
+.note-pdf-page { position: relative; inset: auto; transform: none; break-after: page; page-break-after: always; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.note-pdf-page:last-child { break-after: auto; page-break-after: auto; }
+.note-pdf-page .attachment-card { overflow: hidden; }
+.note-pdf-page .attachment-card > .pdf-object { position: absolute; inset: 0; width: 100%; height: 100%; }
+.note-pdf-page .pdf-pager, .note-pdf-page .pdf-loading { display: none; }
 .local-card { border: 0; background: #f2f2f2; border-radius: 7px; padding: 10px; gap: 9px; }.local-icon { width: 29px; height: 29px; border-radius: 50%; display: grid; place-items: center; background: #e6e6e6; color: #777777; flex: none; }.local-card strong { font-size: 9px; color: #5e5e5e; }.local-card p { font-size: 7px; line-height: 1.5; color: #808080; margin: 3px 0 0; }
 
 .modal-backdrop { position: fixed; inset: 0; z-index: 80; background: rgba(37,37,37,.3); backdrop-filter: blur(2px); display: grid; place-items: center; }
@@ -676,7 +683,17 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 
 @media (max-width: 760px) {
-  .topbar { grid-template-columns: 150px 65px 1fr; }.top-actions { display: flex; }.top-actions .save-state, .top-actions > [aria-label="Help"] { display: none; }.right-panel { right: 8px; bottom: 88px; width: min(var(--ui-panel-width), calc(100vw - 16px)); }.zoom-controls { right: 16px; }.mode-canvas .zoom-controls { bottom: 112px; }.breadcrumbs .crumb-part, .breadcrumbs > svg { display: none; }.workspace-grid.with-sidebar { grid-template-columns: minmax(0, 1fr); }.left-panel { position: absolute; z-index: 40; top: 96px; bottom: 0; left: 0; width: min(var(--ui-panel-width), calc(100vw - 16px)); box-shadow: 15px 0 30px rgba(39,39,39,.16); }.global-search { width: 180px; }.command-divider, .command-icon { display: none; }.surface-scroll { padding-right: 18px; }.canvas-wrap { margin-left: 5px; }
+  .topbar { grid-template-columns: 150px 65px 1fr; }.top-actions { display: flex; }.top-actions .save-state, .top-actions > [aria-label="Help"] { display: none; }.right-panel { right: 8px; bottom: 88px; width: min(var(--ui-panel-width), calc(100vw - 16px)); }.zoom-controls { right: 16px; }.mode-canvas .zoom-controls { bottom: 112px; }.breadcrumbs .crumb-part, .breadcrumbs > svg { display: none; }.workspace-grid.with-sidebar { grid-template-columns: minmax(0, 1fr); }.left-panel { position: absolute; z-index: 40; top: 96px; bottom: 0; left: 0; width: min(var(--ui-panel-width), calc(100vw - 16px)); box-shadow: 15px 0 30px rgba(39,39,39,.16); }.global-search { width: 180px; }.command-divider, .command-icon { display: none; }.surface-scroll { padding-right: 18px; }
+}
+
+@page { size: 820px 1060px; margin: 0; }
+@media print {
+  html, body { width: 820px; height: auto; overflow: visible; background: #fff; }
+  body { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .app-shell > :not(.note-pdf-export) { display: none !important; }
+  .app-shell { width: 820px; height: auto; overflow: visible; background: #fff; }
+  .note-pdf-export { position: static; width: 820px; opacity: 1; }
+  .note-pdf-page { width: 820px; height: 1060px; overflow: hidden; box-shadow: none !important; outline: 0 !important; }
 }
 
 /* Production Current Path panel: generated by the mechanical two-rail compiler. */

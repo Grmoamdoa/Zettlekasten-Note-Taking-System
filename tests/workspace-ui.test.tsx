@@ -1101,6 +1101,29 @@ describe("workspace interactions", () => {
     expect(screen.getByTestId("continuous-page-pull-indicator")).toHaveTextContent("New page added");
   });
 
+  it("exports every notebook page through the PDF control in Page Properties", async () => {
+    const user = userEvent.setup();
+    const print = vi.spyOn(window, "print").mockImplementation(() => {
+      const exportRoot = document.querySelector(".note-pdf-export");
+      expect(exportRoot).toBeInTheDocument();
+      expect(exportRoot?.querySelectorAll(".note-pdf-page")).toHaveLength(3);
+      expect(exportRoot?.querySelectorAll(".note-pdf-page .rich-editor").length).toBeGreaterThan(0);
+    });
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    await user.click(screen.getByRole("tab", { name: "Properties" }));
+
+    const exportSection = screen.getByRole("region", { name: "Export note" });
+    expect(within(exportSection).getByText(/one PDF page for each notebook page/i)).toBeInTheDocument();
+    await user.click(within(exportSection).getByRole("button", { name: "Export note as PDF" }));
+
+    await waitFor(() => expect(print).toHaveBeenCalledOnce());
+    expect(screen.getByTestId("note-stage")).toBeInTheDocument();
+    expect(screen.getByLabelText("Notebook page position")).toHaveTextContent("Page 1 of 3");
+    print.mockRestore();
+  });
+
   it("applies font family, font size, and line spacing to the active text box", async () => {
     const user = userEvent.setup();
     render(<Workspace />);

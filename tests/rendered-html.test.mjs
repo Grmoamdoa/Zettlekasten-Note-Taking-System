@@ -165,9 +165,15 @@ test("keeps the complete local-first V1 capabilities wired", async () => {
   assert.match(styles, /\.page-filmstrip \.filmstrip-page, \.page-filmstrip \.filmstrip-navigation button \{[^}]*pointer-events:\s*auto;/s);
   assert.match(styles, /\.page-stage\.has-bitmap-template \{[^}]*background-size:\s*100% 100%;[^}]*background-position:\s*left top;[^}]*background-repeat:\s*no-repeat;/s);
   assert.match(styles, /\.continuous-pages-wrap \{[^}]*display:\s*grid;[^}]*gap:\s*calc\(28px \* var\(--zoom\)\);/s);
+  assert.doesNotMatch(styles, /\.(?:canvas-wrap|continuous-pages-wrap) \{[^}]*min-width:\s*820px;/s);
   assert.match(styles, /\.continuous-page-wrap \{[^}]*height:\s*calc\(1060px \* var\(--zoom\)\);[^}]*position:\s*relative;/s);
+  assert.match(styles, /\.notebook-scroll \{[^}]*padding-inline:\s*max\(18px, calc\(\(100% - \(820px \* var\(--zoom\)\)\) \/ 2\)\);[^}]*scrollbar-gutter:\s*stable both-edges;/s);
+  assert.doesNotMatch(styles, /@media \(max-width:\s*760px\)[\s\S]*?\.canvas-wrap \{[^}]*margin-left:/s);
+  assert.match(styles, /@media print \{[\s\S]*?\.app-shell > :not\(\.note-pdf-export\) \{[^}]*display:\s*none !important;[\s\S]*?\.note-pdf-page \{[^}]*width:\s*820px;[^}]*height:\s*1060px;/s);
   assert.match(workspace, /activeNote\.continuousPageScroll \? "is-continuous"/s);
   assert.match(workspace, /Infinite scroll through pages/);
+  assert.match(workspace, /Export note as PDF/);
+  assert.match(workspace, /pdfExportNote\.pages\.map/);
   assert.match(workspace, /FILMSTRIP_HIDE_HORIZONTAL_DISTANCE = 8/);
   assert.match(workspace, /document\.addEventListener\("pointermove", updateFilmstripProximity\)/s);
   assert.match(workspace, /CONTINUOUS_PAGE_OVERSCROLL_THRESHOLD = 234/);

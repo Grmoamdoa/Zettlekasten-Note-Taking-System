@@ -699,6 +699,7 @@ export function Workspace() {
   const [linkPeekViewport, setLinkPeekViewport] = useState({ zoom: 1 });
   const [linkPeekFrame, setLinkPeekFrame] = useState<LinkPeekFrame | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [pdfExportNote, setPdfExportNote] = useState<Note | null>(null);
   const [navHistory, setNavHistory] = useState<NavEntry[]>([{ kind: "dashboard" }]);
   const [historyIndex, setHistoryIndex] = useState(0);
   const [linkTrace, setLinkTrace] = useState<LinkTraceStep[]>([]);
@@ -793,6 +794,7 @@ export function Workspace() {
   const toolRailRef = useRef<HTMLDivElement>(null);
   const filmstripRef = useRef<HTMLDivElement>(null);
   const exportUrlRef = useRef<string | null>(null);
+  const pdfExportRef = useRef<HTMLElement>(null);
   const stickerInput = useRef<HTMLInputElement>(null);
   const templateInput = useRef<HTMLInputElement>(null);
   const workspaceImportInput = useRef<HTMLInputElement>(null);
@@ -1096,6 +1098,33 @@ export function Workspace() {
     const timer = window.setTimeout(() => setToast(null), 2800);
     return () => window.clearTimeout(timer);
   }, [toast]);
+
+  useEffect(() => {
+    if (!pdfExportNote) return;
+    let cancelled = false;
+    const pause = (milliseconds = 0) => new Promise<void>((resolve) => window.setTimeout(resolve, milliseconds));
+    const printWhenReady = async () => {
+      await new Promise<void>((resolve) => window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve())));
+      await document.fonts?.ready;
+      const exportRoot = pdfExportRef.current;
+      if (!exportRoot || cancelled) return;
+      await Promise.all(Array.from(exportRoot.querySelectorAll("img")).map((image) => image.decode?.().catch(() => undefined)));
+      const deadline = Date.now() + 8000;
+      while (!cancelled && exportRoot.querySelector(".pdf-loading") && Date.now() < deadline) await pause(80);
+      if (cancelled) return;
+      const previousTitle = document.title;
+      document.title = pdfExportNote.title || "Lattice note";
+      try {
+        window.print();
+        setToast("PDF export opened in the print dialog");
+      } finally {
+        document.title = previousTitle;
+        setPdfExportNote(null);
+      }
+    };
+    void printWhenReady();
+    return () => { cancelled = true; };
+  }, [pdfExportNote]);
 
   useEffect(() => {
     const strip = filmstripPagesRef.current;
@@ -2800,6 +2829,12 @@ export function Workspace() {
     }
   };
 
+  const exportNoteAsPdf = () => {
+    if (activeNote.mode !== "notebook") return;
+    setToast("Preparing every page for PDF export…");
+    setPdfExportNote(structuredClone(activeNote));
+  };
+
   const importWorkspace = async (file: File) => {
     try {
       const result = await workspaceStorage.importPortable(file);
@@ -3691,7 +3726,7 @@ export function Workspace() {
     />
   ) : null;
 
-  const renderStaticPageObjects = (page: Page) => (
+  const renderStaticPageObjects = (page: Page, note: Note = activeNote, renderPdfMaterial = false) => (
     <>
       <svg className="continuous-page-ink" viewBox="0 0 820 1060" aria-hidden="true">
         {page.strokes.map((stroke) => <polyline key={stroke.id} points={stroke.points.map((point) => `${point.x},${point.y}`).join(" ")} fill="none" stroke={stroke.color} strokeWidth={stroke.size} strokeLinecap="round" strokeLinejoin="round" />)}
@@ -3700,7 +3735,7 @@ export function Workspace() {
         key={block.id}
         className={`note-object note-block continuous-page-object kind-${block.kind} ${block.shapeType ? `primitive-shape primitive-shape-${block.shapeType}` : ""}`}
         data-text-box-state="passive"
-        style={{ left: block.x, top: block.y, width: block.width, height: block.height, transform: `rotate(${block.rotation}deg)`, fontFamily: fontStack(block.fontFamily ?? activeNote.font), fontSize: block.fontSize, lineHeight: block.lineHeight ?? activeNote.lineHeight, color: block.color, textAlign: block.textAlign, paddingTop: block.padding?.top, paddingRight: block.padding?.right, paddingBottom: block.padding?.bottom, paddingLeft: block.padding?.left } as CSSProperties}
+        style={{ left: block.x, top: block.y, width: block.width, height: block.height, transform: `rotate(${block.rotation}deg)`, fontFamily: fontStack(block.fontFamily ?? note.font), fontSize: block.fontSize, lineHeight: block.lineHeight ?? note.lineHeight, color: block.color, textAlign: block.textAlign, paddingTop: block.padding?.top, paddingRight: block.padding?.right, paddingBottom: block.padding?.bottom, paddingLeft: block.padding?.left } as CSSProperties}
       >
         {block.shapeType ? <div className={`shape-primitive shape-primitive-${block.shapeType}`}><PrimitiveShapeSvg shapeType={block.shapeType} arrow={block.arrow} width={block.width} height={block.height} /></div> : <div className="rich-editor" dangerouslySetInnerHTML={{ __html: renderDurableTextLinks(block.html, block.id, workspace.links) }} />}
       </div>)}
@@ -3713,6 +3748,8 @@ export function Workspace() {
           // Object URLs point to local workspace blobs and cannot use the framework image optimizer.
           // eslint-disable-next-line @next/next/no-img-element
           ? <img src={assetUrls[attachment.assetId]} alt="" />
+          : renderPdfMaterial && attachment.mime === "application/pdf" && assetUrls[attachment.assetId]
+            ? <PdfPreview sourceUrl={assetUrls[attachment.assetId]} page={attachment.pageNumber ?? 1} label={attachment.name} onPageChange={() => undefined} />
           : <div className="continuous-page-file"><FileText size={44} /><span>{attachment.name}</span></div>}
       </div>)}
       {page.regions.map((region) => {
@@ -5087,7 +5124,7 @@ export function Workspace() {
               </section>
             </div>
           </div> : <>
-          {activeNote.mode === "notebook" ? <><div ref={notebookScrollRef} className={`editor-surface notebook-scroll ${activeNote.continuousPageScroll ? "is-continuous" : ""}`} onScroll={handleNotebookScroll} onWheel={handleNotebookWheel} onPointerDown={handleNotebookOutsidePointerDown}>
+          {activeNote.mode === "notebook" ? <><div ref={notebookScrollRef} className={`editor-surface notebook-scroll ${activeNote.continuousPageScroll ? "is-continuous" : ""}`} style={{ ["--zoom" as string]: notebookZoom / 100 }} onScroll={handleNotebookScroll} onWheel={handleNotebookWheel} onPointerDown={handleNotebookOutsidePointerDown}>
             {activeNote.continuousPageScroll ? <div ref={notebookWrapRef} className="continuous-pages-wrap" style={{ ["--zoom" as string]: notebookZoom / 100, ["--inverse-zoom" as string]: 100 / notebookZoom }}>
               {activeNote.pages.map((page) => {
                 const isActive = page.id === activePage.id;
@@ -5185,6 +5222,7 @@ export function Workspace() {
             {inspectorTab === "properties" && <>
               <section className="inspector-section settings-section"><div className="inspector-heading"><span>{documentKindTitle(activeNote)}</span></div><label>Folder<select value={activeNote.folderId} onChange={(event) => applyWorkspace((current) => moveNote(current, activeNote.id, event.target.value))}>{workspace.folders.map((folder) => <option key={folder.id} value={folder.id}>{getFolderName(workspace, folder.id)}</option>)}</select></label><label>Note name<input key={`${activeNote.id}:${activeNote.title}`} defaultValue={activeNote.title} onBlur={(event) => commitNoteName(event.currentTarget)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} /></label><label>Page name<input value={activePage.title} onChange={(event) => updatePage((page) => renamePage(page, event.target.value))} /></label><label>Template<select value={activePage.template} onChange={(event) => updatePage((page) => ({ ...page, template: event.target.value as PageTemplate, backgroundAssetId: undefined }))}><option value="plain">Plain</option><option value="ruled">Ruled</option><option value="grid">Grid</option><option value="dots">Dotted</option></select></label><label className="page-wrap-toggle"><input type="checkbox" checked={activePage.wrapTextAroundImages === true} onChange={(event) => updatePage((page) => ({ ...page, wrapTextAroundImages: event.target.checked }))} /><span><strong>Wrap text around images on this page</strong><small>Image-only obstacles; narrow columns flow below.</small></span></label><button className="secondary-action" onClick={() => templateInput.current?.click()}><ImageIcon size={15} />Use image as template</button>{activePage.backgroundAssetId && <button className="remove-background" onClick={() => updatePage((page) => ({ ...page, backgroundAssetId: undefined }))}><Trash2 size={14} />Remove custom template</button>}</section>
               {activeNote.mode === "notebook" && <section className="inspector-section settings-section page-flow-settings" aria-label="Page flow"><div className="inspector-heading"><span>Page flow</span></div><label className="page-wrap-toggle"><input type="checkbox" checked={activeNote.continuousPageScroll === true} onChange={(event) => updateNote(activeNote.id, (note) => ({ ...note, continuousPageScroll: event.target.checked }))} /><span><strong>Infinite scroll through pages</strong><small>Show every page in one continuous view while keeping visible page breaks.</small></span></label></section>}
+              {activeNote.mode === "notebook" && <section className="inspector-section settings-section note-export-settings" aria-label="Export note"><div className="inspector-heading"><span>Export</span></div><button className="secondary-action" disabled={!!pdfExportNote} onClick={exportNoteAsPdf}><Download size={15} />{pdfExportNote ? "Preparing PDF…" : "Export note as PDF"}</button><small>Opens the print dialog with one PDF page for each notebook page.</small></section>}
               <section className="inspector-section writing-layouts-section" aria-label="Writing layouts"><div className="inspector-heading"><span>Writing layout</span><small>{matchingLayouts.length}</small></div><button className="secondary-action" onClick={() => openLayoutDesigner()}><BoxSelect size={15} />Design layout</button><button className="secondary-action" onClick={() => setSuggestionFormatDialogOpen(true)} disabled={!!templateAnalysis}><Sparkles size={15} />Suggest fields</button>{matchingLayouts.length > 0 && <button className="secondary-action" onClick={openLayoutApplyDialog}><Plus size={15} />Apply layout</button>}{matchingLayouts.map((layout) => <div className="writing-layout-row" key={layout.id}><span><strong>{layout.name}</strong><small>v{layout.version} · {layout.pages.reduce((count, entry) => count + entry.fields.length, 0)} fields</small></span><button aria-label={`Edit ${layout.name}`} onClick={() => openLayoutDesigner(layout)}>Edit</button></div>)}<small>Layouts are local, page-aware, and only update empty unchanged instances.</small></section>
               {selected && selectedTransform && <section className="inspector-section transform-properties"><div className="inspector-heading"><span>Selected {selected.kind}</span></div>{(["x", "y", "width", "height", "rotation"] as const).map((key) => <label key={key}>{key[0].toUpperCase() + key.slice(1)}<input type="number" value={Math.round(selectedTransform[key])} onChange={(event) => updateSelectedTransform(selected, { [key]: Number(event.target.value) }, true)} /></label>)}</section>}
               <section className="inspector-section local-card"><div className="local-icon"><Sparkles size={18} /></div><div><strong>Durable and local</strong><p>Notes and canvases use IndexedDB; attachments are separate blobs. Export a .lattice file for backup or transfer.</p></div></section>
@@ -5192,6 +5230,20 @@ export function Workspace() {
           </div>
         </aside>}
       </div>
+
+      {pdfExportNote && <section ref={pdfExportRef} className="note-pdf-export" aria-hidden="true">
+        {pdfExportNote.pages.map((page) => {
+          const backgroundUrl = page.backgroundAssetId ? assetUrls[page.backgroundAssetId] : undefined;
+          return <article
+            key={page.id}
+            className={`note-pdf-page page-stage template-${page.template} ${page.backgroundAssetId && page.backgroundMime === "image/png" ? "has-bitmap-template" : ""} ${colorTheme === "dark" && !page.backgroundAssetId ? "dark-page" : ""}`}
+            style={{ backgroundImage: page.backgroundAssetId && page.backgroundMime !== "application/pdf" && backgroundUrl ? `url(${backgroundUrl})` : undefined, fontFamily: fontStack(pdfExportNote.font), lineHeight: pdfExportNote.lineHeight }}
+          >
+            {page.backgroundAssetId && page.backgroundMime === "application/pdf" && backgroundUrl && <PdfPreview sourceUrl={backgroundUrl} page={page.backgroundPageNumber ?? 1} label={workspace.notebookTemplates.find((item) => item.id === page.notebookTemplateId)?.name ?? "Notebook template"} presentation="template" onPageChange={() => undefined} />}
+            {renderStaticPageObjects(page, pdfExportNote, true)}
+          </article>;
+        })}
+      </section>}
 
       {!fileSystemOpen && <footer className={`bottom-navigation ui-chrome ${navigationTraceOpen ? "trace-open" : ""} ${sidebarShown ? "workspace-sheet-open" : ""} ${workspaceMenuOpen ? "menu-open" : ""} ${directoryMenuCollision ? "menu-collision" : ""}`} aria-label="File path and navigation">
         <div ref={navigationClusterRef} className="navigation-cluster">

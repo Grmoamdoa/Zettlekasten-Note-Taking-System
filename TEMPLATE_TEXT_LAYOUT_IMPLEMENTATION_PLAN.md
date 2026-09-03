@@ -445,5 +445,5 @@ The feature is complete only when all of the following are evidenced in the curr
 
 - Universal semantic understanding of arbitrary decorative templates without user review.
 - Cloud OCR, paid form-recognition APIs, or an account requirement.
-- Flattening/exporting the completed notebook as a new PDF unless separately scoped.
+- Flattening/exporting the completed notebook as a new PDF within this template-analysis project; notebook PDF export is tracked as a separate product feature in `PROJECT_PLAN.md`.
 - Replacing the current rich-text engine, PDF renderer, workspace storage, or canonical page system.

@@ -1,5 +1,28 @@
 # Lattice V1 project plan
 
+## Current work: responsive notebook centering and PDF export
+
+- [x] Center single-page and continuous notebook sheets across wide, narrow, tall, and short window shapes without hiding the page's leading edge when horizontal scrolling is required
+- [x] Add an Export note as PDF control to Page Settings > Properties
+- [x] Print every notebook page at canonical page geometry with authored backgrounds, text, drawings, shapes, images, and PDF material preserved where the browser can render it
+- [x] Add focused interaction and rendered-style regressions
+- [x] Complete type, lint, production-build, and full-suite verification
+- [ ] Publish the verified update to the existing public site after approval
+
+This separately scoped PDF export uses the browser's native print pipeline,
+with one canonical notebook sheet per output page. It does not mutate the note,
+change the current page, or require continuous scrolling to be enabled.
+
+Implemented on 2026-09-03. Notebook gutters now derive from the page's scaled
+width and retain a minimum 18px leading edge when the page overflows, while the
+old unscaled minimum-width and narrow-screen left offset are removed. The PDF
+control prepares a non-mutating snapshot of every notebook page, waits for
+fonts, images, and PDF canvases, and opens the native print dialog with exact
+820×1060 page breaks. Focused interaction and rendered-style checks, TypeScript,
+the production build, both server-render checks, and all 361 Vitest tests across
+31 files pass. ESLint reports zero errors and the same six pre-existing unused-
+variable warnings in the retained navigation-trace prototype.
+
 ## Current work: overscroll page creation
 
 - [x] Require a deliberate downward overscroll burst at the true end of a continuous notebook
