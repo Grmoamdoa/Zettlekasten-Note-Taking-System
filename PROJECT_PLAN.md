@@ -15,8 +15,13 @@ the user continues scrolling within a short window; reaching the threshold adds
 one new page using the final sheet's built-in template. A gesture lock prevents
 trackpad inertia or repeated wheel events from creating a run of accidental pages.
 Verification passed on 2026-09-03 with the production build, both rendered
-server checks, all 358 Vitest tests across 31 files, TypeScript, and ESLint with
+server checks, all 359 Vitest tests across 31 files, TypeScript, and ESLint with
 zero errors plus the same six pre-existing navigation-trace prototype warnings.
+Follow-up testing clarified that a flick used to reach the bottom must never
+count as page-creation intent. Eligibility is now fixed when each wheel gesture
+begins: a gesture that starts above the end remains ignored through its full
+inertial tail, and only a separate downward gesture begun at the bottom charges
+the indicator.
 
 ## Current work: continuous page scrolling
 

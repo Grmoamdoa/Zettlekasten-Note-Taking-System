@@ -291,6 +291,7 @@ const FILMSTRIP_HIDE_DISTANCE = 20;
 const FILMSTRIP_HIDE_HORIZONTAL_DISTANCE = 8;
 const CONTINUOUS_PAGE_OVERSCROLL_THRESHOLD = 260;
 const CONTINUOUS_PAGE_OVERSCROLL_WINDOW = 480;
+const CONTINUOUS_PAGE_OVERSCROLL_GESTURE_PAUSE = 180;
 const CONTINUOUS_PAGE_OVERSCROLL_UNLOCK_DELAY = 700;
 
 const fieldGuides = (field: TemplateFieldDefinition, layoutId: string): SnapGuide[] => [
@@ -777,6 +778,7 @@ export function Workspace() {
   const notebookWrapRef = useRef<HTMLDivElement>(null);
   const continuousPageOverscrollRef = useRef(0);
   const continuousPageOverscrollLastWheelRef = useRef(0);
+  const continuousPageOverscrollEligibleRef = useRef(false);
   const continuousPageOverscrollLockedRef = useRef(false);
   const continuousPageOverscrollTimerRef = useRef<number | null>(null);
   const inspectorRef = useRef<HTMLElement>(null);
@@ -4096,6 +4098,7 @@ export function Workspace() {
   useEffect(() => {
     continuousPageOverscrollRef.current = 0;
     continuousPageOverscrollLastWheelRef.current = 0;
+    continuousPageOverscrollEligibleRef.current = false;
     continuousPageOverscrollLockedRef.current = false;
     if (continuousPageOverscrollTimerRef.current !== null) window.clearTimeout(continuousPageOverscrollTimerRef.current);
     continuousPageOverscrollTimerRef.current = null;
@@ -4114,14 +4117,31 @@ export function Workspace() {
     setContinuousPagePullNoteId(activeNote.id);
     const deltaY = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaMode === 2 ? event.deltaY * scroll.clientHeight : event.deltaY;
     const now = performance.now();
+    const previousWheelAt = continuousPageOverscrollLastWheelRef.current;
     const wheelGap = now - continuousPageOverscrollLastWheelRef.current;
     continuousPageOverscrollLastWheelRef.current = now;
+    const distanceFromEnd = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight;
+    const newGesture = previousWheelAt === 0 || wheelGap > CONTINUOUS_PAGE_OVERSCROLL_GESTURE_PAUSE;
 
     if (deltaY <= 0) {
       continuousPageOverscrollRef.current = 0;
+      continuousPageOverscrollEligibleRef.current = false;
       continuousPageOverscrollLockedRef.current = false;
       setContinuousPagePullProgress(0);
       setContinuousPageCreated(false);
+      return;
+    }
+
+    if (newGesture) {
+      continuousPageOverscrollRef.current = 0;
+      continuousPageOverscrollEligibleRef.current = distanceFromEnd <= 2;
+    }
+
+    // A flick that begins above the end remains ineligible even when its
+    // inertial tail carries the viewport to the bottom. Adding a page always
+    // requires a separate downward gesture that starts at the true end.
+    if (!continuousPageOverscrollEligibleRef.current) {
+      setContinuousPagePullProgress(0);
       return;
     }
 
@@ -4134,7 +4154,6 @@ export function Workspace() {
       continuousPageOverscrollRef.current = 0;
     }
 
-    const distanceFromEnd = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight;
     if (distanceFromEnd > 2) {
       continuousPageOverscrollRef.current = 0;
       setContinuousPagePullProgress(0);

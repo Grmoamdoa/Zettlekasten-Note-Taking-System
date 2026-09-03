@@ -8,6 +8,8 @@ import { COLOR_THEME_STORAGE_KEY, UI_SIZE_STORAGE_KEY } from "../app/interface-s
 import { TOOLBAR_CONTROLS, TOOLBAR_PREFERENCES_STORAGE_KEY } from "../app/toolbar-settings";
 import { WORKSPACE_LOCATION_STORAGE_KEY } from "../app/workspace-location";
 
+const CONTINUOUS_GESTURE_PAUSE_FOR_TEST = 220;
+
 const openSidebar = async (user: ReturnType<typeof userEvent.setup>) => {
   if (!screen.queryByRole("complementary", { name: "Workspace" })) {
     await user.click(screen.getByRole("button", { name: "Toggle sidebar" }));
@@ -1037,6 +1039,36 @@ describe("workspace interactions", () => {
     fireEvent.wheel(scroller, { deltaY: 140, deltaMode: 0 });
     fireEvent.wheel(scroller, { deltaY: 140, deltaMode: 0 });
     expect(document.querySelectorAll(".continuous-page-wrap")).toHaveLength(4);
+  });
+
+  it("ignores the inertial tail of a flick that began above the document end", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    await user.click(screen.getByRole("tab", { name: "Properties" }));
+    await user.click(screen.getByRole("checkbox", { name: /Infinite scroll through pages/ }));
+
+    const scroller = document.querySelector<HTMLElement>(".notebook-scroll")!;
+    Object.defineProperties(scroller, {
+      scrollHeight: { configurable: true, value: 3000 },
+      clientHeight: { configurable: true, value: 800 },
+      scrollTop: { configurable: true, writable: true, value: 1800 },
+    });
+
+    fireEvent.wheel(scroller, { deltaY: 600, deltaMode: 0 });
+    scroller.scrollTop = 2200;
+    fireEvent.wheel(scroller, { deltaY: 140, deltaMode: 0 });
+    fireEvent.wheel(scroller, { deltaY: 140, deltaMode: 0 });
+    fireEvent.wheel(scroller, { deltaY: 140, deltaMode: 0 });
+    expect(document.querySelectorAll(".continuous-page-wrap")).toHaveLength(3);
+    expect(screen.getByTestId("continuous-page-pull-indicator")).not.toHaveClass("is-visible");
+
+    await new Promise((resolve) => window.setTimeout(resolve, CONTINUOUS_GESTURE_PAUSE_FOR_TEST));
+    fireEvent.wheel(scroller, { deltaY: 120, deltaMode: 0 });
+    fireEvent.wheel(scroller, { deltaY: 120, deltaMode: 0 });
+    fireEvent.wheel(scroller, { deltaY: 120, deltaMode: 0 });
+    await waitFor(() => expect(document.querySelectorAll(".continuous-page-wrap")).toHaveLength(4));
   });
 
   it("applies font family, font size, and line spacing to the active text box", async () => {
