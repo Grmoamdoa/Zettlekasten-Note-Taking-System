@@ -780,6 +780,9 @@ export function Workspace() {
   const continuousPageOverscrollRef = useRef(0);
   const continuousPageOverscrollLastWheelRef = useRef(0);
   const continuousPageOverscrollEligibleRef = useRef(false);
+  const continuousPageOverscrollPreviousDeltaRef = useRef(0);
+  const continuousPageOverscrollRisingDeltaCountRef = useRef(0);
+  const continuousPageOverscrollSawDecayAtEndRef = useRef(false);
   const continuousPageOverscrollLockedRef = useRef(false);
   const continuousPageOverscrollTimerRef = useRef<number | null>(null);
   const continuousPageOverscrollArmTimerRef = useRef<number | null>(null);
@@ -4102,6 +4105,9 @@ export function Workspace() {
     continuousPageOverscrollRef.current = 0;
     continuousPageOverscrollLastWheelRef.current = 0;
     continuousPageOverscrollEligibleRef.current = false;
+    continuousPageOverscrollPreviousDeltaRef.current = 0;
+    continuousPageOverscrollRisingDeltaCountRef.current = 0;
+    continuousPageOverscrollSawDecayAtEndRef.current = false;
     continuousPageOverscrollLockedRef.current = false;
     if (continuousPageOverscrollTimerRef.current !== null) window.clearTimeout(continuousPageOverscrollTimerRef.current);
     if (continuousPageOverscrollArmTimerRef.current !== null) window.clearTimeout(continuousPageOverscrollArmTimerRef.current);
@@ -4131,6 +4137,9 @@ export function Workspace() {
     if (deltaY <= 0) {
       continuousPageOverscrollRef.current = 0;
       continuousPageOverscrollEligibleRef.current = false;
+      continuousPageOverscrollPreviousDeltaRef.current = 0;
+      continuousPageOverscrollRisingDeltaCountRef.current = 0;
+      continuousPageOverscrollSawDecayAtEndRef.current = false;
       continuousPageOverscrollLockedRef.current = false;
       if (continuousPageOverscrollArmTimerRef.current !== null) window.clearTimeout(continuousPageOverscrollArmTimerRef.current);
       continuousPageOverscrollArmTimerRef.current = null;
@@ -4142,6 +4151,8 @@ export function Workspace() {
     if (newGesture) {
       continuousPageOverscrollRef.current = 0;
       continuousPageOverscrollEligibleRef.current = distanceFromEnd <= 2;
+      continuousPageOverscrollRisingDeltaCountRef.current = 0;
+      continuousPageOverscrollSawDecayAtEndRef.current = false;
     }
 
     // A flick that begins above the end remains ineligible even when its
@@ -4149,17 +4160,31 @@ export function Workspace() {
     // requires a separate downward gesture that starts at the true end.
     if (!continuousPageOverscrollEligibleRef.current) {
       setContinuousPagePullProgress(0);
+      const previousDelta = continuousPageOverscrollPreviousDeltaRef.current;
+      if (distanceFromEnd <= 2 && previousDelta > 0 && deltaY <= previousDelta * .9) continuousPageOverscrollSawDecayAtEndRef.current = true;
+      const deltaIsRising = previousDelta > 0 && deltaY >= previousDelta * 1.35 && deltaY - previousDelta >= 2;
+      continuousPageOverscrollRisingDeltaCountRef.current = deltaIsRising ? continuousPageOverscrollRisingDeltaCountRef.current + 1 : 0;
+      continuousPageOverscrollPreviousDeltaRef.current = deltaY;
       if (continuousPageOverscrollArmTimerRef.current !== null) window.clearTimeout(continuousPageOverscrollArmTimerRef.current);
       continuousPageOverscrollArmTimerRef.current = null;
-      if (distanceFromEnd <= 2) {
-        continuousPageOverscrollArmTimerRef.current = window.setTimeout(() => {
-          continuousPageOverscrollEligibleRef.current = true;
-          continuousPageOverscrollRef.current = 0;
-          continuousPageOverscrollArmTimerRef.current = null;
-        }, CONTINUOUS_PAGE_OVERSCROLL_ARM_DELAY);
+      const renewedGesture = distanceFromEnd <= 2 && continuousPageOverscrollSawDecayAtEndRef.current && continuousPageOverscrollRisingDeltaCountRef.current >= 2 && deltaY >= 10;
+      if (renewedGesture) {
+        continuousPageOverscrollEligibleRef.current = true;
+        continuousPageOverscrollRef.current = 0;
       }
-      return;
+      if (distanceFromEnd <= 2) {
+        if (!renewedGesture) {
+          continuousPageOverscrollArmTimerRef.current = window.setTimeout(() => {
+            continuousPageOverscrollEligibleRef.current = true;
+            continuousPageOverscrollRef.current = 0;
+            continuousPageOverscrollArmTimerRef.current = null;
+          }, CONTINUOUS_PAGE_OVERSCROLL_ARM_DELAY);
+        }
+      }
+      if (!renewedGesture) return;
     }
+
+    continuousPageOverscrollPreviousDeltaRef.current = deltaY;
 
     if (continuousPageOverscrollLockedRef.current) {
       if (wheelGap <= CONTINUOUS_PAGE_OVERSCROLL_UNLOCK_DELAY) return;
@@ -4190,6 +4215,8 @@ export function Workspace() {
     }
 
     continuousPageOverscrollLockedRef.current = true;
+    continuousPageOverscrollRisingDeltaCountRef.current = 0;
+    continuousPageOverscrollSawDecayAtEndRef.current = false;
     setContinuousPageCreated(true);
     const lastPage = activeNote.pages.at(-1);
     const pageId = appendPage(lastPage?.template ?? activePage.template);

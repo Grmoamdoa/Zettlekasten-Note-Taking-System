@@ -174,6 +174,8 @@ test("keeps the complete local-first V1 capabilities wired", async () => {
   assert.match(workspace, /CONTINUOUS_PAGE_OVERSCROLL_ARM_DELAY = 90/);
   assert.match(workspace, /CONTINUOUS_PAGE_OVERSCROLL_GESTURE_PAUSE = 180/);
   assert.match(workspace, /A flick that begins above the end remains ineligible/);
+  assert.match(workspace, /deltaY >= previousDelta \* 1\.35/);
+  assert.match(workspace, /continuousPageOverscrollSawDecayAtEndRef/);
   assert.match(workspace, /Keep scrolling to add a page/);
   assert.match(styles, /\.continuous-page-pull-ring \{[^}]*conic-gradient\(var\(--blue\) var\(--pull-progress\)/s);
   assert.match(workspace, /<main className="app-shell" data-ui-size=\{uiSize\} data-theme=\{colorTheme\}/s);

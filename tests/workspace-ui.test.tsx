@@ -1071,6 +1071,33 @@ describe("workspace interactions", () => {
     await waitFor(() => expect(document.querySelectorAll(".continuous-page-wrap")).toHaveLength(4));
   });
 
+  it("recognizes renewed overscroll acceleration before the scrollbar fades", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    await user.click(screen.getByRole("tab", { name: "Properties" }));
+    await user.click(screen.getByRole("checkbox", { name: /Infinite scroll through pages/ }));
+
+    const scroller = document.querySelector<HTMLElement>(".notebook-scroll")!;
+    Object.defineProperties(scroller, {
+      scrollHeight: { configurable: true, value: 3000 },
+      clientHeight: { configurable: true, value: 800 },
+      scrollTop: { configurable: true, writable: true, value: 1800 },
+    });
+
+    fireEvent.wheel(scroller, { deltaY: 20, deltaMode: 0 });
+    scroller.scrollTop = 2200;
+    for (const deltaY of [40, 80, 140, 100, 60, 40, 24, 12]) fireEvent.wheel(scroller, { deltaY, deltaMode: 0 });
+    expect(document.querySelectorAll(".continuous-page-wrap")).toHaveLength(3);
+
+    // A fresh touchpad gesture ramps upward even while the old scrollbar is
+    // still visible; the decaying inertial tail above never does.
+    for (const deltaY of [3, 9, 28, 120, 120]) fireEvent.wheel(scroller, { deltaY, deltaMode: 0 });
+    await waitFor(() => expect(document.querySelectorAll(".continuous-page-wrap")).toHaveLength(4));
+    expect(screen.getByTestId("continuous-page-pull-indicator")).toHaveTextContent("New page added");
+  });
+
   it("applies font family, font size, and line spacing to the active text box", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
