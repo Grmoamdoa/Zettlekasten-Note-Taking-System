@@ -32,6 +32,9 @@ waiting for scrollbar auto-hide, while the monotonically decaying tail remains
 ineligible.
 The success label now remains mounted until the indicator's fade completes, so
 the pull instruction no longer flashes for a split second after "New page added."
+The charge threshold was reduced from 260 to 234 normalized scroll units, making
+the deliberate overscroll gesture 10% more sensitive without changing its
+bottom-only eligibility or one-page-per-gesture safeguards.
 
 ## Current work: continuous page scrolling
 

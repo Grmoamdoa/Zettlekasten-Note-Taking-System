@@ -170,7 +170,7 @@ test("keeps the complete local-first V1 capabilities wired", async () => {
   assert.match(workspace, /Infinite scroll through pages/);
   assert.match(workspace, /FILMSTRIP_HIDE_HORIZONTAL_DISTANCE = 8/);
   assert.match(workspace, /document\.addEventListener\("pointermove", updateFilmstripProximity\)/s);
-  assert.match(workspace, /CONTINUOUS_PAGE_OVERSCROLL_THRESHOLD = 260/);
+  assert.match(workspace, /CONTINUOUS_PAGE_OVERSCROLL_THRESHOLD = 234/);
   assert.match(workspace, /CONTINUOUS_PAGE_OVERSCROLL_ARM_DELAY = 90/);
   assert.match(workspace, /CONTINUOUS_PAGE_OVERSCROLL_GESTURE_PAUSE = 180/);
   assert.match(workspace, /A flick that begins above the end remains ineligible/);

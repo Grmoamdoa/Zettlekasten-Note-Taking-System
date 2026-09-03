@@ -1030,9 +1030,6 @@ describe("workspace interactions", () => {
     expect(indicator).toHaveClass("is-visible");
     expect(indicator).toHaveTextContent("Keep scrolling to add a page");
     fireEvent.wheel(scroller, { deltaY: 120, deltaMode: 0 });
-    expect(document.querySelectorAll(".continuous-page-wrap")).toHaveLength(3);
-    fireEvent.wheel(scroller, { deltaY: 120, deltaMode: 0 });
-
     await waitFor(() => expect(document.querySelectorAll(".continuous-page-wrap")).toHaveLength(4));
     expect(indicator).toHaveClass("is-created");
     expect(indicator).toHaveTextContent("New page added");
