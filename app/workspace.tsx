@@ -289,6 +289,9 @@ const defaultBlockFontSize = (kind: TextBlock["kind"]) => kind === "title" ? 54 
 const FILMSTRIP_REVEAL_DISTANCE = 44;
 const FILMSTRIP_HIDE_DISTANCE = 20;
 const FILMSTRIP_HIDE_HORIZONTAL_DISTANCE = 8;
+const CONTINUOUS_PAGE_OVERSCROLL_THRESHOLD = 260;
+const CONTINUOUS_PAGE_OVERSCROLL_WINDOW = 480;
+const CONTINUOUS_PAGE_OVERSCROLL_UNLOCK_DELAY = 700;
 
 const fieldGuides = (field: TemplateFieldDefinition, layoutId: string): SnapGuide[] => [
   { id: `${layoutId}-${field.id}-left`, axis: "x", position: field.rect.x, kind: "field", priority: 0 },
@@ -754,6 +757,9 @@ export function Workspace() {
   const [toolRailNear, setToolRailNear] = useState(false);
   const [filmstripNear, setFilmstripNear] = useState(false);
   const [sidebarNear, setSidebarNear] = useState(false);
+  const [continuousPagePullProgress, setContinuousPagePullProgress] = useState(0);
+  const [continuousPageCreated, setContinuousPageCreated] = useState(false);
+  const [continuousPagePullNoteId, setContinuousPagePullNoteId] = useState<string | null>(null);
   const interactionStart = useRef<WorkspaceDocument | null>(null);
   const [interactionStartSnapshot, setInteractionStartSnapshot] = useState<WorkspaceDocument | null>(null);
   const suggestWritingFieldsRef = useRef<(format?: SuggestionFormat) => Promise<void>>(() => Promise.resolve());
@@ -769,6 +775,10 @@ export function Workspace() {
   const canvasViewportRef = useRef<{ noteId: string; viewport: Note["canvas"] } | null>(null);
   const notebookScrollRef = useRef<HTMLDivElement>(null);
   const notebookWrapRef = useRef<HTMLDivElement>(null);
+  const continuousPageOverscrollRef = useRef(0);
+  const continuousPageOverscrollLastWheelRef = useRef(0);
+  const continuousPageOverscrollLockedRef = useRef(false);
+  const continuousPageOverscrollTimerRef = useRef<number | null>(null);
   const inspectorRef = useRef<HTMLElement>(null);
   const zoomShortcutRef = useRef<(event: KeyboardEvent) => boolean>(() => false);
   const imageViewerScrollRef = useRef<HTMLDivElement>(null);
@@ -1315,6 +1325,7 @@ export function Workspace() {
 
   useEffect(() => () => {
     if (linkPeekTimerRef.current !== null) window.clearTimeout(linkPeekTimerRef.current);
+    if (continuousPageOverscrollTimerRef.current !== null) window.clearTimeout(continuousPageOverscrollTimerRef.current);
     Object.values(assetUrlsRef.current).forEach((url) => URL.revokeObjectURL(url));
     if (exportUrlRef.current) URL.revokeObjectURL(exportUrlRef.current);
     workspaceStorage.close();
@@ -3004,14 +3015,19 @@ export function Workspace() {
     setActiveNoteId(note.id); setActivePageId(note.pages[0].id); setDashboardOpen(false); setFileSystemOpen(false); setSidebarTab("pages");
   };
 
-  const addPage = () => {
-    const result = createModelPage(activeNote, activePage.template);
+  const appendPage = (template = activePage.template) => {
+    const result = createModelPage(activeNote, template);
     // New page is deliberately distinct from Duplicate: it starts with the
     // current built-in template but never inherits imported page media or
     // other source-page surface metadata.
     const instantiated = instantiateLayoutsForNewPage(workspace, result.page);
     updateNote(activeNote.id, () => ({ ...result.note, pages: result.note.pages.map((page) => page.id === result.page.id ? instantiated : page) }));
     setActivePageId(instantiated.id);
+    return instantiated.id;
+  };
+
+  const addPage = () => {
+    appendPage();
     setSidebarTab("pages");
   };
 
@@ -4077,15 +4093,84 @@ export function Workspace() {
     });
   }, [activeNote.continuousPageScroll, activePage.id, filmstripNear, rightOpen, sidebarShown]);
 
+  useEffect(() => {
+    continuousPageOverscrollRef.current = 0;
+    continuousPageOverscrollLastWheelRef.current = 0;
+    continuousPageOverscrollLockedRef.current = false;
+    if (continuousPageOverscrollTimerRef.current !== null) window.clearTimeout(continuousPageOverscrollTimerRef.current);
+    continuousPageOverscrollTimerRef.current = null;
+  }, [activeNote.continuousPageScroll, activeNote.id]);
+
   const handleNotebookWheel = (event: ReactWheelEvent<HTMLDivElement>) => {
-    if (!event.ctrlKey && !event.metaKey) return;
-    event.preventDefault();
-    const factor = Math.exp(-event.deltaY * .01);
-    updateNotebookZoom(notebookZoom * factor, { x: event.clientX, y: event.clientY });
+    if (event.ctrlKey || event.metaKey) {
+      event.preventDefault();
+      const factor = Math.exp(-event.deltaY * .01);
+      updateNotebookZoom(notebookZoom * factor, { x: event.clientX, y: event.clientY });
+      return;
+    }
+
+    const scroll = notebookScrollRef.current;
+    if (!activeNote.continuousPageScroll || !scroll) return;
+    setContinuousPagePullNoteId(activeNote.id);
+    const deltaY = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaMode === 2 ? event.deltaY * scroll.clientHeight : event.deltaY;
+    const now = performance.now();
+    const wheelGap = now - continuousPageOverscrollLastWheelRef.current;
+    continuousPageOverscrollLastWheelRef.current = now;
+
+    if (deltaY <= 0) {
+      continuousPageOverscrollRef.current = 0;
+      continuousPageOverscrollLockedRef.current = false;
+      setContinuousPagePullProgress(0);
+      setContinuousPageCreated(false);
+      return;
+    }
+
+    if (continuousPageOverscrollLockedRef.current) {
+      if (wheelGap <= CONTINUOUS_PAGE_OVERSCROLL_UNLOCK_DELAY) return;
+      continuousPageOverscrollLockedRef.current = false;
+      continuousPageOverscrollRef.current = 0;
+      setContinuousPageCreated(false);
+    } else if (wheelGap > CONTINUOUS_PAGE_OVERSCROLL_WINDOW) {
+      continuousPageOverscrollRef.current = 0;
+    }
+
+    const distanceFromEnd = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight;
+    if (distanceFromEnd > 2) {
+      continuousPageOverscrollRef.current = 0;
+      setContinuousPagePullProgress(0);
+      return;
+    }
+
+    continuousPageOverscrollRef.current += Math.min(deltaY, 140);
+    const progress = Math.min(1, continuousPageOverscrollRef.current / CONTINUOUS_PAGE_OVERSCROLL_THRESHOLD);
+    setContinuousPagePullProgress(progress);
+    if (continuousPageOverscrollTimerRef.current !== null) window.clearTimeout(continuousPageOverscrollTimerRef.current);
+
+    if (progress < 1) {
+      continuousPageOverscrollTimerRef.current = window.setTimeout(() => {
+        continuousPageOverscrollRef.current = 0;
+        setContinuousPagePullProgress(0);
+      }, CONTINUOUS_PAGE_OVERSCROLL_WINDOW);
+      return;
+    }
+
+    continuousPageOverscrollLockedRef.current = true;
+    setContinuousPageCreated(true);
+    const lastPage = activeNote.pages.at(-1);
+    const pageId = appendPage(lastPage?.template ?? activePage.template);
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+      const page = [...(notebookScrollRef.current?.querySelectorAll<HTMLElement>("[data-continuous-page-id]") ?? [])].find((candidate) => candidate.dataset.continuousPageId === pageId);
+      page?.scrollIntoView?.({ behavior: "smooth", block: "center", inline: "nearest" });
+    }));
+    continuousPageOverscrollTimerRef.current = window.setTimeout(() => {
+      continuousPageOverscrollRef.current = 0;
+      setContinuousPagePullProgress(0);
+      setContinuousPageCreated(false);
+    }, 900);
   };
 
   const handleNotebookScroll = () => {
-    if (!activeNote.continuousPageScroll || interactionStart.current) return;
+    if (!activeNote.continuousPageScroll || interactionStart.current || continuousPageOverscrollLockedRef.current) return;
     const scroll = notebookScrollRef.current;
     if (!scroll) return;
     const viewport = scroll.getBoundingClientRect();
@@ -4929,7 +5014,7 @@ export function Workspace() {
               </section>
             </div>
           </div> : <>
-          {activeNote.mode === "notebook" ? <div ref={notebookScrollRef} className={`editor-surface notebook-scroll ${activeNote.continuousPageScroll ? "is-continuous" : ""}`} onScroll={handleNotebookScroll} onWheel={handleNotebookWheel} onPointerDown={handleNotebookOutsidePointerDown}>
+          {activeNote.mode === "notebook" ? <><div ref={notebookScrollRef} className={`editor-surface notebook-scroll ${activeNote.continuousPageScroll ? "is-continuous" : ""}`} onScroll={handleNotebookScroll} onWheel={handleNotebookWheel} onPointerDown={handleNotebookOutsidePointerDown}>
             {activeNote.continuousPageScroll ? <div ref={notebookWrapRef} className="continuous-pages-wrap" style={{ ["--zoom" as string]: notebookZoom / 100, ["--inverse-zoom" as string]: 100 / notebookZoom }}>
               {activeNote.pages.map((page) => {
                 const isActive = page.id === activePage.id;
@@ -4976,7 +5061,13 @@ export function Workspace() {
                 {renderPageObjects()}
               </div>
             </div>}
-          </div> : <div
+          </div>{activeNote.continuousPageScroll && <div
+            data-testid="continuous-page-pull-indicator"
+            className={`continuous-page-pull-indicator ${continuousPagePullNoteId === activeNote.id && continuousPagePullProgress > 0 ? "is-visible" : ""} ${continuousPagePullNoteId === activeNote.id && continuousPageCreated ? "is-created" : ""}`}
+            style={{ ["--pull-progress" as string]: `${Math.round(continuousPagePullProgress * 360)}deg` }}
+            aria-hidden={continuousPagePullNoteId !== activeNote.id || (continuousPagePullProgress === 0 && !continuousPageCreated)}
+            aria-live="polite"
+          ><span className="continuous-page-pull-ring"><Plus size={18} /></span><strong>{continuousPageCreated ? "New page added" : "Keep scrolling to add a page"}</strong></div>}</> : <div
             ref={canvasAreaRef}
             className={`editor-surface infinite-canvas-area tool-${tool} ${spaceDown ? "is-pannable" : ""}`}
             data-testid="note-stage"

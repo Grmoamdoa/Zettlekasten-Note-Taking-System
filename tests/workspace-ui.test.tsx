@@ -1007,6 +1007,38 @@ describe("workspace interactions", () => {
     expect(document.querySelector(".canvas-wrap")).toBeInTheDocument();
   });
 
+  it("creates one new page from a deliberate overscroll burst at the end", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    await user.click(screen.getByRole("tab", { name: "Properties" }));
+    await user.click(screen.getByRole("checkbox", { name: /Infinite scroll through pages/ }));
+
+    const scroller = document.querySelector<HTMLElement>(".notebook-scroll")!;
+    Object.defineProperties(scroller, {
+      scrollHeight: { configurable: true, value: 3000 },
+      clientHeight: { configurable: true, value: 800 },
+      scrollTop: { configurable: true, writable: true, value: 2200 },
+    });
+    const indicator = screen.getByTestId("continuous-page-pull-indicator");
+    expect(document.querySelectorAll(".continuous-page-wrap")).toHaveLength(3);
+
+    fireEvent.wheel(scroller, { deltaY: 120, deltaMode: 0 });
+    expect(indicator).toHaveClass("is-visible");
+    expect(indicator).toHaveTextContent("Keep scrolling to add a page");
+    fireEvent.wheel(scroller, { deltaY: 120, deltaMode: 0 });
+    expect(document.querySelectorAll(".continuous-page-wrap")).toHaveLength(3);
+    fireEvent.wheel(scroller, { deltaY: 120, deltaMode: 0 });
+
+    await waitFor(() => expect(document.querySelectorAll(".continuous-page-wrap")).toHaveLength(4));
+    expect(indicator).toHaveClass("is-created");
+    expect(indicator).toHaveTextContent("New page added");
+    fireEvent.wheel(scroller, { deltaY: 140, deltaMode: 0 });
+    fireEvent.wheel(scroller, { deltaY: 140, deltaMode: 0 });
+    expect(document.querySelectorAll(".continuous-page-wrap")).toHaveLength(4);
+  });
+
   it("applies font family, font size, and line spacing to the active text box", async () => {
     const user = userEvent.setup();
     render(<Workspace />);

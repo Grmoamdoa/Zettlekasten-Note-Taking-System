@@ -322,6 +322,15 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .continuous-page-file span { max-width: 100%; overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .continuous-page-region { position: absolute; z-index: 8; overflow: visible; }
 .continuous-page-region polygon { fill: rgba(106,106,106,.085); stroke: rgba(106,106,106,.82); stroke-width: 2; stroke-dasharray: 7 5; vector-effect: non-scaling-stroke; }
+.continuous-page-pull-indicator { --pull-progress: 0deg; position: absolute; left: 50%; bottom: calc(42px + var(--ui-tool-rail-height)); z-index: 31; display: flex; align-items: center; gap: 10px; padding: 7px 13px 7px 7px; border: 1px solid rgba(36,99,212,.2); border-radius: 999px; color: #4e5663; background: rgba(252,252,252,.94); box-shadow: 0 10px 30px rgba(26,38,58,.14); backdrop-filter: blur(14px); opacity: 0; pointer-events: none; transform: translate(-50%, 14px) scale(.94); transition: opacity .16s ease, transform .2s cubic-bezier(.2,.8,.2,1), border-color .2s ease; }
+.continuous-page-pull-indicator.is-visible { opacity: 1; transform: translate(-50%, 0) scale(1); }
+.continuous-page-pull-indicator.is-created { color: var(--blue); border-color: rgba(36,99,212,.42); animation: continuous-page-created .55s cubic-bezier(.2,.8,.2,1); }
+.continuous-page-pull-indicator strong { font-size: 11px; font-weight: 650; white-space: nowrap; }
+.continuous-page-pull-ring { position: relative; width: 36px; height: 36px; display: grid; place-items: center; flex: 0 0 auto; border-radius: 50%; color: var(--blue); background: conic-gradient(var(--blue) var(--pull-progress), #dce3ed var(--pull-progress)); }
+.continuous-page-pull-ring::after { content: ""; position: absolute; inset: 4px; border-radius: inherit; background: #fbfbfb; }
+.continuous-page-pull-ring > svg { position: relative; z-index: 1; transition: transform .2s ease; }
+.continuous-page-pull-indicator.is-created .continuous-page-pull-ring > svg { transform: rotate(90deg) scale(1.1); }
+@keyframes continuous-page-created { 0% { transform: translate(-50%, 0) scale(1); } 45% { transform: translate(-50%, -3px) scale(1.07); } 100% { transform: translate(-50%, 0) scale(1); } }
 .mode-notebook .canvas-wrap { left: 0; }
 .mode-canvas .canvas-wrap { margin: 55px 0 0 55px; }
 .page-stage { width: 820px; height: 1060px; transform: scale(var(--zoom)); transform-origin: top left; position: absolute; inset: 0 auto auto 0; background-color: #fefefe; background-size: cover; background-position: center; border: 0; box-shadow: none; overflow: hidden; touch-action: none; }
@@ -1651,6 +1660,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   box-shadow: 0 12px 34px rgba(0,0,0,.34);
 }
 .app-shell[data-theme="dark"] .notebook-scroll { background: #101114; }
+.app-shell[data-theme="dark"] .continuous-page-pull-indicator { color: #c7ccd5; background: rgba(31,34,40,.94); border-color: rgba(130,173,255,.28); box-shadow: 0 12px 34px rgba(0,0,0,.35); }
+.app-shell[data-theme="dark"] .continuous-page-pull-ring { color: #82adff; background: conic-gradient(#82adff var(--pull-progress), #454b56 var(--pull-progress)); }
+.app-shell[data-theme="dark"] .continuous-page-pull-ring::after { background: #20232a; }
 .app-shell[data-theme="dark"] .note-workspace.mode-canvas { background-color: #15171a; background-image: radial-gradient(#383b42 1px, transparent 1px); }
 .app-shell[data-theme="dark"] .page-stage,
 .app-shell[data-theme="dark"] .page-thumbnail,

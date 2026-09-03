@@ -170,6 +170,9 @@ test("keeps the complete local-first V1 capabilities wired", async () => {
   assert.match(workspace, /Infinite scroll through pages/);
   assert.match(workspace, /FILMSTRIP_HIDE_HORIZONTAL_DISTANCE = 8/);
   assert.match(workspace, /document\.addEventListener\("pointermove", updateFilmstripProximity\)/s);
+  assert.match(workspace, /CONTINUOUS_PAGE_OVERSCROLL_THRESHOLD = 260/);
+  assert.match(workspace, /Keep scrolling to add a page/);
+  assert.match(styles, /\.continuous-page-pull-ring \{[^}]*conic-gradient\(var\(--blue\) var\(--pull-progress\)/s);
   assert.match(workspace, /<main className="app-shell" data-ui-size=\{uiSize\} data-theme=\{colorTheme\}/s);
   assert.match(workspace, /className="[^"]*ui-chrome[^"]*"/s);
   assert.match(styles, /\.app-shell\[data-ui-size="compact"\]\s*\{[\s\S]*--ui-topbar-size:\s*36px;[\s\S]*--ui-label-size:\s*8px;[\s\S]*--ui-menu-item-height:\s*25px;/s);

@@ -1,5 +1,23 @@
 # Lattice V1 project plan
 
+## Current work: overscroll page creation
+
+- [x] Require a deliberate downward overscroll burst at the true end of a continuous notebook
+- [x] Show bottom-center progress and success animation while the gesture charges
+- [x] Create exactly one distinct page per inertial gesture and reveal it smoothly
+- [x] Preserve ordinary scrolling, wheel zoom, single-page notebooks, and page templates
+- [x] Complete full regression and production verification
+- [ ] Publish the verified update to the existing public site
+
+Continuous notebooks now turn extra downward momentum at the document end into
+an explicit page-creation gesture. A compact circular indicator fills only while
+the user continues scrolling within a short window; reaching the threshold adds
+one new page using the final sheet's built-in template. A gesture lock prevents
+trackpad inertia or repeated wheel events from creating a run of accidental pages.
+Verification passed on 2026-09-03 with the production build, both rendered
+server checks, all 358 Vitest tests across 31 files, TypeScript, and ESLint with
+zero errors plus the same six pre-existing navigation-trace prototype warnings.
+
 ## Current work: continuous page scrolling
 
 - [x] Add a durable, backward-compatible continuous-scroll note property in Page Settings
