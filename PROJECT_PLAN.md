@@ -1,5 +1,36 @@
 # Lattice V1 project plan
 
+## Current work: continuous page scrolling
+
+- [x] Add a durable, backward-compatible continuous-scroll note property in Page Settings
+- [x] Stack distinct notebook pages vertically with visible Google Docs-style separation
+- [x] Keep page boundaries, active-page editing, navigation, zoom, and ordinary single-page view working
+- [x] Add focused model, persistence, interaction, and rendered-style regressions
+- [x] Complete full regression and build verification
+
+Continuous scrolling will be opt-in from Page Settings > Properties. Enabled
+notes will show their existing fixed-size pages in one vertical document view,
+with a visible gap and independent page surfaces matching Google Docs. Page
+records and boundaries remain intact for future PDF export, while Canvas mode
+and the existing one-page-at-a-time notebook view remain unchanged.
+
+Implemented on 2026-09-02. Scrolling promotes the page nearest the viewport
+center to the active editable sheet; inactive sheets remain faithful previews,
+and clicking a preview activates it without merging page data. Page overview,
+filmstrip, previous/next controls, zoom, native templates, imported image/PDF
+backgrounds, dark pages, save/reload, and portable workspace transfer retain
+their existing behavior. Verification passed with a production build, both
+rendered-server checks, all 356 Vitest tests across 31 files, TypeScript,
+`git diff --check`, and ESLint with zero errors plus the same six pre-existing
+unused-variable warnings in the retained navigation-trace prototype.
+
+Follow-up on 2026-09-02 tightened the page-preview rail's proximity hysteresis:
+it reveals within 44px, hides vertically beyond 20px, and hides laterally
+beyond 8px. A document-level pointer sensor keeps lateral dismissal working
+even after the cursor leaves the editor surface. Focused coverage covers both
+near-miss suppression and prompt dismissal. The public site remains unchanged
+pending approval to publish this verified update.
+
 ## Current work: caret-first editing inside linked text
 
 - [x] Preserve single-click link activation while a text box is in passive reading mode
