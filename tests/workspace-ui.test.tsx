@@ -1039,6 +1039,9 @@ describe("workspace interactions", () => {
     await new Promise((resolve) => window.setTimeout(resolve, 940));
     expect(indicator).not.toHaveClass("is-visible");
     expect(indicator).toHaveTextContent("New page added");
+    fireEvent.wheel(scroller, { deltaY: 120, deltaMode: 0 });
+    fireEvent.wheel(scroller, { deltaY: 120, deltaMode: 0 });
+    await waitFor(() => expect(document.querySelectorAll(".continuous-page-wrap")).toHaveLength(5));
   });
 
   it("ignores the inertial tail of a flick that began above the document end", async () => {
@@ -1093,7 +1096,7 @@ describe("workspace interactions", () => {
 
     // A fresh touchpad gesture ramps upward even while the old scrollbar is
     // still visible; the decaying inertial tail above never does.
-    for (const deltaY of [3, 9, 28, 120, 120]) fireEvent.wheel(scroller, { deltaY, deltaMode: 0 });
+    for (const deltaY of [120, 120]) fireEvent.wheel(scroller, { deltaY, deltaMode: 0 });
     await waitFor(() => expect(document.querySelectorAll(".continuous-page-wrap")).toHaveLength(4));
     expect(screen.getByTestId("continuous-page-pull-indicator")).toHaveTextContent("New page added");
   });

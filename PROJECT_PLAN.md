@@ -35,6 +35,11 @@ the pull instruction no longer flashes for a split second after "New page added.
 The charge threshold was reduced from 260 to 234 normalized scroll units, making
 the deliberate overscroll gesture 10% more sensitive without changing its
 bottom-only eligibility or one-page-per-gesture safeguards.
+The one-page gesture lock now releases explicitly when the success animation
+finishes instead of depending on a future wheel-event gap. This prevents tiny
+macOS momentum events from leaving page creation stuck until the user scrolls
+up. After momentum has visibly decayed, one strong renewed delta can also arm a
+fresh overscroll immediately; gentle tail fluctuations remain ignored.
 
 ## Current work: continuous page scrolling
 

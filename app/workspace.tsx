@@ -4167,7 +4167,8 @@ export function Workspace() {
       continuousPageOverscrollPreviousDeltaRef.current = deltaY;
       if (continuousPageOverscrollArmTimerRef.current !== null) window.clearTimeout(continuousPageOverscrollArmTimerRef.current);
       continuousPageOverscrollArmTimerRef.current = null;
-      const renewedGesture = distanceFromEnd <= 2 && continuousPageOverscrollSawDecayAtEndRef.current && continuousPageOverscrollRisingDeltaCountRef.current >= 2 && deltaY >= 10;
+      const strongRestart = continuousPageOverscrollSawDecayAtEndRef.current && deltaY >= 32 && deltaY >= previousDelta * 2.2;
+      const renewedGesture = distanceFromEnd <= 2 && continuousPageOverscrollSawDecayAtEndRef.current && (strongRestart || (continuousPageOverscrollRisingDeltaCountRef.current >= 2 && deltaY >= 10));
       if (renewedGesture) {
         continuousPageOverscrollEligibleRef.current = true;
         continuousPageOverscrollRef.current = 0;
@@ -4226,6 +4227,11 @@ export function Workspace() {
     }));
     continuousPageOverscrollTimerRef.current = window.setTimeout(() => {
       continuousPageOverscrollRef.current = 0;
+      continuousPageOverscrollEligibleRef.current = false;
+      continuousPageOverscrollPreviousDeltaRef.current = 0;
+      continuousPageOverscrollRisingDeltaCountRef.current = 0;
+      continuousPageOverscrollSawDecayAtEndRef.current = false;
+      continuousPageOverscrollLockedRef.current = false;
       setContinuousPagePullProgress(0);
       // Keep the success copy mounted through the opacity transition so the
       // underlying pull instruction cannot flash during the final fade.
