@@ -22,6 +22,9 @@ count as page-creation intent. Eligibility is now fixed when each wheel gesture
 begins: a gesture that starts above the end remains ignored through its full
 inertial tail, and only a separate downward gesture begun at the bottom charges
 the indicator.
+The bottom state now arms itself 90ms after wheel activity stops. This keeps the
+inertial tail blocked but ensures the first deliberate overscroll after arriving
+at the end—not a second attempt—starts filling the page-creation indicator.
 
 ## Current work: continuous page scrolling
 

@@ -8,7 +8,7 @@ import { COLOR_THEME_STORAGE_KEY, UI_SIZE_STORAGE_KEY } from "../app/interface-s
 import { TOOLBAR_CONTROLS, TOOLBAR_PREFERENCES_STORAGE_KEY } from "../app/toolbar-settings";
 import { WORKSPACE_LOCATION_STORAGE_KEY } from "../app/workspace-location";
 
-const CONTINUOUS_GESTURE_PAUSE_FOR_TEST = 220;
+const CONTINUOUS_BOTTOM_ARM_DELAY_FOR_TEST = 120;
 
 const openSidebar = async (user: ReturnType<typeof userEvent.setup>) => {
   if (!screen.queryByRole("complementary", { name: "Workspace" })) {
@@ -1064,7 +1064,7 @@ describe("workspace interactions", () => {
     expect(document.querySelectorAll(".continuous-page-wrap")).toHaveLength(3);
     expect(screen.getByTestId("continuous-page-pull-indicator")).not.toHaveClass("is-visible");
 
-    await new Promise((resolve) => window.setTimeout(resolve, CONTINUOUS_GESTURE_PAUSE_FOR_TEST));
+    await new Promise((resolve) => window.setTimeout(resolve, CONTINUOUS_BOTTOM_ARM_DELAY_FOR_TEST));
     fireEvent.wheel(scroller, { deltaY: 120, deltaMode: 0 });
     fireEvent.wheel(scroller, { deltaY: 120, deltaMode: 0 });
     fireEvent.wheel(scroller, { deltaY: 120, deltaMode: 0 });

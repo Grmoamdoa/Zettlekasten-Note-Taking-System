@@ -291,6 +291,7 @@ const FILMSTRIP_HIDE_DISTANCE = 20;
 const FILMSTRIP_HIDE_HORIZONTAL_DISTANCE = 8;
 const CONTINUOUS_PAGE_OVERSCROLL_THRESHOLD = 260;
 const CONTINUOUS_PAGE_OVERSCROLL_WINDOW = 480;
+const CONTINUOUS_PAGE_OVERSCROLL_ARM_DELAY = 90;
 const CONTINUOUS_PAGE_OVERSCROLL_GESTURE_PAUSE = 180;
 const CONTINUOUS_PAGE_OVERSCROLL_UNLOCK_DELAY = 700;
 
@@ -781,6 +782,7 @@ export function Workspace() {
   const continuousPageOverscrollEligibleRef = useRef(false);
   const continuousPageOverscrollLockedRef = useRef(false);
   const continuousPageOverscrollTimerRef = useRef<number | null>(null);
+  const continuousPageOverscrollArmTimerRef = useRef<number | null>(null);
   const inspectorRef = useRef<HTMLElement>(null);
   const zoomShortcutRef = useRef<(event: KeyboardEvent) => boolean>(() => false);
   const imageViewerScrollRef = useRef<HTMLDivElement>(null);
@@ -1328,6 +1330,7 @@ export function Workspace() {
   useEffect(() => () => {
     if (linkPeekTimerRef.current !== null) window.clearTimeout(linkPeekTimerRef.current);
     if (continuousPageOverscrollTimerRef.current !== null) window.clearTimeout(continuousPageOverscrollTimerRef.current);
+    if (continuousPageOverscrollArmTimerRef.current !== null) window.clearTimeout(continuousPageOverscrollArmTimerRef.current);
     Object.values(assetUrlsRef.current).forEach((url) => URL.revokeObjectURL(url));
     if (exportUrlRef.current) URL.revokeObjectURL(exportUrlRef.current);
     workspaceStorage.close();
@@ -4101,7 +4104,9 @@ export function Workspace() {
     continuousPageOverscrollEligibleRef.current = false;
     continuousPageOverscrollLockedRef.current = false;
     if (continuousPageOverscrollTimerRef.current !== null) window.clearTimeout(continuousPageOverscrollTimerRef.current);
+    if (continuousPageOverscrollArmTimerRef.current !== null) window.clearTimeout(continuousPageOverscrollArmTimerRef.current);
     continuousPageOverscrollTimerRef.current = null;
+    continuousPageOverscrollArmTimerRef.current = null;
   }, [activeNote.continuousPageScroll, activeNote.id]);
 
   const handleNotebookWheel = (event: ReactWheelEvent<HTMLDivElement>) => {
@@ -4127,6 +4132,8 @@ export function Workspace() {
       continuousPageOverscrollRef.current = 0;
       continuousPageOverscrollEligibleRef.current = false;
       continuousPageOverscrollLockedRef.current = false;
+      if (continuousPageOverscrollArmTimerRef.current !== null) window.clearTimeout(continuousPageOverscrollArmTimerRef.current);
+      continuousPageOverscrollArmTimerRef.current = null;
       setContinuousPagePullProgress(0);
       setContinuousPageCreated(false);
       return;
@@ -4142,6 +4149,15 @@ export function Workspace() {
     // requires a separate downward gesture that starts at the true end.
     if (!continuousPageOverscrollEligibleRef.current) {
       setContinuousPagePullProgress(0);
+      if (continuousPageOverscrollArmTimerRef.current !== null) window.clearTimeout(continuousPageOverscrollArmTimerRef.current);
+      continuousPageOverscrollArmTimerRef.current = null;
+      if (distanceFromEnd <= 2) {
+        continuousPageOverscrollArmTimerRef.current = window.setTimeout(() => {
+          continuousPageOverscrollEligibleRef.current = true;
+          continuousPageOverscrollRef.current = 0;
+          continuousPageOverscrollArmTimerRef.current = null;
+        }, CONTINUOUS_PAGE_OVERSCROLL_ARM_DELAY);
+      }
       return;
     }
 
