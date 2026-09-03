@@ -33,6 +33,16 @@ describe("workspace model", () => {
     expect(normalized.notes.every((note) => noteActivity(note).openCount === 0 && noteActivity(note).editSessionCount === 0)).toBe(true);
   });
 
+  it("defaults legacy and newly created notes to the single-page notebook view", () => {
+    const workspace = structuredClone(starterWorkspace);
+    workspace.notes.forEach((note) => { delete note.continuousPageScroll; });
+
+    const normalized = ensureWorkspaceDefaults(workspace);
+
+    expect(normalized.notes.every((note) => note.continuousPageScroll === false)).toBe(true);
+    expect(createEmptyNote("folder-new-notes").continuousPageScroll).toBe(false);
+  });
+
   it("selects the highest-scoring active note while excluding the continuation note", () => {
     const workspace = structuredClone(starterWorkspace);
     workspace.notes = workspace.notes.map((note) => note.id === "source-note"
@@ -573,6 +583,7 @@ describe("workspace model", () => {
     expect(migrated.notes[0].pages[0].blocks[0].html).toContain("Hello");
     expect(migrated.notes[0].pages[0].blocks[0].lineHeight).toBe(1.8);
     expect(migrated.notes[0].pages[0].wrapTextAroundImages).toBe(false);
+    expect(migrated.notes[0].continuousPageScroll).toBe(false);
     expect(migrated.folders.some((folder) => folder.name === "Inbox")).toBe(true);
   });
 

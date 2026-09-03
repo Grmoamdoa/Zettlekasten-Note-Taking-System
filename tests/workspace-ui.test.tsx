@@ -980,6 +980,33 @@ describe("workspace interactions", () => {
     window.localStorage.removeItem("lattice:rectangular-text-wrap");
   });
 
+  it("enables continuous scrolling with distinct page sheets from Page Properties", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    await user.click(screen.getByRole("tab", { name: "Properties" }));
+
+    const setting = screen.getByRole("checkbox", { name: /Infinite scroll through pages/ });
+    expect(setting).not.toBeChecked();
+    expect(document.querySelector(".continuous-pages-wrap")).not.toBeInTheDocument();
+
+    await user.click(setting);
+    expect(setting).toBeChecked();
+    expect(document.querySelectorAll(".continuous-page-wrap")).toHaveLength(3);
+    expect(document.querySelectorAll(".continuous-page-stage")).toHaveLength(3);
+    expect(screen.getByTestId("note-stage")).toHaveAccessibleName("Working premise, current page");
+
+    fireEvent.pointerDown(screen.getByTestId("continuous-page-systems-2"));
+    await waitFor(() => expect(screen.getByTestId("note-stage")).toHaveAccessibleName("Interaction model, current page"));
+    expect(setting).toBeChecked();
+    expect(screen.getByTestId("filmstrip-page-systems-2")).toHaveAttribute("aria-current", "page");
+
+    await user.click(setting);
+    expect(document.querySelector(".continuous-pages-wrap")).not.toBeInTheDocument();
+    expect(document.querySelector(".canvas-wrap")).toBeInTheDocument();
+  });
+
   it("applies font family, font size, and line spacing to the active text box", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
@@ -1084,6 +1111,12 @@ describe("workspace interactions", () => {
     fireEvent.pointerMove(workspace, { clientX: 200, clientY: 200 });
     expect(sheet).not.toHaveClass("is-proximity-visible");
     expect(tools).not.toHaveClass("is-proximity-visible");
+    expect(pages).not.toHaveClass("is-proximity-visible");
+    fireEvent.pointerMove(workspace, { clientX: 420, clientY: 620 });
+    expect(pages).not.toHaveClass("is-proximity-visible");
+    fireEvent.pointerMove(workspace, { clientX: 300, clientY: 620 });
+    expect(pages).toHaveClass("is-proximity-visible");
+    fireEvent.pointerMove(document, { clientX: 370, clientY: 620 });
     expect(pages).not.toHaveClass("is-proximity-visible");
     fireEvent.pointerMove(workspace, { clientX: 300, clientY: 620 });
     expect(pages).toHaveClass("is-proximity-visible");

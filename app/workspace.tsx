@@ -283,6 +283,13 @@ const fontStack = (font: string) => font === "Monospace"
 
 const defaultBlockFontSize = (kind: TextBlock["kind"]) => kind === "title" ? 54 : kind === "body" ? 24 : 17;
 
+// The filmstrip uses a tighter reveal radius and a deliberately smaller hide
+// radius so a near miss does not pop it open, while leaving it does not require
+// a long pointer journey away from the rail.
+const FILMSTRIP_REVEAL_DISTANCE = 44;
+const FILMSTRIP_HIDE_DISTANCE = 20;
+const FILMSTRIP_HIDE_HORIZONTAL_DISTANCE = 8;
+
 const fieldGuides = (field: TemplateFieldDefinition, layoutId: string): SnapGuide[] => [
   { id: `${layoutId}-${field.id}-left`, axis: "x", position: field.rect.x, kind: "field", priority: 0 },
   { id: `${layoutId}-${field.id}-center-x`, axis: "x", position: field.rect.x + field.rect.width / 2, kind: "field", priority: 0 },
@@ -3660,6 +3667,37 @@ export function Workspace() {
     />
   ) : null;
 
+  const renderStaticPageObjects = (page: Page) => (
+    <>
+      <svg className="continuous-page-ink" viewBox="0 0 820 1060" aria-hidden="true">
+        {page.strokes.map((stroke) => <polyline key={stroke.id} points={stroke.points.map((point) => `${point.x},${point.y}`).join(" ")} fill="none" stroke={stroke.color} strokeWidth={stroke.size} strokeLinecap="round" strokeLinejoin="round" />)}
+      </svg>
+      {page.blocks.map((block) => <div
+        key={block.id}
+        className={`note-object note-block continuous-page-object kind-${block.kind} ${block.shapeType ? `primitive-shape primitive-shape-${block.shapeType}` : ""}`}
+        data-text-box-state="passive"
+        style={{ left: block.x, top: block.y, width: block.width, height: block.height, transform: `rotate(${block.rotation}deg)`, fontFamily: fontStack(block.fontFamily ?? activeNote.font), fontSize: block.fontSize, lineHeight: block.lineHeight ?? activeNote.lineHeight, color: block.color, textAlign: block.textAlign, paddingTop: block.padding?.top, paddingRight: block.padding?.right, paddingBottom: block.padding?.bottom, paddingLeft: block.padding?.left } as CSSProperties}
+      >
+        {block.shapeType ? <div className={`shape-primitive shape-primitive-${block.shapeType}`}><PrimitiveShapeSvg shapeType={block.shapeType} arrow={block.arrow} width={block.width} height={block.height} /></div> : <div className="rich-editor" dangerouslySetInnerHTML={{ __html: renderDurableTextLinks(block.html, block.id, workspace.links) }} />}
+      </div>)}
+      {page.attachments.map((attachment) => <div
+        key={attachment.id}
+        className="note-object attachment-card continuous-page-attachment"
+        style={{ left: attachment.x, top: attachment.y, width: attachment.width, height: attachment.height, transform: `rotate(${attachment.rotation}deg)` }}
+      >
+        {attachment.mime.startsWith("image/") && assetUrls[attachment.assetId]
+          // Object URLs point to local workspace blobs and cannot use the framework image optimizer.
+          // eslint-disable-next-line @next/next/no-img-element
+          ? <img src={assetUrls[attachment.assetId]} alt="" />
+          : <div className="continuous-page-file"><FileText size={44} /><span>{attachment.name}</span></div>}
+      </div>)}
+      {page.regions.map((region) => {
+        const points = regionPoints(region);
+        return <svg key={region.id} className="continuous-page-region" style={{ left: region.x, top: region.y, width: region.width, height: region.height }} viewBox={`0 0 ${region.width} ${region.height}`} aria-hidden="true"><polygon points={points.map((point) => `${point.x - region.x},${point.y - region.y}`).join(" ")} /></svg>;
+      })}
+    </>
+  );
+
   const renderPageObjects = () => (
     <>
       <DrawingLayer strokes={activePage.strokes} links={workspace.links} highlightedId={highlightedId} deleteMode={tool === "delete"} onDelete={(id) => deleteObject({ kind: "stroke", id, noteId: activeNote.id, pageId: activePage.id })} onLinkActivate={activateLink} onLinkPressStart={beginLinkPress} onLinkPressEnd={endLinkPress} onLinkPreview={previewLink} />
@@ -4029,10 +4067,15 @@ export function Workspace() {
     window.requestAnimationFrame(() => {
       const current = notebookScrollRef.current;
       if (!current) return;
+      if (activeNote.continuousPageScroll) {
+        const page = [...current.querySelectorAll<HTMLElement>("[data-continuous-page-id]")].find((candidate) => candidate.dataset.continuousPageId === activePage.id);
+        page?.scrollIntoView?.({ block: "center", inline: "nearest" });
+        return;
+      }
       if (typeof current.scrollTo === "function") current.scrollTo(0, 0);
       else { current.scrollLeft = 0; current.scrollTop = 0; }
     });
-  }, [filmstripNear, rightOpen, sidebarShown]);
+  }, [activeNote.continuousPageScroll, activePage.id, filmstripNear, rightOpen, sidebarShown]);
 
   const handleNotebookWheel = (event: ReactWheelEvent<HTMLDivElement>) => {
     if (!event.ctrlKey && !event.metaKey) return;
@@ -4040,6 +4083,34 @@ export function Workspace() {
     const factor = Math.exp(-event.deltaY * .01);
     updateNotebookZoom(notebookZoom * factor, { x: event.clientX, y: event.clientY });
   };
+
+  const handleNotebookScroll = () => {
+    if (!activeNote.continuousPageScroll || interactionStart.current) return;
+    const scroll = notebookScrollRef.current;
+    if (!scroll) return;
+    const viewport = scroll.getBoundingClientRect();
+    const viewportCenter = viewport.top + viewport.height / 2;
+    const pages = [...scroll.querySelectorAll<HTMLElement>("[data-continuous-page-id]")];
+    const closest = pages.reduce<{ id: string; distance: number } | null>((best, page) => {
+      const rect = page.getBoundingClientRect();
+      const distance = Math.abs(rect.top + rect.height / 2 - viewportCenter);
+      const id = page.dataset.continuousPageId;
+      return id && (!best || distance < best.distance) ? { id, distance } : best;
+    }, null);
+    if (!closest || closest.id === activePage.id) return;
+    setActivePageId(closest.id);
+    setSelected(undefined);
+    setSelectedTextIds([]);
+  };
+
+  const openNotebookPage = useCallback((pageId: string) => {
+    navigateTo(activeNote.id, pageId);
+    if (!activeNote.continuousPageScroll) return;
+    window.requestAnimationFrame(() => {
+      const page = [...(notebookScrollRef.current?.querySelectorAll<HTMLElement>("[data-continuous-page-id]") ?? [])].find((candidate) => candidate.dataset.continuousPageId === pageId);
+      page?.scrollIntoView?.({ block: "center", inline: "nearest" });
+    });
+  }, [activeNote.continuousPageScroll, activeNote.id, navigateTo]);
 
   const updateLinkPeekZoom = (nextZoom: number, center?: { x: number; y: number }) => {
     const media = linkPeekMediaRef.current;
@@ -4568,6 +4639,23 @@ export function Workspace() {
   };
 
   const globalSurfaceOpen = dashboardOpen || referencesMapOpen;
+
+  useEffect(() => {
+    if (globalSurfaceOpen || activeNote.mode !== "notebook") return;
+    const updateFilmstripProximity = (event: PointerEvent) => {
+      const rect = filmstripRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      setFilmstripNear((wasNear) => {
+        const horizontalDistance = wasNear ? FILMSTRIP_HIDE_HORIZONTAL_DISTANCE : FILMSTRIP_REVEAL_DISTANCE;
+        const verticalDistance = wasNear ? FILMSTRIP_HIDE_DISTANCE : FILMSTRIP_REVEAL_DISTANCE;
+        const next = event.clientX >= rect.left - horizontalDistance && event.clientX <= rect.right + horizontalDistance
+          && event.clientY >= rect.top - verticalDistance && event.clientY <= rect.bottom + verticalDistance;
+        return wasNear === next ? wasNear : next;
+      });
+    };
+    document.addEventListener("pointermove", updateFilmstripProximity);
+    return () => document.removeEventListener("pointermove", updateFilmstripProximity);
+  }, [activeNote.mode, globalSurfaceOpen]);
   const openWorkspaceMenuFromHover = () => {
     if (workspaceMenuCloseTimerRef.current !== null) window.clearTimeout(workspaceMenuCloseTimerRef.current);
     workspaceMenuCloseTimerRef.current = null;
@@ -4691,7 +4779,7 @@ export function Workspace() {
                 onDragOver={(event) => event.preventDefault()}
                 onDrop={() => { if (draggedPageId) updateNote(activeNote.id, (note) => reorderPage(note, draggedPageId, index)); setDraggedPageId(null); }}
               >
-                <button data-testid={`page-${page.id}`} className="page-thumbnail-button" onClick={() => navigateTo(activeNote.id, page.id)}>
+                <button data-testid={`page-${page.id}`} className="page-thumbnail-button" onClick={() => openNotebookPage(page.id)}>
                   <span className="page-index">{String(index + 1).padStart(2, "0")}</span>
                   <div className={`page-thumbnail template-${page.template} ${colorTheme === "dark" && !page.backgroundAssetId ? "dark-page" : ""}`}><div className="thumb-title">{stripHtml(page.blocks.find((block) => block.kind === "title")?.html ?? page.title)}</div><div className="thumb-lines"><i /><i /><i /><i /></div>{!!page.attachments.length && <ImageIcon size={12} />}</div>
                   <span className="thumb-name">{page.title}</span>
@@ -4711,13 +4799,13 @@ export function Workspace() {
           className={`note-workspace ${referencesMapOpen ? "references-map-workspace ui-chrome" : dashboardOpen ? "dashboard-workspace ui-chrome" : `mode-${activeNote.mode}`}`}
           onPointerMove={(event) => {
             if (globalSurfaceOpen || activeNote.mode !== "notebook") return;
-            const near = (element: HTMLElement | null) => {
+            const near = (element: HTMLElement | null, distance = 80) => {
               if (!element) return false;
               const rect = element.getBoundingClientRect();
-              return event.clientX >= rect.left - 80 && event.clientX <= rect.right + 80 && event.clientY >= rect.top - 80 && event.clientY <= rect.bottom + 80;
+              return event.clientX >= rect.left - distance && event.clientX <= rect.right + distance && event.clientY >= rect.top - distance && event.clientY <= rect.bottom + distance;
             };
             setToolRailNear((current) => { const next = near(toolRailRef.current); return current === next ? current : next; });
-            setFilmstripNear((current) => { const next = near(filmstripRef.current); return current === next ? current : next; });
+            setFilmstripNear((current) => { const next = near(filmstripRef.current, current ? FILMSTRIP_HIDE_DISTANCE : FILMSTRIP_REVEAL_DISTANCE); return current === next ? current : next; });
           }}
           onPointerLeave={() => { setToolRailNear(false); setFilmstripNear(false); }}
         >
@@ -4841,8 +4929,37 @@ export function Workspace() {
               </section>
             </div>
           </div> : <>
-          {activeNote.mode === "notebook" ? <div ref={notebookScrollRef} className="editor-surface notebook-scroll" onWheel={handleNotebookWheel} onPointerDown={handleNotebookOutsidePointerDown}>
-            <div ref={notebookWrapRef} className="canvas-wrap" style={{ ["--zoom" as string]: notebookZoom / 100, ["--inverse-zoom" as string]: 100 / notebookZoom }}>
+          {activeNote.mode === "notebook" ? <div ref={notebookScrollRef} className={`editor-surface notebook-scroll ${activeNote.continuousPageScroll ? "is-continuous" : ""}`} onScroll={handleNotebookScroll} onWheel={handleNotebookWheel} onPointerDown={handleNotebookOutsidePointerDown}>
+            {activeNote.continuousPageScroll ? <div ref={notebookWrapRef} className="continuous-pages-wrap" style={{ ["--zoom" as string]: notebookZoom / 100, ["--inverse-zoom" as string]: 100 / notebookZoom }}>
+              {activeNote.pages.map((page) => {
+                const isActive = page.id === activePage.id;
+                const backgroundUrl = page.backgroundAssetId ? assetUrls[page.backgroundAssetId] : undefined;
+                return <div key={page.id} className={`continuous-page-wrap ${isActive ? "active" : ""}`} data-continuous-page-id={page.id}>
+                  <div
+                    ref={isActive ? stageRef : undefined}
+                    data-testid={isActive ? "note-stage" : `continuous-page-${page.id}`}
+                    aria-label={`${page.title}${isActive ? ", current page" : ""}`}
+                    className={`page-stage continuous-page-stage ${isActive ? "" : "continuous-page-preview"} template-${page.template} tool-${tool} ${page.backgroundAssetId && page.backgroundMime === "image/png" ? "has-bitmap-template" : ""} ${colorTheme === "dark" && !page.backgroundAssetId ? "dark-page" : ""}`}
+                    style={{ backgroundImage: page.backgroundAssetId && page.backgroundMime !== "application/pdf" && backgroundUrl ? `url(${backgroundUrl})` : undefined, fontFamily: fontStack(activeNote.font), lineHeight: activeNote.lineHeight }}
+                    onPointerDown={isActive ? handleSurfacePointerDown : (event) => { event.stopPropagation(); clearCanvasSelection(); setActivePageId(page.id); }}
+                    onPointerMove={isActive ? handlePointerMove : undefined}
+                    onPointerUp={isActive ? endPointerGesture : undefined}
+                    onPointerCancel={isActive ? endPointerGesture : undefined}
+                    onLostPointerCapture={isActive ? endPointerGesture : undefined}
+                  >
+                    {page.backgroundAssetId && page.backgroundMime === "application/pdf" && backgroundUrl && <PdfPreview
+                      sourceUrl={backgroundUrl}
+                      page={page.backgroundPageNumber ?? 1}
+                      label={workspace.notebookTemplates.find((item) => item.id === page.notebookTemplateId)?.name ?? "Notebook template"}
+                      presentation="template"
+                      onPageChange={() => undefined}
+                      onPageCount={isActive ? (pageCount) => page.notebookTemplateId && updateTemplatePageCount(page.notebookTemplateId, pageCount) : undefined}
+                    />}
+                    {isActive ? <>{tool === "shape" && shapeType === "arrow" && pendingArrowStart && pendingArrowPoint && <PendingArrowPreview start={pendingArrowStart} end={pendingArrowPoint} />}{renderPageObjects()}</> : renderStaticPageObjects(page)}
+                  </div>
+                </div>;
+              })}
+            </div> : <div ref={notebookWrapRef} className="canvas-wrap" style={{ ["--zoom" as string]: notebookZoom / 100, ["--inverse-zoom" as string]: 100 / notebookZoom }}>
               <div
                 ref={stageRef}
                 data-testid="note-stage"
@@ -4854,18 +4971,11 @@ export function Workspace() {
                 onPointerCancel={endPointerGesture}
                 onLostPointerCapture={endPointerGesture}
               >
-                {activePage.backgroundAssetId && activePage.backgroundMime === "application/pdf" && assetUrls[activePage.backgroundAssetId] && <PdfPreview
-                  sourceUrl={assetUrls[activePage.backgroundAssetId]}
-                  page={activePage.backgroundPageNumber ?? 1}
-                  label={workspace.notebookTemplates.find((item) => item.id === activePage.notebookTemplateId)?.name ?? "Notebook template"}
-                  presentation="template"
-                  onPageChange={() => undefined}
-                  onPageCount={(pageCount) => activePage.notebookTemplateId && updateTemplatePageCount(activePage.notebookTemplateId, pageCount)}
-                />}
+                {activePage.backgroundAssetId && activePage.backgroundMime === "application/pdf" && assetUrls[activePage.backgroundAssetId] && <PdfPreview sourceUrl={assetUrls[activePage.backgroundAssetId]} page={activePage.backgroundPageNumber ?? 1} label={workspace.notebookTemplates.find((item) => item.id === activePage.notebookTemplateId)?.name ?? "Notebook template"} presentation="template" onPageChange={() => undefined} onPageCount={(pageCount) => activePage.notebookTemplateId && updateTemplatePageCount(activePage.notebookTemplateId, pageCount)} />}
                 {tool === "shape" && shapeType === "arrow" && pendingArrowStart && pendingArrowPoint && <PendingArrowPreview start={pendingArrowStart} end={pendingArrowPoint} />}
                 {renderPageObjects()}
               </div>
-            </div>
+            </div>}
           </div> : <div
             ref={canvasAreaRef}
             className={`editor-surface infinite-canvas-area tool-${tool} ${spaceDown ? "is-pannable" : ""}`}
@@ -4887,8 +4997,8 @@ export function Workspace() {
             onFit={activeNote.mode === "canvas" ? fitCanvasContent : fitNotebookPage}
           />
           {activeNote.mode === "notebook" && <div ref={filmstripRef} className={`page-filmstrip ui-chrome ${filmstripNear ? "is-proximity-visible" : ""}`} aria-label="Notebook pages">
-            <div ref={filmstripPagesRef} className="filmstrip-pages">{activeNote.pages.map((page, index) => <div className={`filmstrip-page ${page.id === activePage.id ? "active" : ""}`} key={page.id} draggable onDragStart={() => setDraggedPageId(page.id)} onDragOver={(event) => event.preventDefault()} onDrop={() => { if (draggedPageId) updateNote(activeNote.id, (note) => reorderPage(note, draggedPageId, index)); setDraggedPageId(null); }}><button data-testid={`filmstrip-page-${page.id}`} aria-label={`Open ${page.title}`} aria-current={page.id === activePage.id ? "page" : undefined} onClick={() => navigateTo(activeNote.id, page.id)}><span className={`filmstrip-preview template-${page.template} ${colorTheme === "dark" && !page.backgroundAssetId ? "dark-page" : ""}`}><strong>{stripHtml(page.blocks.find((block) => block.kind === "title")?.html ?? page.title)}</strong><i /><i /><i />{!!page.attachments.length && <ImageIcon size={11} />}</span><small>{index + 1}</small></button><span className="filmstrip-actions"><button aria-label={`Duplicate ${page.title}`} onClick={() => duplicatePage(page.id)}><Copy size={11} /></button><button aria-label={`Delete ${page.title}`} onClick={() => removePage(page.id)}><Trash2 size={11} /></button></span></div>)}</div>
-            <div className="filmstrip-navigation"><span className="filmstrip-position" aria-label="Notebook page position">Page {activeNote.pages.findIndex((page) => page.id === activePage.id) + 1} of {activeNote.pages.length}</span><button aria-label="Previous notebook page" disabled={activeNote.pages[0].id === activePage.id} onClick={() => { const index = activeNote.pages.findIndex((page) => page.id === activePage.id); if (index > 0) navigateTo(activeNote.id, activeNote.pages[index - 1].id); }}><ChevronLeft size={16} /></button><button aria-label="Next notebook page" disabled={activeNote.pages.at(-1)?.id === activePage.id} onClick={() => { const index = activeNote.pages.findIndex((page) => page.id === activePage.id); if (index < activeNote.pages.length - 1) navigateTo(activeNote.id, activeNote.pages[index + 1].id); }}><ChevronRight size={16} /></button><button data-testid="filmstrip-new-page" aria-label="Add page" onClick={addPage}><Plus size={16} /></button></div>
+            <div ref={filmstripPagesRef} className="filmstrip-pages">{activeNote.pages.map((page, index) => <div className={`filmstrip-page ${page.id === activePage.id ? "active" : ""}`} key={page.id} draggable onDragStart={() => setDraggedPageId(page.id)} onDragOver={(event) => event.preventDefault()} onDrop={() => { if (draggedPageId) updateNote(activeNote.id, (note) => reorderPage(note, draggedPageId, index)); setDraggedPageId(null); }}><button data-testid={`filmstrip-page-${page.id}`} aria-label={`Open ${page.title}`} aria-current={page.id === activePage.id ? "page" : undefined} onClick={() => openNotebookPage(page.id)}><span className={`filmstrip-preview template-${page.template} ${colorTheme === "dark" && !page.backgroundAssetId ? "dark-page" : ""}`}><strong>{stripHtml(page.blocks.find((block) => block.kind === "title")?.html ?? page.title)}</strong><i /><i /><i />{!!page.attachments.length && <ImageIcon size={11} />}</span><small>{index + 1}</small></button><span className="filmstrip-actions"><button aria-label={`Duplicate ${page.title}`} onClick={() => duplicatePage(page.id)}><Copy size={11} /></button><button aria-label={`Delete ${page.title}`} onClick={() => removePage(page.id)}><Trash2 size={11} /></button></span></div>)}</div>
+            <div className="filmstrip-navigation"><span className="filmstrip-position" aria-label="Notebook page position">Page {activeNote.pages.findIndex((page) => page.id === activePage.id) + 1} of {activeNote.pages.length}</span><button aria-label="Previous notebook page" disabled={activeNote.pages[0].id === activePage.id} onClick={() => { const index = activeNote.pages.findIndex((page) => page.id === activePage.id); if (index > 0) openNotebookPage(activeNote.pages[index - 1].id); }}><ChevronLeft size={16} /></button><button aria-label="Next notebook page" disabled={activeNote.pages.at(-1)?.id === activePage.id} onClick={() => { const index = activeNote.pages.findIndex((page) => page.id === activePage.id); if (index < activeNote.pages.length - 1) openNotebookPage(activeNote.pages[index + 1].id); }}><ChevronRight size={16} /></button><button data-testid="filmstrip-new-page" aria-label="Add page" onClick={addPage}><Plus size={16} /></button></div>
           </div>}
           </>}
         </section>}
@@ -4910,6 +5020,7 @@ export function Workspace() {
             </>}
             {inspectorTab === "properties" && <>
               <section className="inspector-section settings-section"><div className="inspector-heading"><span>{documentKindTitle(activeNote)}</span></div><label>Folder<select value={activeNote.folderId} onChange={(event) => applyWorkspace((current) => moveNote(current, activeNote.id, event.target.value))}>{workspace.folders.map((folder) => <option key={folder.id} value={folder.id}>{getFolderName(workspace, folder.id)}</option>)}</select></label><label>Note name<input key={`${activeNote.id}:${activeNote.title}`} defaultValue={activeNote.title} onBlur={(event) => commitNoteName(event.currentTarget)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} /></label><label>Page name<input value={activePage.title} onChange={(event) => updatePage((page) => renamePage(page, event.target.value))} /></label><label>Template<select value={activePage.template} onChange={(event) => updatePage((page) => ({ ...page, template: event.target.value as PageTemplate, backgroundAssetId: undefined }))}><option value="plain">Plain</option><option value="ruled">Ruled</option><option value="grid">Grid</option><option value="dots">Dotted</option></select></label><label className="page-wrap-toggle"><input type="checkbox" checked={activePage.wrapTextAroundImages === true} onChange={(event) => updatePage((page) => ({ ...page, wrapTextAroundImages: event.target.checked }))} /><span><strong>Wrap text around images on this page</strong><small>Image-only obstacles; narrow columns flow below.</small></span></label><button className="secondary-action" onClick={() => templateInput.current?.click()}><ImageIcon size={15} />Use image as template</button>{activePage.backgroundAssetId && <button className="remove-background" onClick={() => updatePage((page) => ({ ...page, backgroundAssetId: undefined }))}><Trash2 size={14} />Remove custom template</button>}</section>
+              {activeNote.mode === "notebook" && <section className="inspector-section settings-section page-flow-settings" aria-label="Page flow"><div className="inspector-heading"><span>Page flow</span></div><label className="page-wrap-toggle"><input type="checkbox" checked={activeNote.continuousPageScroll === true} onChange={(event) => updateNote(activeNote.id, (note) => ({ ...note, continuousPageScroll: event.target.checked }))} /><span><strong>Infinite scroll through pages</strong><small>Show every page in one continuous view while keeping visible page breaks.</small></span></label></section>}
               <section className="inspector-section writing-layouts-section" aria-label="Writing layouts"><div className="inspector-heading"><span>Writing layout</span><small>{matchingLayouts.length}</small></div><button className="secondary-action" onClick={() => openLayoutDesigner()}><BoxSelect size={15} />Design layout</button><button className="secondary-action" onClick={() => setSuggestionFormatDialogOpen(true)} disabled={!!templateAnalysis}><Sparkles size={15} />Suggest fields</button>{matchingLayouts.length > 0 && <button className="secondary-action" onClick={openLayoutApplyDialog}><Plus size={15} />Apply layout</button>}{matchingLayouts.map((layout) => <div className="writing-layout-row" key={layout.id}><span><strong>{layout.name}</strong><small>v{layout.version} · {layout.pages.reduce((count, entry) => count + entry.fields.length, 0)} fields</small></span><button aria-label={`Edit ${layout.name}`} onClick={() => openLayoutDesigner(layout)}>Edit</button></div>)}<small>Layouts are local, page-aware, and only update empty unchanged instances.</small></section>
               {selected && selectedTransform && <section className="inspector-section transform-properties"><div className="inspector-heading"><span>Selected {selected.kind}</span></div>{(["x", "y", "width", "height", "rotation"] as const).map((key) => <label key={key}>{key[0].toUpperCase() + key.slice(1)}<input type="number" value={Math.round(selectedTransform[key])} onChange={(event) => updateSelectedTransform(selected, { [key]: Number(event.target.value) }, true)} /></label>)}</section>}
               <section className="inspector-section local-card"><div className="local-icon"><Sparkles size={18} /></div><div><strong>Durable and local</strong><p>Notes and canvases use IndexedDB; attachments are separate blobs. Export a .lattice file for backup or transfer.</p></div></section>

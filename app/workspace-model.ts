@@ -160,6 +160,8 @@ export type Note = {
   title: string;
   folderId: string;
   pages: Page[];
+  /** Show the note's distinct pages in one vertically scrolling document view. */
+  continuousPageScroll?: boolean;
   mode: ViewMode;
   font: string;
   lineHeight: number;
@@ -419,7 +421,7 @@ export function createEmptyNote(
   page.blocks[1].y = 130;
   return {
     id: createId("note"), title: normalizedTitle, folderId, pages: [page], mode, font: "Inter",
-    lineHeight: 1.6, updatedAt: now(), canvas: { panX: 0, panY: 0, zoom: 0.82 },
+    continuousPageScroll: false, lineHeight: 1.6, updatedAt: now(), canvas: { panX: 0, panY: 0, zoom: 0.82 },
     activity: { openCount: 0, editSessionCount: 0 },
   };
 }
@@ -642,7 +644,7 @@ export function migrateLegacyWorkspace(value: unknown): WorkspaceDocument {
     return {
       id: String(rawNote.id || createId("note")), title: normalizeNoteTitle(rawNote.title),
       folderId: ensureFolder(String(rawNote.folder || "Inbox")), pages: pages.length ? pages : [createEmptyPage()],
-      mode: rawNote.mode === "canvas" ? "canvas" : "notebook", font: String(rawNote.font || "Inter"),
+      continuousPageScroll: false, mode: rawNote.mode === "canvas" ? "canvas" : "notebook", font: String(rawNote.font || "Inter"),
       lineHeight: Number(rawNote.lineHeight ?? 1.6), updatedAt: now(),
       canvas: { panX: 0, panY: 0, zoom: 0.82 },
     };
@@ -800,9 +802,10 @@ export function ensureWorkspaceDefaults(workspace: WorkspaceDocument): Workspace
     const title = normalizeNoteTitle(note.title);
     const activity = noteActivity(note);
     const activityChanged = JSON.stringify(activity) !== JSON.stringify(note.activity);
-    const noteChanged = pages.some((page, index) => page !== note.pages[index]) || title !== note.title || activityChanged;
+    const continuousPageScroll = typeof note.continuousPageScroll === "boolean" ? note.continuousPageScroll : false;
+    const noteChanged = pages.some((page, index) => page !== note.pages[index]) || title !== note.title || activityChanged || continuousPageScroll !== note.continuousPageScroll;
     if (noteChanged) changed = true;
-    return noteChanged ? { ...note, title, pages, activity } : note;
+    return noteChanged ? { ...note, title, pages, activity, continuousPageScroll } : note;
   });
   return changed ? { ...normalized, notes, templateLayouts } : normalized;
 }

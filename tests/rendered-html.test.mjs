@@ -164,6 +164,12 @@ test("keeps the complete local-first V1 capabilities wired", async () => {
   assert.match(styles, /\.mode-notebook \.page-filmstrip\.is-proximity-visible, \.mode-notebook \.page-filmstrip:focus-within \{[^}]*pointer-events:\s*none;/s);
   assert.match(styles, /\.page-filmstrip \.filmstrip-page, \.page-filmstrip \.filmstrip-navigation button \{[^}]*pointer-events:\s*auto;/s);
   assert.match(styles, /\.page-stage\.has-bitmap-template \{[^}]*background-size:\s*100% 100%;[^}]*background-position:\s*left top;[^}]*background-repeat:\s*no-repeat;/s);
+  assert.match(styles, /\.continuous-pages-wrap \{[^}]*display:\s*grid;[^}]*gap:\s*calc\(28px \* var\(--zoom\)\);/s);
+  assert.match(styles, /\.continuous-page-wrap \{[^}]*height:\s*calc\(1060px \* var\(--zoom\)\);[^}]*position:\s*relative;/s);
+  assert.match(workspace, /activeNote\.continuousPageScroll \? "is-continuous"/s);
+  assert.match(workspace, /Infinite scroll through pages/);
+  assert.match(workspace, /FILMSTRIP_HIDE_HORIZONTAL_DISTANCE = 8/);
+  assert.match(workspace, /document\.addEventListener\("pointermove", updateFilmstripProximity\)/s);
   assert.match(workspace, /<main className="app-shell" data-ui-size=\{uiSize\} data-theme=\{colorTheme\}/s);
   assert.match(workspace, /className="[^"]*ui-chrome[^"]*"/s);
   assert.match(styles, /\.app-shell\[data-ui-size="compact"\]\s*\{[\s\S]*--ui-topbar-size:\s*36px;[\s\S]*--ui-label-size:\s*8px;[\s\S]*--ui-menu-item-height:\s*25px;/s);
