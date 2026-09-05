@@ -496,7 +496,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .zoom-actions-row button:focus-visible { position: relative; z-index: 1; }
 .zoom-actions-row button kbd { color: #8d8880; font-size: 8px; }
 
-.page-filmstrip { position: absolute; left: 23px; right: calc(var(--ui-panel-width) + 4px); bottom: 118px; z-index: 27; min-width: 0; display: flex; align-items: flex-end; gap: 11px; }
+.page-filmstrip { position: absolute; left: 23px; right: calc(var(--ui-panel-width) + 4px); bottom: 118px; z-index: 27; min-width: 0; display: flex; align-items: flex-end; gap: 16px; }
 .page-filmstrip .filmstrip-page, .page-filmstrip .filmstrip-navigation button { pointer-events: auto; }
 .filmstrip-pages { min-width: 0; max-width: 640px; display: flex; align-items: flex-end; gap: 8px; overflow-x: auto; scrollbar-width: none; scroll-behavior: smooth; }
 .filmstrip-pages::-webkit-scrollbar { display: none; }
