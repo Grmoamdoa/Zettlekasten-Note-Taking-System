@@ -3103,6 +3103,7 @@ export function Workspace() {
     const result = duplicateModelPage(activeNote, pageId);
     updateNote(activeNote.id, () => result.note);
     if (result.page) setActivePageId(result.page.id);
+    return result.page?.id ?? null;
   };
 
   const removePage = (pageId: string) => {
@@ -4282,7 +4283,9 @@ export function Workspace() {
     continuousPageOverscrollSawDecayAtEndRef.current = false;
     setContinuousPageCreated(true);
     const lastPage = activeNote.pages.at(-1);
-    const pageId = appendPage(lastPage?.template ?? activePage.template);
+    // Match the page-preview copy action: the generated sheet keeps the final
+    // page's complete formatting surface while starting with cleared content.
+    const pageId = lastPage ? duplicatePage(lastPage.id) : appendPage(activePage.template);
     window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
       const page = [...(notebookScrollRef.current?.querySelectorAll<HTMLElement>("[data-continuous-page-id]") ?? [])].find((candidate) => candidate.dataset.continuousPageId === pageId);
       page?.scrollIntoView?.({ behavior: "smooth", block: "center", inline: "nearest" });

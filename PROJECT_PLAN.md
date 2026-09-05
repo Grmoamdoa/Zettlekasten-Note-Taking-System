@@ -1,5 +1,22 @@
 # Lattice V1 project plan
 
+## Current work: continuous-scroll page formatting inheritance
+
+- [x] Generate an overscroll-created page through the same layout-copy path as the page-preview duplicate control
+- [x] Retain the final page's built-in or imported surface and text-box formatting while clearing authored body content and objects
+- [x] Add a focused continuous-scroll regression covering imported-template metadata and text formatting
+- [x] Complete focused, full-suite, production-build, and lint verification
+- [ ] Merge the verified change into `main` and publish it to the existing public site
+
+Continuous-scroll page generation now copies the final page's formatting rather
+than creating a fresh page from only its built-in template. The behavior matches
+the page-preview copy action: surface metadata, writing-box geometry, typography,
+and wrapping settings carry forward, while body content, drawings, attachments,
+and regions do not. Verification passed on 2026-09-04 with the focused
+continuous-scroll regression, production build, both rendered checks, all 361
+Vitest tests across 31 files, and ESLint with zero errors plus the same six
+pre-existing navigation-trace prototype warnings.
+
 ## Current work: page-preview rail proximity correction
 
 - [x] Measure page-preview proximity from the visible thumbnails and navigation controls rather than the full positioning box

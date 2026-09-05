@@ -1010,6 +1010,19 @@ describe("workspace interactions", () => {
   });
 
   it("creates one new page from a deliberate overscroll burst at the end", async () => {
+    const workspace = structuredClone(starterWorkspace);
+    const sourcePage = workspace.notes.find((note) => note.id === "systems-note")!.pages.at(-1)!;
+    sourcePage.backgroundAssetId = "continuous-page-template";
+    sourcePage.backgroundMime = "application/pdf";
+    sourcePage.backgroundPageNumber = 4;
+    sourcePage.notebookTemplateId = "continuous-template";
+    sourcePage.templateContentReset = true;
+    sourcePage.wrapTextAroundImages = true;
+    sourcePage.blocks[1].fontFamily = "Georgia";
+    sourcePage.blocks[1].fontSize = 19;
+    sourcePage.blocks[1].lineHeight = 1.8;
+    await workspaceStorage.saveWorkspace(workspace);
+
     const user = userEvent.setup();
     render(<Workspace />);
     await screen.findByRole("navigation", { name: "Current location" });
@@ -1031,6 +1044,14 @@ describe("workspace interactions", () => {
     expect(indicator).toHaveTextContent("Keep scrolling to add a page");
     fireEvent.wheel(scroller, { deltaY: 120, deltaMode: 0 });
     await waitFor(() => expect(document.querySelectorAll(".continuous-page-wrap")).toHaveLength(4));
+    expect(screen.getByTestId("note-stage")).toHaveClass("template-grid");
+    expect(screen.getByRole("button", { name: "Remove custom template" })).toBeInTheDocument();
+    const generatedBody = screen.getByTestId("note-stage").querySelector<HTMLElement>(".note-block.kind-body")!;
+    expect(generatedBody).toHaveStyle({ left: "82px", top: "175px", width: "640px", height: "210px" });
+    expect(generatedBody.style.fontFamily).toContain("Georgia");
+    expect(generatedBody.style.fontSize).toBe("19px");
+    expect(generatedBody.style.lineHeight).toBe("1.8");
+    expect(generatedBody.querySelector(".rich-editor")).toHaveTextContent("");
     expect(indicator).toHaveClass("is-created");
     expect(indicator).toHaveTextContent("New page added");
     fireEvent.wheel(scroller, { deltaY: 140, deltaMode: 0 });
