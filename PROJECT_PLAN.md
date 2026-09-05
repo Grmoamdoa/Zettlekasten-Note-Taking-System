@@ -6,7 +6,7 @@
 - [x] Retain the final page's built-in or imported surface and text-box formatting while clearing authored body content and objects
 - [x] Add a focused continuous-scroll regression covering imported-template metadata and text formatting
 - [x] Complete focused, full-suite, production-build, and lint verification
-- [ ] Merge the verified change into `main` and publish it to the existing public site
+- [x] Merge the verified change into `main` and publish it to the existing public site
 
 Continuous-scroll page generation now copies the final page's formatting rather
 than creating a fresh page from only its built-in template. The behavior matches
@@ -15,7 +15,9 @@ and wrapping settings carry forward, while body content, drawings, attachments,
 and regions do not. Verification passed on 2026-09-04 with the focused
 continuous-scroll regression, production build, both rendered checks, all 361
 Vitest tests across 31 files, and ESLint with zero errors plus the same six
-pre-existing navigation-trace prototype warnings.
+pre-existing navigation-trace prototype warnings. Merged into `main` and
+published as public Sites version 50 on 2026-09-04 at
+`https://lattice-connected-notes.jetbooster91.chatgpt.site`.
 
 ## Current work: page-preview rail proximity correction
 
