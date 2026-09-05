@@ -1223,13 +1223,19 @@ describe("workspace interactions", () => {
     const tools = screen.getByLabelText("Note tools");
     const pages = screen.getByLabelText("Notebook pages");
     vi.spyOn(tools, "getBoundingClientRect").mockReturnValue({ left: 400, right: 800, top: 700, bottom: 770, width: 400, height: 70, x: 400, y: 700, toJSON: () => ({}) });
-    vi.spyOn(pages, "getBoundingClientRect").mockReturnValue({ left: 20, right: 360, top: 560, bottom: 680, width: 340, height: 120, x: 20, y: 560, toJSON: () => ({}) });
+    vi.spyOn(pages, "getBoundingClientRect").mockReturnValue({ left: 20, right: 800, top: 560, bottom: 680, width: 780, height: 120, x: 20, y: 560, toJSON: () => ({}) });
+    vi.spyOn(pages.querySelector<HTMLElement>(".filmstrip-pages")!, "getBoundingClientRect").mockReturnValue({ left: 20, right: 250, top: 560, bottom: 680, width: 230, height: 120, x: 20, y: 560, toJSON: () => ({}) });
+    vi.spyOn(pages.querySelector<HTMLElement>(".filmstrip-navigation")!, "getBoundingClientRect").mockReturnValue({ left: 258, right: 360, top: 560, bottom: 680, width: 102, height: 120, x: 258, y: 560, toJSON: () => ({}) });
 
     fireEvent.pointerMove(workspace, { clientX: 200, clientY: 200 });
     expect(sheet).not.toHaveClass("is-proximity-visible");
     expect(tools).not.toHaveClass("is-proximity-visible");
     expect(pages).not.toHaveClass("is-proximity-visible");
     fireEvent.pointerMove(workspace, { clientX: 420, clientY: 620 });
+    expect(pages).not.toHaveClass("is-proximity-visible");
+    fireEvent.pointerMove(workspace, { clientX: 300, clientY: 620 });
+    expect(pages).toHaveClass("is-proximity-visible");
+    fireEvent.pointerMove(workspace, { clientX: 700, clientY: 620 });
     expect(pages).not.toHaveClass("is-proximity-visible");
     fireEvent.pointerMove(workspace, { clientX: 300, clientY: 620 });
     expect(pages).toHaveClass("is-proximity-visible");

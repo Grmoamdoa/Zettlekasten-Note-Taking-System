@@ -1,5 +1,23 @@
 # Lattice V1 project plan
 
+## Current work: page-preview rail proximity correction
+
+- [x] Measure page-preview proximity from the visible thumbnails and navigation controls rather than the full positioning box
+- [x] Preserve separate reveal and hide hysteresis for horizontal and vertical pointer movement
+- [x] Add a regression for a pointer far across the unused filmstrip positioning area
+- [x] Complete focused, full-suite, production-build, and lint verification
+- [ ] Publish the verified update to the existing public site
+
+Implemented on 2026-09-04. The notebook filmstrip's absolutely positioned shell
+can span most of the workspace even when its thumbnails and controls occupy only
+the left side. Proximity now uses the union of those visible child regions, so a
+pointer crossing the unused shell no longer keeps the page previews open. The
+reviewed update preserves the existing 44px reveal radius, 8px horizontal hide
+margin, and 20px vertical hide margin, and removes the competing workspace-level
+filmstrip calculation. Verification passes with the focused workspace suite,
+the production build and rendered checks, all 361 Vitest tests, and ESLint with
+zero errors plus the same six pre-existing navigation-trace prototype warnings.
+
 ## Current work: responsive notebook centering and PDF export
 
 - [x] Center single-page and continuous notebook sheets across wide, narrow, tall, and short window shapes without hiding the page's leading edge when horizontal scrolling is required
