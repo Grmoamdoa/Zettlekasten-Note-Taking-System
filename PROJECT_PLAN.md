@@ -6,7 +6,7 @@
 - [x] Preserve separate reveal and hide hysteresis for horizontal and vertical pointer movement
 - [x] Add a regression for a pointer far across the unused filmstrip positioning area
 - [x] Complete focused, full-suite, production-build, and lint verification
-- [ ] Publish the verified update to the existing public site
+- [x] Publish the verified update to the existing public site
 
 Implemented on 2026-09-04. The notebook filmstrip's absolutely positioned shell
 can span most of the workspace even when its thumbnails and controls occupy only
@@ -17,6 +17,9 @@ margin, and 20px vertical hide margin, and removes the competing workspace-level
 filmstrip calculation. Verification passes with the focused workspace suite,
 the production build and rendered checks, all 361 Vitest tests, and ESLint with
 zero errors plus the same six pre-existing navigation-trace prototype warnings.
+
+Published as public Sites version 48 on 2026-09-04 at
+`https://lattice-connected-notes.jetbooster91.chatgpt.site`.
 
 ## Current work: responsive notebook centering and PDF export
 
