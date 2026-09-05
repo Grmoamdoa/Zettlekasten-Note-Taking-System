@@ -5,11 +5,13 @@
 - [x] Add a small separation between duplicate actions and the add-page control in the notebook filmstrip
 - [x] Preserve existing button sizing, hit targets, responsive behavior, and filmstrip proximity logic
 - [x] Add a rendered-source regression for the spacing rule
-- [ ] Complete build, full regression, merge, and public publication
+- [x] Complete build, full regression, merge, and public publication
 
 The notebook filmstrip now uses a 16px gap between the page previews and its
 navigation controls, giving the duplicate action on the final preview a little
-more breathing room before the add-page button.
+more breathing room before the add-page button. The verified change is merged
+into `main` and published as public Sites version 52 on 2026-09-04 at
+`https://lattice-connected-notes.jetbooster91.chatgpt.site`.
 
 ## Current work: continuous-scroll page formatting inheritance
 
