@@ -295,6 +295,25 @@ const CONTINUOUS_PAGE_OVERSCROLL_ARM_DELAY = 90;
 const CONTINUOUS_PAGE_OVERSCROLL_GESTURE_PAUSE = 180;
 const CONTINUOUS_PAGE_OVERSCROLL_UNLOCK_DELAY = 700;
 
+type ProximityRect = Pick<DOMRect, "left" | "right" | "top" | "bottom">;
+
+const unionElementRects = (...elements: Array<HTMLElement | null>): ProximityRect | null => {
+  const rects = elements
+    .map((element) => element?.getBoundingClientRect())
+    .filter((rect): rect is DOMRect => !!rect && rect.width > 0 && rect.height > 0);
+  if (!rects.length) return null;
+  return {
+    left: Math.min(...rects.map((rect) => rect.left)),
+    right: Math.max(...rects.map((rect) => rect.right)),
+    top: Math.min(...rects.map((rect) => rect.top)),
+    bottom: Math.max(...rects.map((rect) => rect.bottom)),
+  };
+};
+
+const pointIsNearRect = (point: { clientX: number; clientY: number }, rect: ProximityRect | null, distance: number) => !!rect
+  && point.clientX >= rect.left - distance && point.clientX <= rect.right + distance
+  && point.clientY >= rect.top - distance && point.clientY <= rect.bottom + distance;
+
 const fieldGuides = (field: TemplateFieldDefinition, layoutId: string): SnapGuide[] => [
   { id: `${layoutId}-${field.id}-left`, axis: "x", position: field.rect.x, kind: "field", priority: 0 },
   { id: `${layoutId}-${field.id}-center-x`, axis: "x", position: field.rect.x + field.rect.width / 2, kind: "field", priority: 0 },
@@ -791,6 +810,7 @@ export function Workspace() {
   const zoomShortcutRef = useRef<(event: KeyboardEvent) => boolean>(() => false);
   const imageViewerScrollRef = useRef<HTMLDivElement>(null);
   const filmstripPagesRef = useRef<HTMLDivElement>(null);
+  const filmstripNavigationRef = useRef<HTMLDivElement>(null);
   const toolRailRef = useRef<HTMLDivElement>(null);
   const filmstripRef = useRef<HTMLDivElement>(null);
   const exportUrlRef = useRef<string | null>(null);
@@ -4835,16 +4855,19 @@ export function Workspace() {
 
   const globalSurfaceOpen = dashboardOpen || referencesMapOpen;
 
+  const filmstripProximityRect = () => unionElementRects(filmstripPagesRef.current, filmstripNavigationRef.current);
+
   useEffect(() => {
     if (globalSurfaceOpen || activeNote.mode !== "notebook") return;
     const updateFilmstripProximity = (event: PointerEvent) => {
-      const rect = filmstripRef.current?.getBoundingClientRect();
+      const rect = filmstripProximityRect();
       if (!rect) return;
       setFilmstripNear((wasNear) => {
         const horizontalDistance = wasNear ? FILMSTRIP_HIDE_HORIZONTAL_DISTANCE : FILMSTRIP_REVEAL_DISTANCE;
         const verticalDistance = wasNear ? FILMSTRIP_HIDE_DISTANCE : FILMSTRIP_REVEAL_DISTANCE;
-        const next = event.clientX >= rect.left - horizontalDistance && event.clientX <= rect.right + horizontalDistance
-          && event.clientY >= rect.top - verticalDistance && event.clientY <= rect.bottom + verticalDistance;
+        const next = pointIsNearRect(event, rect, Math.max(horizontalDistance, verticalDistance))
+          && pointIsNearRect({ clientX: event.clientX, clientY: rect.top }, rect, verticalDistance)
+          && pointIsNearRect({ clientX: event.clientX, clientY: rect.bottom }, rect, verticalDistance);
         return wasNear === next ? wasNear : next;
       });
     };
@@ -4994,13 +5017,7 @@ export function Workspace() {
           className={`note-workspace ${referencesMapOpen ? "references-map-workspace ui-chrome" : dashboardOpen ? "dashboard-workspace ui-chrome" : `mode-${activeNote.mode}`}`}
           onPointerMove={(event) => {
             if (globalSurfaceOpen || activeNote.mode !== "notebook") return;
-            const near = (element: HTMLElement | null, distance = 80) => {
-              if (!element) return false;
-              const rect = element.getBoundingClientRect();
-              return event.clientX >= rect.left - distance && event.clientX <= rect.right + distance && event.clientY >= rect.top - distance && event.clientY <= rect.bottom + distance;
-            };
-            setToolRailNear((current) => { const next = near(toolRailRef.current); return current === next ? current : next; });
-            setFilmstripNear((current) => { const next = near(filmstripRef.current, current ? FILMSTRIP_HIDE_DISTANCE : FILMSTRIP_REVEAL_DISTANCE); return current === next ? current : next; });
+            setToolRailNear((current) => { const next = pointIsNearRect(event, toolRailRef.current?.getBoundingClientRect() ?? null, 80); return current === next ? current : next; });
           }}
           onPointerLeave={() => { setToolRailNear(false); setFilmstripNear(false); }}
         >
@@ -5199,7 +5216,7 @@ export function Workspace() {
           />
           {activeNote.mode === "notebook" && <div ref={filmstripRef} className={`page-filmstrip ui-chrome ${filmstripNear ? "is-proximity-visible" : ""}`} aria-label="Notebook pages">
             <div ref={filmstripPagesRef} className="filmstrip-pages">{activeNote.pages.map((page, index) => <div className={`filmstrip-page ${page.id === activePage.id ? "active" : ""}`} key={page.id} draggable onDragStart={() => setDraggedPageId(page.id)} onDragOver={(event) => event.preventDefault()} onDrop={() => { if (draggedPageId) updateNote(activeNote.id, (note) => reorderPage(note, draggedPageId, index)); setDraggedPageId(null); }}><button data-testid={`filmstrip-page-${page.id}`} aria-label={`Open ${page.title}`} aria-current={page.id === activePage.id ? "page" : undefined} onClick={() => openNotebookPage(page.id)}><span className={`filmstrip-preview template-${page.template} ${colorTheme === "dark" && !page.backgroundAssetId ? "dark-page" : ""}`}><strong>{stripHtml(page.blocks.find((block) => block.kind === "title")?.html ?? page.title)}</strong><i /><i /><i />{!!page.attachments.length && <ImageIcon size={11} />}</span><small>{index + 1}</small></button><span className="filmstrip-actions"><button aria-label={`Duplicate ${page.title}`} onClick={() => duplicatePage(page.id)}><Copy size={11} /></button><button aria-label={`Delete ${page.title}`} onClick={() => removePage(page.id)}><Trash2 size={11} /></button></span></div>)}</div>
-            <div className="filmstrip-navigation"><span className="filmstrip-position" aria-label="Notebook page position">Page {activeNote.pages.findIndex((page) => page.id === activePage.id) + 1} of {activeNote.pages.length}</span><button aria-label="Previous notebook page" disabled={activeNote.pages[0].id === activePage.id} onClick={() => { const index = activeNote.pages.findIndex((page) => page.id === activePage.id); if (index > 0) openNotebookPage(activeNote.pages[index - 1].id); }}><ChevronLeft size={16} /></button><button aria-label="Next notebook page" disabled={activeNote.pages.at(-1)?.id === activePage.id} onClick={() => { const index = activeNote.pages.findIndex((page) => page.id === activePage.id); if (index < activeNote.pages.length - 1) openNotebookPage(activeNote.pages[index + 1].id); }}><ChevronRight size={16} /></button><button data-testid="filmstrip-new-page" aria-label="Add page" onClick={addPage}><Plus size={16} /></button></div>
+            <div ref={filmstripNavigationRef} className="filmstrip-navigation"><span className="filmstrip-position" aria-label="Notebook page position">Page {activeNote.pages.findIndex((page) => page.id === activePage.id) + 1} of {activeNote.pages.length}</span><button aria-label="Previous notebook page" disabled={activeNote.pages[0].id === activePage.id} onClick={() => { const index = activeNote.pages.findIndex((page) => page.id === activePage.id); if (index > 0) openNotebookPage(activeNote.pages[index - 1].id); }}><ChevronLeft size={16} /></button><button aria-label="Next notebook page" disabled={activeNote.pages.at(-1)?.id === activePage.id} onClick={() => { const index = activeNote.pages.findIndex((page) => page.id === activePage.id); if (index < activeNote.pages.length - 1) openNotebookPage(activeNote.pages[index + 1].id); }}><ChevronRight size={16} /></button><button data-testid="filmstrip-new-page" aria-label="Add page" onClick={addPage}><Plus size={16} /></button></div>
           </div>}
           </>}
         </section>}
