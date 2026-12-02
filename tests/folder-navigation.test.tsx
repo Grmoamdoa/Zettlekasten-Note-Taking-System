@@ -208,6 +208,7 @@ describe("folder navigation", () => {
     const picker = await screen.findByRole("dialog", { name: "Choose a destination" });
     await user.click(within(picker).getAllByRole("button", { name: /Source material & excerpts/ })[0]);
     await user.dblClick(within(explorer).getByRole("gridcell", { name: "opened-source.png" }));
+    await user.click(screen.getByRole("button", { name: "Page settings" }));
 
     const fileConnections = await screen.findByRole("region", { name: "Connections for opened-source.png" });
     expect(fileConnections).toHaveTextContent("Connections created from this file");
@@ -233,6 +234,7 @@ describe("folder navigation", () => {
     await user.click(within(explorer).getByRole("button", { name: "Actions for A system for connected thought" }));
 
     await user.dblClick(within(explorer).getByRole("gridcell", { name: "A system for connected thought" }));
+    await user.click(screen.getByRole("button", { name: "Page settings" }));
     const noteConnections = await screen.findByRole("region", { name: "Links from note A system for connected thought" });
     expect(within(noteConnections).getByText("Quick capture")).toBeInTheDocument();
     expect(screen.getByText("Links on this page")).toBeInTheDocument();

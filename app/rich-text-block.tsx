@@ -3,6 +3,7 @@
 import DOMPurify from "dompurify";
 import { ClipboardEvent, FocusEvent, KeyboardEvent, MouseEvent, PointerEvent, useEffect, useLayoutEffect, useRef } from "react";
 import { TextWrapExclusion } from "./text-layout";
+import { enterInListAtRange } from "./rich-text-format";
 
 export type InlineLinkTarget = {
   noteId: string;
@@ -41,14 +42,29 @@ const SANITIZE_OPTIONS = {
   ALLOWED_ATTR: ["href", "data-note-id", "data-page-id", "data-pdf-page", "data-object-id", "data-source-id", "data-target-kind", "class", "style"],
 };
 
+const ensureEditableListPlaceholders = (root: HTMLDivElement) => {
+  root.querySelectorAll<HTMLLIElement>("ul > li, ol > li").forEach((item) => {
+    const hasText = !!item.textContent?.replaceAll("\u200B", "").trim();
+    const hasEditableContent = !!item.querySelector("br, img, video, audio, iframe");
+    if (!hasText && !hasEditableContent) item.appendChild(document.createElement("br"));
+  });
+};
+
 export const sanitizeRichText = (html: string) => {
+  let safe: string;
   if (typeof window !== "undefined" && typeof DOMPurify.sanitize === "function") {
-    return DOMPurify.sanitize(html, SANITIZE_OPTIONS);
+    safe = DOMPurify.sanitize(html, SANITIZE_OPTIONS);
+  } else {
+    safe = html
+      .replace(/<script[\s\S]*?<\/script>/gi, "")
+      .replace(/\son\w+\s*=\s*(["']).*?\1/gi, "")
+      .replace(/javascript:/gi, "");
   }
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, "")
-    .replace(/\son\w+\s*=\s*(["']).*?\1/gi, "")
-    .replace(/javascript:/gi, "");
+  if (typeof document === "undefined") return safe;
+  const container = document.createElement("div");
+  container.innerHTML = safe;
+  ensureEditableListPlaceholders(container);
+  return container.innerHTML;
 };
 
 /** Compare authored markup in the browser's stable parsed form. */
@@ -187,11 +203,12 @@ const authoredRenderedBottom = (editor: HTMLDivElement) => {
     const rects = typeof range.getClientRects === "function" ? range.getClientRects() : [];
     for (const rect of Array.from(rects)) recordRect(rect);
   }
-  if (bottom <= 0) {
-    editor.querySelectorAll<HTMLElement>("*:not([data-wrap-exclusion])").forEach((node) => {
-      if (!node.closest("[data-wrap-exclusion]")) recordRect(node.getBoundingClientRect());
-    });
-  }
+  // Text ranges do not expose geometry for blank list rows. Include authored
+  // block boxes on every pass so trailing empty bullets/numbers still grow the
+  // field beyond wrap exclusions and remain inside its clickable bounds.
+  editor.querySelectorAll<HTMLElement>("div, p, ul, ol, li, br").forEach((node) => {
+    if (!node.closest("[data-wrap-exclusion]")) recordRect(node.getBoundingClientRect());
+  });
   return bottom > 0 ? Math.max(editor.clientHeight, Math.ceil(bottom)) : editor.clientHeight;
 };
 
@@ -238,8 +255,15 @@ export function RichTextBlock({ id, html, label, className, onChange, onFocus, o
     const signature = JSON.stringify({ wrapExclusions, totalHeight });
     if (editor.dataset.wrapSignature === signature) return;
     const selection = window.getSelection();
-    const savedOffsets = selection?.rangeCount && editor.contains(selection.anchorNode)
-      ? selectionOffsets(editor, selection.getRangeAt(0))
+    const selectedRange = selection?.rangeCount && editor.contains(selection.anchorNode)
+      ? selection.getRangeAt(0)
+      : null;
+    // Descendant ranges stay attached to their authored nodes while the
+    // generated floats are rebuilt. Converting an empty list-item caret to a
+    // text offset is lossy (it shares the previous row's offset) and can jump
+    // the caret back a bullet. Only root-boundary ranges need reconstruction.
+    const savedOffsets = selectedRange && (selectedRange.startContainer === editor || selectedRange.endContainer === editor)
+      ? selectionOffsets(editor, selectedRange)
       : null;
     editor.querySelectorAll("[data-wrap-exclusion]").forEach((node) => node.remove());
     // Every obstacle stays in canonical editor/page coordinates. Filtering from
@@ -306,6 +330,9 @@ export function RichTextBlock({ id, html, label, className, onChange, onFocus, o
       editor.innerHTML = safeHtml;
       delete editor.dataset.wrapSignature;
     }
+    // Every blank list row needs a real DOM caret host. Without it, repeated
+    // empty bullets can collapse until lower rows cannot be clicked.
+    ensureEditableListPlaceholders(editor);
     installWrapExclusions(editor);
     measureOverflow(editor);
     if (selectionRestore && selectionRestore.version !== restoredSelectionVersionRef.current) {
@@ -332,6 +359,7 @@ export function RichTextBlock({ id, html, label, className, onChange, onFocus, o
   const publish = () => {
     const editor = editorRef.current;
     if (!editor) return;
+    ensureEditableListPlaceholders(editor);
     const authored = editor.cloneNode(true) as HTMLDivElement;
     authored.querySelectorAll("[data-wrap-exclusion]").forEach((node) => node.remove());
     const safeHtml = canonicalRichText(authored.innerHTML);
@@ -382,6 +410,31 @@ export function RichTextBlock({ id, html, label, className, onChange, onFocus, o
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!multiline && event.key === "Enter") { event.preventDefault(); return; }
+    if (multiline && event.key === "Enter" && !event.shiftKey) {
+      const editor = event.currentTarget;
+      const selection = window.getSelection();
+      const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+      const nextRange = range ? enterInListAtRange(editor, range) : null;
+      if (nextRange) {
+        event.preventDefault();
+        event.stopPropagation();
+        const restoreListCaret = () => {
+          if (!editor.contains(nextRange.startContainer)) return;
+          if (document.activeElement !== editor) editor.focus({ preventScroll: true });
+          const currentSelection = window.getSelection();
+          currentSelection?.removeAllRanges();
+          currentSelection?.addRange(nextRange);
+        };
+        restoreListCaret();
+        publish();
+        // Publishing schedules the controlled rich-text render. Reassert the
+        // structural list boundary after that render so the next keystroke
+        // starts in the new item rather than at the end of the previous one.
+        queueMicrotask(restoreListCaret);
+        window.requestAnimationFrame(restoreListCaret);
+        return;
+      }
+    }
     const anchor = (event.target as HTMLElement).closest<HTMLAnchorElement>("a[data-note-id]");
     if (!anchor || !onLinkActivate) return;
     if (event.key === "Enter" && event.shiftKey) {

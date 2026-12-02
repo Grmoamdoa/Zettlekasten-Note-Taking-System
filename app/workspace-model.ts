@@ -118,6 +118,8 @@ export type Page = {
   strokes: Stroke[];
   regions: LinkRegion[];
   attachments: Attachment[];
+  /** Whether this page's text boxes may flow around image attachments. */
+  wrapTextAroundImages?: boolean;
   backgroundAssetId?: string;
   /** Persisted metadata needed to render image and individual PDF template pages. */
   backgroundMime?: string;
@@ -344,7 +346,7 @@ export function deriveLinkedNoteTitle(sourceText?: string): string {
 
 export function createEmptyPage(title = "Page 1", template: PageTemplate = "plain"): Page {
   return {
-    id: createId("page"), title, template, strokes: [], regions: [], attachments: [],
+    id: createId("page"), title, template, strokes: [], regions: [], attachments: [], wrapTextAroundImages: false,
     blocks: [{
       id: createId("block"), type: "text", kind: "body", html: "<div>Start writing…</div>",
       x: 82, y: 92, width: 640, height: 220, rotation: 0,
@@ -380,7 +382,10 @@ export function createEmptyNote(
   template: PageTemplate = "plain",
 ): Note {
   const normalizedTitle = normalizeNoteTitle(title);
-  const page = createEmptyPage("Page 1", template);
+  // The phrase used to create a linked note is its first page's real name as
+  // well as the visible title block. Page ordinals remain presentation metadata
+  // in the notebook controls rather than becoming the page title itself.
+  const page = createEmptyPage(normalizedTitle, template);
   page.blocks.unshift({
     id: createId("block"), type: "text", kind: "title", html: `<div>${escapeHtml(normalizedTitle)}</div>`,
     x: 82, y: 32, width: 640, height: 62, rotation: 0,
@@ -389,6 +394,20 @@ export function createEmptyNote(
   return {
     id: createId("note"), title: normalizedTitle, folderId, pages: [page], mode, font: "Inter",
     lineHeight: 1.6, updatedAt: now(), canvas: { panX: 0, panY: 0, zoom: 0.82 },
+  };
+}
+
+/** Renames a page and keeps its visible pseudo-header aligned with that name. */
+export function renamePage(page: Page, title: string): Page {
+  let renamedHeader = false;
+  return {
+    ...page,
+    title,
+    blocks: page.blocks.map((block) => {
+      if (renamedHeader || block.kind !== "title") return block;
+      renamedHeader = true;
+      return { ...block, html: textToHtml(title) };
+    }),
   };
 }
 
@@ -523,6 +542,7 @@ export function migrateLegacyWorkspace(value: unknown): WorkspaceDocument {
         blocks, attachments,
         strokes: (Array.isArray(source.strokes) ? source.strokes : []).map((stroke) => ({ ...(stroke as Stroke), rotation: Number((stroke as Stroke).rotation ?? 0) })),
         regions: [],
+        wrapTextAroundImages: false,
         backgroundAssetId: typeof source.backgroundAssetId === "string" ? source.backgroundAssetId : undefined,
       };
     });
@@ -648,9 +668,15 @@ export function ensureWorkspaceDefaults(workspace: WorkspaceDocument): Workspace
       const isImportedTemplate = !!page.backgroundAssetId && (page.backgroundMime === "application/pdf" || page.backgroundMime === "image/png" || !!page.notebookTemplateId);
       const blocks = page.blocks.map((block) => normalizeTextBlockLayoutData(block));
       const hasNormalizedBlocks = blocks.some((block, index) => block !== page.blocks[index]);
-      if (!isImportedTemplate || page.templateContentReset) return hasNormalizedBlocks ? { ...page, blocks } : page;
+      const withPageSettings = typeof page.wrapTextAroundImages === "boolean"
+        ? page
+        : { ...page, wrapTextAroundImages: false };
+      if (!isImportedTemplate || page.templateContentReset) {
+        if (withPageSettings !== page) changed = true;
+        return hasNormalizedBlocks ? { ...withPageSettings, blocks } : withPageSettings;
+      }
       changed = true;
-      return { ...page, blocks: [], strokes: [], regions: [], attachments: [], templateContentReset: true };
+      return { ...withPageSettings, blocks: [], strokes: [], regions: [], attachments: [], templateContentReset: true };
     }));
     const title = normalizeNoteTitle(note.title);
     const noteChanged = pages.some((page, index) => page !== note.pages[index]) || title !== note.title;

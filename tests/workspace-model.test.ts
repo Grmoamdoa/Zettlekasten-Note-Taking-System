@@ -4,7 +4,7 @@ import {
   addNotebookTemplate, applyNotebookTemplate, expandNotebookTemplatePages, backlinksFor, commitHistory, createEmptyNote, createFolder, createPage,
   createHistory, createNoteInWorkspace, deriveLinkedNoteTitle, directOutgoingFor, duplicatePage, ensureWorkspaceDefaults, getDefaultFolderId,
   assignUnassignedNoteOrigins, getFolderName, isWorkspaceDocument, linkedNotePathFor, linkedNotePathsFor, linkedNotesAwaitingContent, migrateLegacyWorkspace, migrateWorkspaceV3, moveFile, moveFolder, moveNote, moveWorkspaceItems, newestNotebookTemplates, normalizeNoteTitle, normalizeWebLink, redoHistory, renameFile,
-  reorderPage, renumberOrdinalPageTitles, restoreTrashItem, trashFile, trashFolder, trashPage, trashWorkspaceItems, undoHistory,
+  renamePage, reorderPage, renumberOrdinalPageTitles, restoreTrashItem, trashFile, trashFolder, trashPage, trashWorkspaceItems, undoHistory,
   unlinkWorkspaceLink, unwrapInlineLink, outgoingFor, validateWorkspaceMove, webLinkLabel, WORKSPACE_SCHEMA_VERSION,
 } from "../app/workspace-model";
 import { axisAlignedBounds, filterWrapExclusionsByTextPixels, rectangularTextWrapExclusions } from "../app/text-layout";
@@ -12,6 +12,26 @@ import { polylineIntersectsPolygon } from "../app/geometry";
 import { applyTemplateLayout, createTemplateField, saveTemplateLayout } from "../app/template-layout-model";
 
 describe("workspace model", () => {
+  it("uses a linked note phrase as its first page name and keeps property renames aligned with the header", () => {
+    const note = createEmptyNote("folder-new-notes", "A useful backlink phrase");
+    expect(note.pages[0].title).toBe("A useful backlink phrase");
+    expect(note.pages[0].blocks.find((block) => block.kind === "title")?.html).toBe("<div>A useful backlink phrase</div>");
+
+    const renamed = renamePage(note.pages[0], "User-chosen <page> name");
+    expect(renamed.title).toBe("User-chosen <page> name");
+    expect(renamed.blocks.find((block) => block.kind === "title")?.html).toBe("<div>User-chosen &lt;page&gt; name</div>");
+  });
+
+  it("retains ordered and unordered list markup in text block data", () => {
+    const workspace = structuredClone(starterWorkspace);
+    const html = '<ul><li>Capture</li><li>Connect</li></ul><ol><li>Review</li></ol>';
+    workspace.notes[0].pages[0].blocks[1].html = html;
+
+    const normalized = ensureWorkspaceDefaults(workspace);
+
+    expect(normalized.notes[0].pages[0].blocks[1].html).toBe(html);
+  });
+
   it("normalizes only safe web destinations for durable external links", () => {
     expect(normalizeWebLink("openai.com/research?sort=new#models")).toBe("https://openai.com/research?sort=new#models");
     expect(normalizeWebLink("HTTP://Example.com:8080/guide")).toBe("http://example.com:8080/guide");
@@ -37,9 +57,10 @@ describe("workspace model", () => {
     note.pages[0].backgroundPageNumber = 3;
     note.pages[0].notebookTemplateId = "template-paper";
     note.pages[0].templateContentReset = true;
+    note.pages[0].wrapTextAroundImages = true;
     note.pages[0].blocks[1].fontFamily = "Georgia";
     note.pages[0].blocks[1].fontSize = 32;
-    note.pages[0].blocks[1].lineHeight = 1.8;
+    note.pages[0].blocks[1].lineHeight = 2.15;
     note.pages[0].blocks.push({ id: "shape-1", type: "shape", kind: "callout", html: "<div>Do not copy</div>", x: 10, y: 20, width: 30, height: 40, rotation: 5 });
     note.pages[0].strokes.push({ id: "stroke-1", color: "#000", size: 2, points: [{ x: 1, y: 2 }], rotation: 0 });
     note.pages[0].attachments.push({ id: "attachment-1", assetId: "asset-1", name: "source.pdf", mime: "application/pdf", size: 10, x: 12, y: 14, width: 100, height: 120, rotation: 0 });
@@ -52,7 +73,7 @@ describe("workspace model", () => {
     expect(duplicated.page?.blocks).toHaveLength(4);
     expect(duplicated.page?.blocks[0].html).toBe(note.pages[0].blocks[0].html);
     expect(duplicated.page?.blocks.slice(1).every((block) => block.html === "<div><br></div>")).toBe(true);
-    expect(duplicated.page?.blocks[1]).toMatchObject({ x: 82, y: 165, width: 650, height: 150, rotation: 0, fontFamily: "Georgia", fontSize: 32, lineHeight: 1.8 });
+    expect(duplicated.page?.blocks[1]).toMatchObject({ x: 82, y: 165, width: 650, height: 150, rotation: 0, fontFamily: "Georgia", fontSize: 32, lineHeight: 2.15 });
     expect(duplicated.page?.blocks.map((block) => block.id)).not.toEqual(note.pages[0].blocks.filter((block) => block.type === "text").map((block) => block.id));
     expect(duplicated.page).toMatchObject({
       template: "ruled",
@@ -61,6 +82,7 @@ describe("workspace model", () => {
       backgroundPageNumber: 3,
       notebookTemplateId: "template-paper",
       templateContentReset: true,
+      wrapTextAroundImages: true,
       strokes: [],
       attachments: [],
       regions: [],
@@ -116,6 +138,7 @@ describe("workspace model", () => {
     const created = createPage(note, source.template).page;
 
     expect(created).toMatchObject({ template: source.template, title: "Page 4" });
+    expect(created.wrapTextAroundImages).toBe(false);
     expect(created.blocks).toHaveLength(1);
     expect(created.attachments).toEqual([]);
     expect(created.backgroundAssetId).toBeUndefined();
@@ -505,6 +528,7 @@ describe("workspace model", () => {
     expect(migrated.schemaVersion).toBe(WORKSPACE_SCHEMA_VERSION);
     expect(migrated.notes[0].pages[0].blocks[0].html).toContain("Hello");
     expect(migrated.notes[0].pages[0].blocks[0].lineHeight).toBe(1.8);
+    expect(migrated.notes[0].pages[0].wrapTextAroundImages).toBe(false);
     expect(migrated.folders.some((folder) => folder.name === "Inbox")).toBe(true);
   });
 
@@ -676,15 +700,34 @@ describe("workspace model", () => {
     expect(rectangularTextWrapExclusions(page, block)).toEqual([{ side: "left", width: 118, top: 27, height: 116 }]);
   });
 
-  it("ignores authored-empty text blocks as wrap obstacles", () => {
+  it("uses only image MIME attachments as wrap obstacles", () => {
     const page = structuredClone(starterWorkspace.notes[0].pages[0]);
     const block = { ...page.blocks[0], id: "wrap-target", x: 0, y: 0, width: 400, height: 300, rotation: 0 };
     const empty = { ...block, id: "empty-obstacle", html: "<div><br></div>", x: 20, y: 60, width: 120, height: 100 };
     const whitespace = { ...block, id: "whitespace-obstacle", html: "   ", x: 20, y: 60, width: 120, height: 100 };
-    const visible = { ...block, id: "visible-obstacle", html: "<div>Visible obstacle</div>", x: 20, y: 60, width: 120, height: 100 };
-    page.blocks = [block, empty, whitespace, visible];
+    const visibleShape = { ...block, id: "visible-shape", type: "shape" as const, kind: "shape" as const, html: "<div>Visible shape</div>", x: 20, y: 60, width: 120, height: 100 };
+    page.blocks = [block, empty, whitespace, visibleShape];
+    page.attachments = [
+      { id: "pdf-obstacle", assetId: "pdf", name: "source.pdf", mime: "application/pdf", size: 1, x: 20, y: 60, width: 120, height: 100, rotation: 0 },
+      { id: "image-obstacle", assetId: "image", name: "source.png", mime: "image/png", size: 1, x: 20, y: 60, width: 120, height: 100, rotation: 0 },
+    ];
+    page.regions = [{ id: "region-obstacle", linkId: "link", label: "Region", x: 20, y: 60, width: 120, height: 100, rotation: 0 }];
+    page.strokes = [{ id: "stroke-obstacle", color: "#000", size: 2, points: [{ x: 20, y: 60 }, { x: 140, y: 160 }], rotation: 0 }];
+    page.backgroundAssetId = "template-image";
+    page.backgroundMime = "image/png";
 
     expect(rectangularTextWrapExclusions(page, block)).toEqual([{ side: "left", width: 133, top: 39, height: 116 }]);
+  });
+
+  it("chooses the widest readable side and blocks the image slice when neither side is viable", () => {
+    const page = structuredClone(starterWorkspace.notes[0].pages[0]);
+    const block = { ...page.blocks[0], id: "wrap-target", x: 0, y: 0, width: 400, height: 360, rotation: 0 };
+    page.blocks = [block];
+    page.attachments = [{ id: "side-image", assetId: "side", name: "side.png", mime: "image/png", size: 1, x: 250, y: 60, width: 80, height: 100, rotation: 0 }];
+    expect(rectangularTextWrapExclusions(page, block)).toEqual([expect.objectContaining({ side: "right" })]);
+
+    page.attachments[0] = { ...page.attachments[0], x: 130, width: 210 };
+    expect(rectangularTextWrapExclusions(page, block)).toEqual([expect.objectContaining({ side: "left", width: 370 })]);
   });
 
   it("detects freehand strokes that enter or cross a link lasso", () => {

@@ -14,6 +14,24 @@ const openSidebar = async (user: ReturnType<typeof userEvent.setup>) => {
 const openSystemNote = async (user: ReturnType<typeof userEvent.setup>) => {
   await openSidebar(user);
   await user.dblClick(screen.getByTestId("note-systems-note"));
+  const settings = screen.getByRole("button", { name: "Page settings" });
+  if (settings.getAttribute("aria-expanded") !== "true") await user.click(settings);
+};
+
+const placeCollapsedCaret = (node: Node, offset = 0) => {
+  const range = document.createRange();
+  range.setStart(node, offset);
+  range.collapse(true);
+  const selection = window.getSelection()!;
+  selection.removeAllRanges();
+  selection.addRange(range);
+  document.dispatchEvent(new Event("selectionchange"));
+};
+
+const currentSelectionEditor = () => {
+  const node = window.getSelection()?.anchorNode;
+  const element = node instanceof HTMLElement ? node : node?.parentElement;
+  return element?.closest<HTMLElement>("[data-editor-id]") ?? null;
 };
 
 const saveSingleFieldLayout = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
@@ -56,6 +74,18 @@ describe("workspace interactions", () => {
     await user.click(screen.getByRole("textbox", { name: "Search dashboard" }));
     expect(screen.getByRole("complementary", { name: "Workspace" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Search" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("returns one canonical result when a note-name search matches several pages", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("heading", { name: "Welcome back.", level: 1 });
+    const search = screen.getByRole("textbox", { name: "Search dashboard" });
+    await user.click(search);
+    await user.type(search, "A system for connected thought");
+
+    await waitFor(() => expect(document.querySelectorAll(".search-results > button")).toHaveLength(1));
+    expect(document.querySelector(".search-results > button")).toHaveTextContent("A system for connected thought");
   });
 
   it("opens References as a history-aware living map and navigates from its real item titles", async () => {
@@ -259,8 +289,11 @@ describe("workspace interactions", () => {
   it("opens Page Settings to Connections without the opening pointer event dismissing it", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
+    await openSidebar(user);
+    await user.dblClick(screen.getByTestId("note-systems-note"));
     const trigger = await screen.findByRole("button", { name: "Page settings" });
     expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("complementary", { name: "Page settings" })).not.toBeInTheDocument();
     await user.click(trigger);
     const settings = await screen.findByRole("complementary", { name: "Page settings" });
     expect(trigger).toHaveAttribute("aria-expanded", "true");
@@ -268,6 +301,31 @@ describe("workspace interactions", () => {
     await user.click(within(settings).getByRole("button", { name: "Close inspector" }));
     await user.click(trigger);
     expect(await screen.findByRole("complementary", { name: "Page settings" })).toBeInTheDocument();
+  });
+
+  it("keeps a manual page name, visible header, and ordinal page indicator in sync", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await openSystemNote(user);
+    await user.click(screen.getByRole("tab", { name: "Properties" }));
+    const title = screen.getByRole("textbox", { name: "Page title" });
+    await user.clear(title);
+    await user.type(title, "User chosen page name");
+
+    expect(screen.getByRole("textbox", { name: "title text block" })).toHaveTextContent("User chosen page name");
+    expect(screen.getByRole("button", { name: "Open User chosen page name" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByLabelText("Notebook page position")).toHaveTextContent("Page 1 of 3");
+  });
+
+  it("shows one canonical page destination for a note-name link search", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await user.keyboard("{Meta>}k{/Meta}");
+    const dialog = await screen.findByRole("dialog", { name: "Choose a destination" });
+    await user.type(within(dialog).getByPlaceholderText("Search notes, canvases, and pages, or enter a web link"), "A system for connected thought");
+
+    expect(within(dialog).getAllByText(/^Page ·/)).toHaveLength(1);
   });
 
   it("shows other page connections once in the notebook-wide Connections section and follows their exact destination", async () => {
@@ -304,7 +362,9 @@ describe("workspace interactions", () => {
     await user.click(screen.getByRole("button", { name: "Create canvas" }));
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
     expect(await screen.findByTestId("note-stage")).toHaveClass("infinite-canvas-area");
-    expect(screen.getByRole("button", { name: "Fit canvas content" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Open zoom controls" }));
+    expect(screen.getByRole("button", { name: "Fit content" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Close zoom controls" }));
     expect(screen.getByLabelText("Canvas; surface is fixed")).toBeInTheDocument();
     expect(screen.getByLabelText("Canvas tools")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Notebook" })).not.toBeInTheDocument();
@@ -402,22 +462,28 @@ describe("workspace interactions", () => {
     await waitFor(() => expect(screen.queryByRole("menu", { name: "Workspace menu" })).not.toBeInTheDocument());
   });
 
-  it("persists the rectangular overlap-wrapping preference locally", async () => {
-    window.localStorage.removeItem("lattice:rectangular-text-wrap");
+  it("stores wrapping per page through Page Settings and ignores the retired global preference", async () => {
+    window.localStorage.setItem("lattice:rectangular-text-wrap", "true");
     const user = userEvent.setup();
     const view = render(<Workspace />);
     await screen.findByRole("navigation", { name: "Current location" });
-    await user.click(screen.getByRole("button", { name: "Workspace menu" }));
-    const setting = screen.getByRole("menuitemcheckbox", { name: /Wrap text around overlapsVisible text pixels/ });
-    expect(setting).toHaveAttribute("aria-checked", "false");
-    await user.click(setting);
-    expect(setting).toHaveAttribute("aria-checked", "true");
+    await openSystemNote(user);
+    await user.click(screen.getByRole("button", { name: "Page settings" }));
+    await user.click(screen.getByRole("tab", { name: "Properties" }));
+    const setting = screen.getByRole("checkbox", { name: /Wrap text around images/ });
+    expect(setting).not.toBeChecked();
     expect(window.localStorage.getItem("lattice:rectangular-text-wrap")).toBe("true");
-    view.unmount();
-    render(<Workspace />);
-    await screen.findByRole("navigation", { name: "Current location" });
+    await user.click(setting);
+    expect(setting).toBeChecked();
+
+    await user.click(screen.getByRole("button", { name: "Next notebook page" }));
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: /Wrap text around images/ })).not.toBeChecked());
+    await user.click(screen.getByRole("button", { name: "Previous notebook page" }));
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: /Wrap text around images/ })).toBeChecked());
+
     await user.click(screen.getByRole("button", { name: "Workspace menu" }));
-    expect(screen.getByRole("menuitemcheckbox", { name: /Wrap text around overlaps/ })).toHaveAttribute("aria-checked", "true");
+    expect(screen.queryByRole("menuitemcheckbox")).not.toBeInTheDocument();
+    view.unmount();
     window.localStorage.removeItem("lattice:rectangular-text-wrap");
   });
 
@@ -430,15 +496,27 @@ describe("workspace interactions", () => {
     expect(screen.getByRole("spinbutton", { name: "Font size" })).toBeDisabled();
     expect(screen.getByRole("combobox", { name: "Line spacing" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Bold" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Bulleted list" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Numbered list" })).toBeDisabled();
     const editor = screen.getAllByRole("textbox", { name: "body text block" })[0];
     await user.click(editor);
     expect(screen.getByRole("combobox", { name: "Font" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Bold" })).toBeEnabled();
+    const initialLineSpacing = screen.getByRole("combobox", { name: "Line spacing" });
+    expect(within(initialLineSpacing).getAllByRole("option").map((option) => [option.textContent, option.getAttribute("value")])).toEqual([
+      ["Current (1.65)", "1.65"],
+      ["Tight", "1.3"],
+      ["Normal", "1.55"],
+      ["Relaxed", "1.85"],
+      ["Airy", "2.15"],
+    ]);
+    expect(screen.getByRole("button", { name: "Bulleted list" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Numbered list" })).toBeEnabled();
     await user.selectOptions(screen.getByRole("combobox", { name: "Font" }), "Georgia");
     const initialFontSize = screen.getByRole("spinbutton", { name: "Font size" });
     fireEvent.change(initialFontSize, { target: { value: "32" } });
     fireEvent.blur(initialFontSize);
-    await user.selectOptions(screen.getByRole("combobox", { name: "Line spacing" }), "1.8");
+    await user.selectOptions(initialLineSpacing, "2.15");
     const range = document.createRange();
     range.selectNodeContents(editor);
     const selection = window.getSelection()!;
@@ -446,13 +524,14 @@ describe("workspace interactions", () => {
     selection.addRange(range);
     document.dispatchEvent(new Event("selectionchange"));
     await user.click(screen.getByRole("button", { name: "Highlight" }));
+    expect(screen.getByRole("button", { name: "Highlight" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.change(document.querySelector<HTMLInputElement>(".color-control input")!, { target: { value: "#123456" } });
     const hasCustomColor = (element: HTMLElement) => [...element.querySelectorAll<HTMLElement>("[style]")]
       .some((item) => item.style.color === "rgb(18, 52, 86)" || item.style.color === "#123456");
     const block = editor.closest<HTMLElement>(".note-block")!;
     expect(block.style.fontFamily).toContain("Georgia");
     expect(block.style.fontSize).toBe("32px");
-    expect(block.style.lineHeight).toBe("1.8");
+    expect(block.style.lineHeight).toBe("2.15");
     expect(editor.querySelector('[style*="background-color"]')).not.toBeNull();
     expect(hasCustomColor(editor)).toBe(true);
 
@@ -468,10 +547,10 @@ describe("workspace interactions", () => {
     await user.selectOptions(font, "Source Serif 4");
     fireEvent.change(fontSize, { target: { value: "20" } });
     fireEvent.blur(fontSize);
-    await user.selectOptions(lineSpacing, "1.4");
+    await user.selectOptions(lineSpacing, "1.3");
     expect(nextEditor.closest<HTMLElement>(".note-block")!.style.fontFamily).toContain("Source Serif 4");
     expect(nextEditor.closest<HTMLElement>(".note-block")!.style.fontSize).toBe("20px");
-    expect(nextEditor.closest<HTMLElement>(".note-block")!.style.lineHeight).toBe("1.4");
+    expect(nextEditor.closest<HTMLElement>(".note-block")!.style.lineHeight).toBe("1.3");
     expect(nextEditor.querySelector('[style*="background-color"]')).toBeNull();
     expect(hasCustomColor(nextEditor)).toBe(false);
 
@@ -480,10 +559,10 @@ describe("workspace interactions", () => {
     await user.click(restoredEditor);
     expect(screen.getByRole("combobox", { name: "Font" })).toHaveValue("Georgia");
     expect(screen.getByRole("spinbutton", { name: "Font size" })).toHaveValue(32);
-    expect(screen.getByRole("combobox", { name: "Line spacing" })).toHaveValue("1.8");
+    expect(screen.getByRole("combobox", { name: "Line spacing" })).toHaveValue("2.15");
     expect(restoredEditor.closest<HTMLElement>(".note-block")!.style.fontFamily).toContain("Georgia");
     expect(restoredEditor.closest<HTMLElement>(".note-block")!.style.fontSize).toBe("32px");
-    expect(restoredEditor.closest<HTMLElement>(".note-block")!.style.lineHeight).toBe("1.8");
+    expect(restoredEditor.closest<HTMLElement>(".note-block")!.style.lineHeight).toBe("2.15");
     expect(restoredEditor.querySelector('[style*="background-color"]')).not.toBeNull();
     expect(hasCustomColor(restoredEditor)).toBe(true);
   });
@@ -662,6 +741,275 @@ describe("workspace interactions", () => {
     expect(editor.innerHTML).not.toMatch(/font-size/i);
   });
 
+  it("places list controls immediately before Highlight and applies both list formats without losing editor focus", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    const editor = screen.getAllByRole("textbox", { name: "body text block" })[0];
+    await user.click(editor);
+
+    const commandStates = new Set<string>();
+    const originalExecCommand = document.execCommand;
+    const originalQueryCommandState = document.queryCommandState;
+    Object.defineProperty(document, "execCommand", {
+      configurable: true,
+      value: vi.fn((command: string) => {
+        const listTag = command === "insertUnorderedList" ? "ul" : command === "insertOrderedList" ? "ol" : null;
+        if (!listTag) return false;
+        const source = editor.querySelector("div, li")!;
+        const list = document.createElement(listTag);
+        const item = document.createElement("li");
+        item.innerHTML = source.innerHTML;
+        list.appendChild(item);
+        source.replaceWith(list);
+        commandStates.add(command);
+        const selection = window.getSelection()!;
+        const range = document.createRange();
+        range.selectNodeContents(item);
+        selection.removeAllRanges();
+        selection.addRange(range);
+        return true;
+      }),
+    });
+    Object.defineProperty(document, "queryCommandState", {
+      configurable: true,
+      value: vi.fn((command: string) => commandStates.has(command)),
+    });
+
+    try {
+      const toolbar = screen.getByRole("region", { name: "Formatting toolbar" });
+      const unordered = within(toolbar).getByRole("button", { name: "Bulleted list" });
+      const ordered = within(toolbar).getByRole("button", { name: "Numbered list" });
+      const highlight = within(toolbar).getByRole("button", { name: "Highlight" });
+      expect(unordered.nextElementSibling).toBe(ordered);
+      expect(ordered.nextElementSibling).toBe(highlight);
+      expect(unordered).toHaveAttribute("title", "Toggle bulleted list");
+      expect(ordered).toHaveAttribute("title", "Toggle numbered list");
+
+      const paragraph = editor.querySelector("div")!.firstChild!;
+      const range = document.createRange();
+      range.selectNodeContents(paragraph);
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      document.dispatchEvent(new Event("selectionchange"));
+
+      await user.click(unordered);
+      await waitFor(() => expect(editor.querySelector("ul > li")).not.toBeNull());
+      expect(editor).toHaveFocus();
+      expect(unordered).toHaveAttribute("aria-pressed", "true");
+
+      const orderedParagraph = editor.querySelector("li")!.firstChild!;
+      const orderedRange = document.createRange();
+      orderedRange.selectNodeContents(orderedParagraph);
+      selection.removeAllRanges();
+      selection.addRange(orderedRange);
+      document.dispatchEvent(new Event("selectionchange"));
+
+      await user.click(ordered);
+      await waitFor(() => expect(editor.querySelector("ol > li")).not.toBeNull());
+      expect(editor).toHaveFocus();
+      expect(ordered).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("button", { name: "Highlight" })).toBeInTheDocument();
+    } finally {
+      if (originalExecCommand) Object.defineProperty(document, "execCommand", { configurable: true, value: originalExecCommand });
+      else delete (document as Partial<Document>).execCommand;
+      if (originalQueryCommandState) Object.defineProperty(document, "queryCommandState", { configurable: true, value: originalQueryCommandState });
+      else delete (document as Partial<Document>).queryCommandState;
+    }
+  });
+
+  it("tracks every toggleable format and highlighted text from the caret", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    const editor = screen.getAllByRole("textbox", { name: "body text block" })[0];
+    await user.click(editor);
+
+    const originalQueryCommandState = document.queryCommandState;
+    Object.defineProperty(document, "queryCommandState", {
+      configurable: true,
+      value: vi.fn((command: string) => {
+        const node = window.getSelection()?.anchorNode;
+        const element = node instanceof HTMLElement ? node : node?.parentElement;
+        if (!element) return false;
+        const selector = command === "bold" ? "strong, b" : command === "italic" ? "em, i" : command === "underline" ? "u" : command === "insertUnorderedList" ? "ul" : command === "insertOrderedList" ? "ol" : "";
+        return !!selector && !!element.closest(selector);
+      }),
+    });
+
+    try {
+      editor.innerHTML = '<div><strong>Bold</strong> plain <em>Italic</em> <u>Underlined</u> <span style="background-color: #fff0a8">Highlighted</span> <ul><li>Bulleted</li></ul> <ol><li>Numbered</li></ol></div>';
+      const strongText = editor.querySelector("strong")!.firstChild!;
+      placeCollapsedCaret(strongText, strongText.textContent!.length);
+      const toolbar = screen.getByRole("region", { name: "Formatting toolbar" });
+      const button = (name: string) => within(toolbar).getByRole("button", { name });
+
+      await waitFor(() => {
+        expect(button("Bold")).toHaveAttribute("aria-pressed", "true");
+        expect(button("Italic")).toHaveAttribute("aria-pressed", "false");
+        expect(button("Underline")).toHaveAttribute("aria-pressed", "false");
+        expect(button("Bulleted list")).toHaveAttribute("aria-pressed", "false");
+        expect(button("Numbered list")).toHaveAttribute("aria-pressed", "false");
+      });
+      expect(button("Bold")).not.toHaveClass("active");
+      expect(button("Highlight")).toHaveAttribute("aria-pressed", "false");
+      expect(document.querySelector(".color-control input")).not.toHaveAttribute("aria-pressed");
+
+      const plainBlock = [...editor.querySelectorAll("div")].find((item) => item.textContent?.includes("plain"))!;
+      const plainText = [...plainBlock.childNodes].find((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.includes("plain"))!;
+      placeCollapsedCaret(plainText, 1);
+      await waitFor(() => {
+        expect(button("Bold")).toHaveAttribute("aria-pressed", "false");
+        expect(button("Italic")).toHaveAttribute("aria-pressed", "false");
+        expect(button("Underline")).toHaveAttribute("aria-pressed", "false");
+        expect(button("Bulleted list")).toHaveAttribute("aria-pressed", "false");
+        expect(button("Numbered list")).toHaveAttribute("aria-pressed", "false");
+        expect(button("Highlight")).toHaveAttribute("aria-pressed", "false");
+      });
+
+      const highlightedText = editor.querySelector<HTMLElement>('[style*="background-color"]')!.firstChild!;
+      placeCollapsedCaret(highlightedText, 1);
+      await waitFor(() => expect(button("Highlight")).toHaveAttribute("aria-pressed", "true"));
+
+      const listText = editor.querySelector("ul li")!.firstChild!;
+      placeCollapsedCaret(listText, 1);
+      await waitFor(() => {
+        expect(button("Bulleted list")).toHaveAttribute("aria-pressed", "true");
+        expect(button("Numbered list")).toHaveAttribute("aria-pressed", "false");
+      });
+
+      const orderedText = editor.querySelector("ol li")!.firstChild!;
+      placeCollapsedCaret(orderedText, 1);
+      await waitFor(() => {
+        expect(button("Bulleted list")).toHaveAttribute("aria-pressed", "false");
+        expect(button("Numbered list")).toHaveAttribute("aria-pressed", "true");
+      });
+    } finally {
+      if (originalQueryCommandState) Object.defineProperty(document, "queryCommandState", { configurable: true, value: originalQueryCommandState });
+      else delete (document as Partial<Document>).queryCommandState;
+    }
+  });
+
+  it("preserves a collapsed caret for prospective toggles, toggles off, and isolates formatting between editors", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    const editors = screen.getAllByRole("textbox", { name: "body text block" });
+    const firstEditor = editors[0];
+    const secondEditor = editors[1];
+    const originalExecCommand = document.execCommand;
+    const originalQueryCommandState = document.queryCommandState;
+    const commandStates = new WeakMap<HTMLElement, Set<string>>();
+    const collapsedCommands: string[] = [];
+    const stateFor = (editor: HTMLElement) => {
+      const current = commandStates.get(editor);
+      if (current) return current;
+      const next = new Set<string>();
+      commandStates.set(editor, next);
+      return next;
+    };
+    Object.defineProperty(document, "queryCommandState", {
+      configurable: true,
+      value: vi.fn((command: string) => !!currentSelectionEditor() && stateFor(currentSelectionEditor()!).has(command)),
+    });
+    Object.defineProperty(document, "execCommand", {
+      configurable: true,
+      value: vi.fn((command: string) => {
+        const editor = currentSelectionEditor();
+        const range = window.getSelection()?.rangeCount ? window.getSelection()!.getRangeAt(0) : null;
+        if (!editor || !range) return false;
+        if (range.collapsed) collapsedCommands.push(command);
+        const states = stateFor(editor);
+        if (command === "insertUnorderedList" || command === "insertOrderedList") {
+          const other = command === "insertUnorderedList" ? "insertOrderedList" : "insertUnorderedList";
+          if (states.has(command)) states.delete(command); else { states.add(command); states.delete(other); }
+        } else if (states.has(command)) states.delete(command);
+        else states.add(command);
+        return true;
+      }),
+    });
+
+    try {
+      await user.click(firstEditor);
+      const firstText = firstEditor.querySelector("div")!.firstChild!;
+      placeCollapsedCaret(firstText, 2);
+      const toolbar = screen.getByRole("region", { name: "Formatting toolbar" });
+      const bold = within(toolbar).getByRole("button", { name: "Bold" });
+      const italic = within(toolbar).getByRole("button", { name: "Italic" });
+      const underline = within(toolbar).getByRole("button", { name: "Underline" });
+      const unordered = within(toolbar).getByRole("button", { name: "Bulleted list" });
+      const ordered = within(toolbar).getByRole("button", { name: "Numbered list" });
+      const selectionBefore = window.getSelection()!.getRangeAt(0);
+      const caretNodeBefore = selectionBefore.startContainer;
+      const caretOffsetBefore = selectionBefore.startOffset;
+
+      bold.focus();
+      await user.keyboard("{Enter}");
+      expect(firstEditor).toHaveFocus();
+      expect(window.getSelection()!.getRangeAt(0).collapsed).toBe(true);
+      expect(window.getSelection()!.getRangeAt(0).startContainer).toBe(caretNodeBefore);
+      expect(window.getSelection()!.getRangeAt(0).startOffset).toBe(caretOffsetBefore);
+      expect(bold).toHaveAttribute("aria-pressed", "true");
+      expect(collapsedCommands).toContain("bold");
+
+      await user.click(italic);
+      expect(bold).toHaveAttribute("aria-pressed", "true");
+      expect(italic).toHaveAttribute("aria-pressed", "true");
+      await user.click(bold);
+      expect(bold).toHaveAttribute("aria-pressed", "false");
+      expect(italic).toHaveAttribute("aria-pressed", "true");
+      await user.click(italic);
+      expect(bold).toHaveAttribute("aria-pressed", "false");
+      expect(italic).toHaveAttribute("aria-pressed", "false");
+      await user.click(bold);
+
+      await user.keyboard("formatted");
+      expect(bold).toHaveAttribute("aria-pressed", "true");
+      await user.click(bold);
+      expect(bold).toHaveAttribute("aria-pressed", "false");
+      await user.keyboard("plain");
+      expect(bold).toHaveAttribute("aria-pressed", "false");
+
+      await user.click(italic);
+      expect(italic).toHaveAttribute("aria-pressed", "true");
+      await user.click(italic);
+      expect(italic).toHaveAttribute("aria-pressed", "false");
+      await user.click(underline);
+      expect(underline).toHaveAttribute("aria-pressed", "true");
+      await user.click(underline);
+      expect(underline).toHaveAttribute("aria-pressed", "false");
+      await user.click(unordered);
+      expect(unordered).toHaveAttribute("aria-pressed", "true");
+      await user.click(unordered);
+      expect(unordered).toHaveAttribute("aria-pressed", "false");
+      await user.click(ordered);
+      expect(ordered).toHaveAttribute("aria-pressed", "true");
+      await user.click(ordered);
+      expect(ordered).toHaveAttribute("aria-pressed", "false");
+
+      await user.click(secondEditor);
+      placeCollapsedCaret(secondEditor.querySelector("div")!.firstChild!, 1);
+      await waitFor(() => {
+        expect(secondEditor).toHaveFocus();
+        expect(bold).toHaveAttribute("aria-pressed", "false");
+        expect(italic).toHaveAttribute("aria-pressed", "false");
+        expect(underline).toHaveAttribute("aria-pressed", "false");
+        expect(unordered).toHaveAttribute("aria-pressed", "false");
+        expect(ordered).toHaveAttribute("aria-pressed", "false");
+      });
+      expect(commandStates.get(secondEditor)).toEqual(new Set());
+    } finally {
+      if (originalExecCommand) Object.defineProperty(document, "execCommand", { configurable: true, value: originalExecCommand });
+      else delete (document as Partial<Document>).execCommand;
+      if (originalQueryCommandState) Object.defineProperty(document, "queryCommandState", { configurable: true, value: originalQueryCommandState });
+      else delete (document as Partial<Document>).queryCommandState;
+    }
+  });
+
   it("coalesces repeated rich-text typing into one app-level Undo step", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
@@ -759,7 +1107,11 @@ describe("workspace interactions", () => {
     expect(await screen.findByRole("dialog", { name: "Choose a destination" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Create and link a notebook note" }));
     const matches = await screen.findAllByText(/^The useful unit is not the file—it is the idea/);
-    expect(matches.some((element) => element.textContent === "The useful unit is not the file—it is the idea. A paragraph,…")).toBe(true);
+    const linkedTitle = "The useful unit is not the file—it is the idea. A paragraph,…";
+    expect(matches.some((element) => element.textContent === linkedTitle)).toBe(true);
+    await user.click(screen.getByRole("button", { name: `Open linked object: ${linkedTitle}` }));
+    expect(await screen.findByRole("button", { name: `Open ${linkedTitle}` })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("textbox", { name: "title text block" })).toHaveTextContent(linkedTitle);
     await openSidebar(user);
     await waitFor(() => expect(screen.getByRole("treeitem", { name: /New Notes 2 items/ })).toHaveTextContent("The useful unit is not the file—it is the idea. A paragraph,…"));
     expect(screen.queryByRole("treeitem", { name: /Untitled note/ })).not.toBeInTheDocument();
@@ -1019,6 +1371,7 @@ describe("workspace interactions", () => {
     render(<Workspace />);
     await screen.findByRole("heading", { name: "Welcome back.", level: 1 });
     await user.click(screen.getByRole("button", { name: /Quick captureNew Notes/ }));
+    await user.click(screen.getByRole("button", { name: "Page settings" }));
     await user.click(await screen.findByRole("button", { name: /Connected thoughtLinked from Quick capture/ }));
 
     const followSystemLink = async () => {
@@ -1302,8 +1655,10 @@ describe("workspace interactions", () => {
     expect(screen.getByTestId("back-button")).toBeInTheDocument();
     expect(screen.getByTestId("forward-button")).toBeInTheDocument();
     expect(screen.getByLabelText("Notebook pages")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Zoom out" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Zoom in" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Open zoom controls" }));
+    expect(screen.getByRole("slider", { name: "Notebook zoom controls slider" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Actual size" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Fit page" })).toBeInTheDocument();
     const results = await axe.run(document.body, { resultTypes: ["violations"] });
     expect(results.violations.filter((violation) => violation.impact === "serious" || violation.impact === "critical")).toEqual([]);
   });
