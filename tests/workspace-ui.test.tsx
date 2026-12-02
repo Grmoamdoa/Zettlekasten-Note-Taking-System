@@ -58,6 +58,31 @@ describe("workspace interactions", () => {
     expect(screen.getByRole("tab", { name: "Search" })).toHaveAttribute("aria-selected", "true");
   });
 
+  it("opens References as a history-aware living map and navigates from its real item titles", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    const destinations = await screen.findByRole("region", { name: "Workspace at a glance" });
+
+    await user.click(within(destinations).getByRole("button", { name: /References/ }));
+    expect(await screen.findByRole("heading", { name: "Workspace link map", level: 1 })).toBeInTheDocument();
+    expect(within(screen.getByRole("navigation", { name: "Current location" })).getByRole("button", { name: "References" })).toBeInTheDocument();
+    const accessibility = await axe.run(document.body, { resultTypes: ["violations"] });
+    expect(accessibility.violations.filter((violation) => violation.impact === "serious" || violation.impact === "critical")).toEqual([]);
+
+    const items = screen.getByRole("navigation", { name: "Map items" });
+    await user.click(within(items).getByRole("button", { name: /A system for connected thought/ }));
+    await user.click(screen.getByRole("button", { name: "Open" }));
+    expect(await screen.findByTestId("note-stage")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Workspace link map" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId("back-button"));
+    expect(await screen.findByRole("heading", { name: "Workspace link map", level: 1 })).toBeInTheDocument();
+    await user.click(screen.getByTestId("back-button"));
+    expect(await screen.findByRole("heading", { name: "Welcome back.", level: 1 })).toBeInTheDocument();
+    await user.click(screen.getByTestId("forward-button"));
+    expect(await screen.findByRole("heading", { name: "Workspace link map", level: 1 })).toBeInTheDocument();
+  });
+
   it("creates pages and exposes complete keyboard-accessible panels", async () => {
     const user = userEvent.setup();
     render(<Workspace />);

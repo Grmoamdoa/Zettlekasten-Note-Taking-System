@@ -38,6 +38,8 @@ import { PathWeaveDialog } from "./path-weave-dialog";
 import { ActiveProjectTrace, appendProjectTrace, repairProjectTrace, seedTraceFromOrigin, TraceNavigation, traceNavigationForFile, updateCurrentTraceStation } from "./navigation-trace-model";
 import { centeredNavigationCollides } from "./navigation-chrome-geometry";
 import { canvasWheelIntent, zoomCanvasAtPoint, zoomCanvasWithWheel } from "./canvas-viewport";
+import { buildReferencesGraph } from "./references-graph";
+import { ReferencesMap, type ReferencesMapConnection, type ReferencesMapNode } from "./references-map";
 
 const shortDateFormatter = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "numeric", day: "numeric", timeZone: "UTC" });
 const dateTimeFormatter = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC" });
@@ -62,7 +64,8 @@ type LinkTraceStep = { noteId: string; pageId: string; linkId?: string; label?: 
 type NoteNavEntry = { kind: "note"; noteId: string; pageId: string; selected?: SelectedObject; fileId?: string; canvas: Note["canvas"]; notebookZoom: number; scrollX: number; scrollY: number; linkTrace: LinkTraceStep[]; activeTrace?: ActiveProjectTrace };
 type DirectoryNavEntry = { kind: "directory"; folderId: string | null; selection: ExplorerRef | null; scope: ExplorerScope; activeTrace?: ActiveProjectTrace };
 type DashboardNavEntry = { kind: "dashboard" };
-type NavEntry = NoteNavEntry | DirectoryNavEntry | DashboardNavEntry;
+type ReferencesNavEntry = { kind: "references" };
+type NavEntry = NoteNavEntry | DirectoryNavEntry | DashboardNavEntry | ReferencesNavEntry;
 type TransformGesture = {
   ref: SelectedObject;
   action: "move" | "resize" | "rotate";
@@ -495,6 +498,7 @@ export function Workspace() {
   const workspace = history.present;
   const [ready, setReady] = useState(false);
   const [dashboardOpen, setDashboardOpen] = useState(true);
+  const [referencesMapOpen, setReferencesMapOpen] = useState(false);
   const [fileSystemOpen, setFileSystemOpen] = useState(false);
   const [fileSystemFolderId, setFileSystemFolderId] = useState<string | null>(null);
   const [fileSystemView, setFileSystemView] = useState<ExplorerView>("icons");
@@ -974,13 +978,14 @@ export function Workspace() {
   const currentNavEntry = useCallback((traceOverride?: ActiveProjectTrace): NavEntry => {
     const trace = traceOverride ?? activeProjectTrace;
     if (fileSystemOpen) return { kind: "directory", folderId: fileSystemFolderId, selection: selectedExplorer, scope: fileSystemScope, activeTrace: trace };
+    if (referencesMapOpen) return { kind: "references" };
     if (dashboardOpen) return { kind: "dashboard" };
     return {
         kind: "note", noteId: activeNote.id, pageId: activePage.id, selected, fileId: openedFileId ?? undefined, canvas: { ...activeNote.canvas },
         notebookZoom, scrollX: notebookScrollRef.current?.scrollLeft ?? 0, scrollY: notebookScrollRef.current?.scrollTop ?? 0,
         linkTrace: [...linkTrace], activeTrace: trace,
       };
-  }, [activeNote, activePage.id, activeProjectTrace, dashboardOpen, fileSystemFolderId, fileSystemOpen, fileSystemScope, linkTrace, notebookZoom, openedFileId, selected, selectedExplorer]);
+  }, [activeNote, activePage.id, activeProjectTrace, dashboardOpen, fileSystemFolderId, fileSystemOpen, fileSystemScope, linkTrace, notebookZoom, openedFileId, referencesMapOpen, selected, selectedExplorer]);
 
   const navigateTo = useCallback((noteId: string, pageId?: string, object?: ObjectRef, options?: { record?: boolean; viaLinkFrom?: LinkTraceStep; linkTrace?: LinkTraceStep[]; fileId?: string }) => {
     const note = historyRef.current.present.notes.find((item) => item.id === noteId);
@@ -1017,6 +1022,7 @@ export function Workspace() {
         : seedTraceFromOrigin(historyRef.current.present, historyRef.current.present.id, note, destinationPage);
     setActiveProjectTrace(nextProjectTrace);
     setDashboardOpen(false);
+    setReferencesMapOpen(false);
     setFileSystemOpen(false);
     setOpenedFileId(options?.fileId ?? null);
     setActiveNoteId(note.id);
@@ -1042,9 +1048,9 @@ export function Workspace() {
     const validFolder = folderId && current.folders.some((folder) => folder.id === folderId) ? folderId : null;
     const nextSelection = selection ?? null;
     const folder = validFolder ? current.folders.find((item) => item.id === validFolder) : undefined;
-    const shouldContinueTrace = continueTrace || (record && !dashboardOpen && !!activeProjectTrace?.stations.length);
+    const shouldContinueTrace = continueTrace || (record && !dashboardOpen && !referencesMapOpen && !!activeProjectTrace?.stations.length);
     const nextProjectTrace = traceNavigation
-      ? appendProjectTrace(dashboardOpen || !activeProjectTrace?.stations.length ? undefined : activeProjectTrace, traceNavigation, current.id)
+      ? appendProjectTrace(dashboardOpen || referencesMapOpen || !activeProjectTrace?.stations.length ? undefined : activeProjectTrace, traceNavigation, current.id)
       : shouldContinueTrace && folder
       ? appendProjectTrace(activeProjectTrace, {
         canonicalId: `folder:${folder.id}`,
@@ -1067,6 +1073,7 @@ export function Workspace() {
     setActiveProjectTrace(nextProjectTrace);
     setFileSystemOpen(true);
     setDashboardOpen(false);
+    setReferencesMapOpen(false);
     setOpenedFileId(null);
     setSidebarNear(false);
     setRightOpen(false);
@@ -1081,7 +1088,7 @@ export function Workspace() {
     if (validFolder) {
       setExpandedFolderIds((expanded) => new Set([...expanded, ...folderPath(current, validFolder).map((folder) => folder.id)]));
     }
-  }, [activeProjectTrace, currentNavEntry, dashboardOpen, historyIndex, navHistory]);
+  }, [activeProjectTrace, currentNavEntry, dashboardOpen, historyIndex, navHistory, referencesMapOpen]);
 
   const openPdfViewer = useCallback((assetId: string, name: string, page = 1, fileId?: string) => {
     if (!assetUrlsRef.current[assetId]) {
@@ -1111,7 +1118,7 @@ export function Workspace() {
       const file = historyRef.current.present.files.find((item) => item.id === target.id);
       if (!file) { setToast("That file no longer exists"); return; }
       if (file.mime === "application/pdf") {
-        if (authoredLink) setActiveProjectTrace(appendProjectTrace(dashboardOpen || !activeProjectTrace?.stations.length ? undefined : activeProjectTrace, {
+        if (authoredLink) setActiveProjectTrace(appendProjectTrace(dashboardOpen || referencesMapOpen || !activeProjectTrace?.stations.length ? undefined : activeProjectTrace, {
           canonicalId: `file:${file.id}`, kind: "file", label: file.name, pageLabel: file.mime === "application/pdf" ? "PDF" : "File", location: folderPath(historyRef.current.present, file.folderId), mode: "saved-link", action: "followed-link", labelForTransition: authoredLink.label, viaLinkIds: [authoredLink.id], sourceKind: authoredLink.source.kind, targetKind: authoredLink.target.kind,
         }, historyRef.current.present.id));
         openPdfViewer(file.assetId, file.name, target.pdfPage ?? 1, file.id);
@@ -1134,7 +1141,7 @@ export function Workspace() {
     const noteId = target.noteId ?? (target.kind === "note" ? target.id : undefined);
     if (!noteId) return;
     navigateTo(noteId, target.pageId ?? (target.kind === "page" ? target.id : undefined), target, { viaLinkFrom: { noteId: activeNote.id, pageId: activePage.id, linkId: authoredLink?.id, label: authoredLink?.label, sourceKind: authoredLink?.source.kind, targetKind: authoredLink?.target.kind } });
-  }, [activeNote.id, activePage.id, activeProjectTrace, dashboardOpen, navigateTo, openFileSystem, openPdfViewer]);
+  }, [activeNote.id, activePage.id, activeProjectTrace, dashboardOpen, navigateTo, openFileSystem, openPdfViewer, referencesMapOpen]);
 
   const positionLinkPeek = useCallback((position?: { x: number; y: number }) => ({
     x: Math.max(16, Math.min((typeof window === "undefined" ? 1200 : window.innerWidth) - 376, (position?.x ?? (typeof window === "undefined" ? 800 : window.innerWidth - 390)) + 14)),
@@ -1227,6 +1234,18 @@ export function Workspace() {
       setLinkTrace([]);
       setNavigationTraceOpen(false);
       setDashboardOpen(true);
+      setReferencesMapOpen(false);
+      setFileSystemOpen(false);
+      setOpenedFileId(null);
+      setSelected(undefined);
+      setSidebarTab("files");
+      return;
+    }
+    if (entry.kind === "references") {
+      setLinkTrace([]);
+      setNavigationTraceOpen(false);
+      setDashboardOpen(false);
+      setReferencesMapOpen(true);
       setFileSystemOpen(false);
       setOpenedFileId(null);
       setSelected(undefined);
@@ -1234,6 +1253,7 @@ export function Workspace() {
       return;
     }
     setDashboardOpen(false);
+    setReferencesMapOpen(false);
     setFileSystemOpen(false);
     setOpenedFileId(entry.fileId ?? null);
     setActiveNoteId(entry.noteId);
@@ -3264,6 +3284,50 @@ export function Workspace() {
   const lastEditedNote = recentNotes[0];
   const awaitingContentNotes = linkedNotesAwaitingContent(workspace);
   const dashboardFolders = workspace.folders.filter((folder) => folder.parentId === null).sort((a, b) => a.order - b.order).slice(0, 5);
+  const referencesGraph = useMemo(() => buildReferencesGraph(workspace), [workspace]);
+  const referencesMapNodes = useMemo<ReferencesMapNode[]>(() => referencesGraph.nodes.map((node) => {
+    const note = node.ref.kind === "note" ? workspace.notes.find((candidate) => candidate.id === node.ref.id) : undefined;
+    const file = node.ref.kind === "file" ? workspace.files.find((candidate) => candidate.id === node.ref.id) : undefined;
+    const kind: ReferencesMapNode["kind"] = node.kind === "broken"
+      ? "missing"
+      : node.kind === "note"
+        ? note?.mode === "canvas" ? "canvas" : "note"
+        : node.kind === "folder" || node.kind === "file" || node.kind === "web" ? node.kind : "note";
+    const subtitle = note
+      ? getFolderName(workspace, note.folderId)
+      : file
+        ? getFolderName(workspace, file.folderId)
+        : node.kind === "broken"
+          ? `Missing ${node.missingKind ?? "destination"}`
+          : node.kind === "web" ? "External source" : node.kind;
+    return {
+      id: node.id,
+      title: node.label,
+      kind,
+      subtitle,
+      weight: node.totalDegree,
+      componentId: node.componentId,
+      external: node.external,
+    };
+  }), [referencesGraph.nodes, workspace]);
+  const referencesMapConnections = useMemo<ReferencesMapConnection[]>(() => {
+    const nodesById = new Map(referencesGraph.nodes.map((node) => [node.id, node]));
+    return referencesGraph.edges.map((edge) => ({
+      id: edge.id,
+      sourceId: edge.sourceId,
+      targetId: edge.targetId,
+      label: edge.linkCount === 1 ? edge.labels[0] : `${edge.linkCount} saved links`,
+      context: edge.linkCount === 1 ? edge.contexts[0] : `${edge.activeLinkCount} active${edge.brokenLinkCount ? ` · ${edge.brokenLinkCount} broken` : ""}`,
+      // A mixed parallel group remains visible when broken links are filtered;
+      // only an entirely unavailable edge is hidden.
+      broken: edge.activeLinkCount === 0,
+      external: Boolean(nodesById.get(edge.sourceId)?.external || nodesById.get(edge.targetId)?.external),
+      linkCount: edge.linkCount,
+      activeLinkCount: edge.activeLinkCount,
+      brokenLinkCount: edge.brokenLinkCount,
+      links: edge.links.map((link) => ({ id: link.id, label: link.label, context: link.context, broken: edge.brokenLinkIds.includes(link.id) })),
+    }));
+  }, [referencesGraph.edges, referencesGraph.nodes]);
   const linkPeekContent = (() => {
     if (!linkPeek) return null;
     const target = linkPeek.target;
@@ -3460,6 +3524,7 @@ export function Workspace() {
       setHistoryIndex(base.length);
     }
     setDashboardOpen(true);
+    setReferencesMapOpen(false);
     setFileSystemOpen(false);
     setOpenedFileId(null);
     setSidebarNear(false);
@@ -3468,6 +3533,38 @@ export function Workspace() {
     setActiveProjectTrace(undefined);
     setNavigationTraceOpen(false);
     setSidebarTab("files");
+  };
+
+  const openReferencesMap = (record = true) => {
+    if (record && !referencesMapOpen) {
+      const base = navHistory.slice(0, historyIndex + 1);
+      base[historyIndex] = currentNavEntry();
+      setNavHistory([...base, { kind: "references" }]);
+      setHistoryIndex(base.length);
+    }
+    setDashboardOpen(false);
+    setReferencesMapOpen(true);
+    setFileSystemOpen(false);
+    setOpenedFileId(null);
+    setSidebarNear(false);
+    setSelected(undefined);
+    setLinkTrace([]);
+    setActiveProjectTrace(undefined);
+    setNavigationTraceOpen(false);
+    setSidebarTab("files");
+  };
+
+  const openReferenceMapNode = (mapNode: ReferencesMapNode) => {
+    const node = referencesGraph.nodes.find((candidate) => candidate.id === mapNode.id);
+    if (!node || node.broken) {
+      setToast("That map destination is unavailable. Select its broken connection to repair it.");
+      return;
+    }
+    if (node.ref.kind === "workspace") {
+      openDashboard();
+      return;
+    }
+    followRef(node.ref);
   };
 
   const runMenuAction = (action: () => void) => {
@@ -3574,6 +3671,8 @@ export function Workspace() {
     void importMaterialFiles(files);
   };
 
+  const globalSurfaceOpen = dashboardOpen || referencesMapOpen;
+
   return (
     <main className="app-shell" dir="ltr">
       <header ref={topbarRef} className={`topbar ${fileSystemOpen ? "is-file-system" : ""}`} aria-label="Workspace utilities">
@@ -3583,7 +3682,7 @@ export function Workspace() {
         </div>
         <div className="top-actions">
           <div className={`save-state is-${saveState}`} role="status" aria-label={saveState === "saved" ? "Saved locally" : saveState === "saving" ? "Saving" : "Save failed"}><i aria-hidden="true" />{saveState === "saved" ? <span className="sr-only">Saved locally</span> : saveState === "saving" ? "Saving…" : "Save failed"}</div>
-          <button className="icon-button" aria-label="Help" onClick={() => setHelpOpen(true)}><CircleHelp size={18} /></button><button type="button" className="icon-button" aria-label="Page settings" aria-controls="page-settings-panel" aria-expanded={!dashboardOpen && !fileSystemOpen && rightOpen} onPointerDown={(event) => event.stopPropagation()} onClick={openPageSettings}><Settings2 size={18} /></button><div className="avatar" aria-label="Local profile">GG</div>
+          <button className="icon-button" aria-label="Help" onClick={() => setHelpOpen(true)}><CircleHelp size={18} /></button><button type="button" className="icon-button" aria-label="Page settings" aria-controls="page-settings-panel" aria-expanded={!globalSurfaceOpen && !fileSystemOpen && rightOpen} onPointerDown={(event) => event.stopPropagation()} onClick={openPageSettings}><Settings2 size={18} /></button><div className="avatar" aria-label="Local profile">GG</div>
         </div>
       </header>
       {workspaceMenuOpen && <div id="workspace-menu" ref={workspaceMenuRef} className="workspace-menu" role="menu" aria-label="Workspace menu">
@@ -3598,7 +3697,7 @@ export function Workspace() {
       </div>}
 
       <section
-        className={`commandbar ${dashboardOpen || fileSystemOpen ? "is-global" : "is-contextual"} ${formatToolbarCollapsed ? "is-collapsed" : ""}`}
+        className={`commandbar ${globalSurfaceOpen || fileSystemOpen ? "is-global" : "is-contextual"} ${formatToolbarCollapsed ? "is-collapsed" : ""}`}
         aria-label="Formatting toolbar"
         style={formatToolbarPosition ? { left: formatToolbarPosition.x, top: formatToolbarPosition.y, transform: "none" } : undefined}
       >
@@ -3610,7 +3709,7 @@ export function Workspace() {
         <div className="command-divider" />
         <button className="command-icon" aria-label="Undo" disabled={!history.past.length && !hasPendingUndo} onClick={undo}><Undo2 size={17} /></button>
         <button className="command-icon" aria-label="Redo" disabled={!history.future.length} onClick={redo}><Redo2 size={17} /></button>
-        {!dashboardOpen && !fileSystemOpen && <>
+        {!globalSurfaceOpen && !fileSystemOpen && <>
         <div className="command-divider" />
         <select aria-label="Font" value={selectedFont} disabled={!selectedTextBlock} onChange={(event) => applyTextStyle("font-family", event.target.value)}><option>Inter</option><option>Source Serif 4</option><option>Georgia</option><option>Monospace</option></select>
         <label className="font-size-control"><span>Size</span><input aria-label="Font size" type="number" min="8" max="96" step="1" inputMode="numeric" value={fontSizeDraft ?? String(Math.round(selectedFontSize))} disabled={!selectedTextBlock} onFocus={(event) => { setFontSizeDraft(event.currentTarget.value); event.currentTarget.select(); }} onChange={(event) => { setFontSizeDraft(event.target.value); applyLiveFontSize(event.target.value); }} onBlur={(event) => commitFontSizeDraft(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commitFontSizeDraft(event.currentTarget.value); event.currentTarget.blur(); } }} /></label>
@@ -3624,7 +3723,7 @@ export function Workspace() {
         <button className="command-icon" aria-label="Create deep link" title="Link selected text or the selected object" onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()} onClick={openLinkDialog}><Link2 size={17} /></button>
         </>}
         <div className="command-spacer" />
-        {!dashboardOpen && !fileSystemOpen && <div className="mode-indicator" aria-label={`${activeNote.mode === "notebook" ? "Notebook note" : "Canvas"}; surface is fixed`} title="The surface is chosen when the item is created">
+        {!globalSurfaceOpen && !fileSystemOpen && <div className="mode-indicator" aria-label={`${activeNote.mode === "notebook" ? "Notebook note" : "Canvas"}; surface is fixed`} title="The surface is chosen when the item is created">
           {activeNote.mode === "notebook" ? <BookOpen size={15} /> : <LayoutGrid size={15} />}{activeNote.mode === "notebook" ? "Notebook" : "Canvas"}<span>Fixed</span>
         </div>}
         </div>
@@ -3632,7 +3731,7 @@ export function Workspace() {
 
       <input ref={explorerFileInput} aria-label="Explorer file input" hidden multiple type="file" onChange={(event) => { if (event.target.files?.length) void importExplorerFiles(event.target.files); event.currentTarget.value = ""; }} />
       {!fileSystemOpen && sidebarOpen && !sidebarNear && <div className="workspace-sheet-reveal-zone" data-testid="workspace-sheet-reveal-zone" aria-hidden="true" onPointerEnter={() => setSidebarNear(true)} onPointerDown={() => setSidebarNear(true)} />}
-      <div className={`workspace-grid ${sidebarOpen && !fileSystemOpen ? "with-sidebar" : ""} ${!dashboardOpen && !fileSystemOpen && rightOpen ? "with-inspector" : ""} ${fileSystemOpen ? "file-system-mode" : ""}`}>
+      <div className={`workspace-grid ${sidebarOpen && !fileSystemOpen ? "with-sidebar" : ""} ${!globalSurfaceOpen && !fileSystemOpen && rightOpen ? "with-inspector" : ""} ${fileSystemOpen ? "file-system-mode" : ""}`}>
         {!fileSystemOpen && sidebarOpen && <aside ref={sidebarRef} className={`left-panel is-autohide ${sidebarNear ? "is-proximity-visible" : ""}`} aria-label="Workspace" onPointerEnter={() => setSidebarNear(true)} onPointerLeave={() => setSidebarNear(false)}>
           <div className="workspace-sheet-header"><strong>Workspace</strong><button aria-label="Close workspace" onClick={() => { setSidebarOpen(false); setSidebarNear(false); }}><X size={16} /></button></div>
           <label className="workspace-sheet-search"><Search size={14} /><input aria-label="Search notes, canvases, pages, and files" value={searchQuery} onFocus={() => setSidebarTab("search")} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search notes, canvases, pages, files…" /><kbd>⌘ K</kbd></label>
@@ -3671,9 +3770,9 @@ export function Workspace() {
         </aside>}
 
         {fileSystemOpen ? renderFileSystem() : <section
-          className={`note-workspace ${dashboardOpen ? "dashboard-workspace" : `mode-${activeNote.mode}`}`}
+          className={`note-workspace ${referencesMapOpen ? "references-map-workspace" : dashboardOpen ? "dashboard-workspace" : `mode-${activeNote.mode}`}`}
           onPointerMove={(event) => {
-            if (dashboardOpen || activeNote.mode !== "notebook") return;
+            if (globalSurfaceOpen || activeNote.mode !== "notebook") return;
             const near = (element: HTMLElement | null) => {
               if (!element) return false;
               const rect = element.getBoundingClientRect();
@@ -3684,7 +3783,7 @@ export function Workspace() {
           }}
           onPointerLeave={() => { setToolRailNear(false); setFilmstripNear(false); }}
         >
-          {!dashboardOpen && <>
+          {!globalSurfaceOpen && <>
             <div ref={toolRailRef} className={`tool-rail ${toolRailNear || activeNote.mode === "canvas" || tool !== "select" ? "is-proximity-visible" : ""}`} aria-label={`${documentKindTitle(activeNote)} tools`}>{toolItems.map((item) => { const Icon = item.icon; return <button data-testid={`tool-${item.id}`} key={item.id} className={`${tool === item.id ? "active" : ""} ${item.id === "delete" ? "delete-object-tool" : ""}`} aria-pressed={tool === item.id} onClick={() => { const activatingDelete = item.id === "delete" && tool !== "delete"; setTool(item.id === "delete" && tool === "delete" ? "select" : item.id); if (item.id === "delete") setSelected(undefined); if (activatingDelete) setToast("Quick delete on — click an object to move it to Trash. Press Esc to stop."); }} aria-label={item.id === "delete" ? "Quick delete objects" : item.label} title={`${item.id === "delete" ? "Toggle quick delete" : item.label} (${item.key})`}><Icon size={19} /><span>{item.label}</span></button>; })}<button aria-label="Import PDF or image" onClick={() => stickerInput.current?.click()}><Upload size={19} /><span>Import</span></button></div>
             {selectedMultiBlocks.length > 1 && <div className="multi-layout-actions" role="toolbar" aria-label={`${selectedMultiBlocks.length} selected writing fields`}>
               <button aria-label="Align selected fields left" title="Align left" onClick={() => applyMultiGeometry((items) => alignGeometry(items, "left"))}><AlignLeft size={15} /></button>
@@ -3702,10 +3801,20 @@ export function Workspace() {
             {tool === "delete" && <div className="quick-delete-hint" role="status"><Trash2 size={13} />Quick delete on · click an object · Esc to stop</div>}
             {tool === "draw" && <div className="brush-popover"><span>Brush</span>{["#2d4058", "#2166d1", "#d2553f", "#c8892f"].map((color) => <button key={color} aria-label={`Brush color ${color}`} className={brushColor === color ? "active" : ""} style={{ background: color }} onClick={() => setBrushColor(color)} />)}<input aria-label="Brush size" type="range" min="1" max="12" value={brushSize} onChange={(event) => setBrushSize(Number(event.target.value))} /></div>}
           </>}
-          <input ref={stickerInput} aria-label="Material file input" hidden multiple type="file" accept="image/png,image/jpeg,image/webp,application/pdf" onChange={(event) => { const files = Array.from(event.currentTarget.files ?? []); if (files.length) chooseMaterialImport(files, dashboardOpen ? "dashboard" : "note"); event.currentTarget.value = ""; }} />
+          <input ref={stickerInput} aria-label="Material file input" hidden multiple type="file" accept="image/png,image/jpeg,image/webp,application/pdf" onChange={(event) => { const files = Array.from(event.currentTarget.files ?? []); if (files.length) chooseMaterialImport(files, globalSurfaceOpen ? "dashboard" : "note"); event.currentTarget.value = ""; }} />
           <input ref={templateInput} aria-label="Notebook template file input" hidden type="file" accept="image/png,application/pdf" onChange={(event) => { const file = event.currentTarget.files?.[0]; if (file) setPendingMaterialImport({ files: [file], source: "note", kind: "template" }); event.currentTarget.value = ""; }} />
           <input ref={workspaceImportInput} hidden type="file" accept=".lattice,application/x-lattice+json,application/json" onChange={(event) => { const file = event.target.files?.[0]; if (file) void importWorkspace(file); event.currentTarget.value = ""; }} />
-          {dashboardOpen ? <div className="dashboard-content" aria-busy={!ready}>
+          {referencesMapOpen ? <ReferencesMap
+            nodes={referencesMapNodes}
+            connections={referencesMapConnections}
+            onOpenNode={openReferenceMapNode}
+            onRepairLink={(linkId) => {
+              const link = workspace.links.find((candidate) => candidate.id === linkId);
+              if (link) setLinkDraft({ source: link.source, repairLinkId: link.id });
+            }}
+            onRemoveLink={unlink}
+            onClose={() => openDashboard()}
+          /> : dashboardOpen ? <div className="dashboard-content" aria-busy={!ready}>
             {!ready && <div className="dashboard-loading-screen" role="status"><span className="dashboard-loading-mark" /><strong>Loading workspace…</strong><small>Restoring your local notes, canvases, and material</small></div>}
             <header className="dashboard-hero">
               <div>
@@ -3732,7 +3841,7 @@ export function Workspace() {
                 <div className="workspace-entry-list">
                   <button onClick={() => openFileSystem(newNotesFolderId)}><span className="entry-icon"><FilePlus2 size={16} /></span><span><strong>New Notes</strong><small>Default destination for new notes and canvases</small></span><b>{workspace.notes.filter((note) => note.folderId === newNotesFolderId).length}</b><ChevronRight size={15} /></button>
                   <button onClick={() => openFileSystem(importedMaterialFolderId)}><span className="entry-icon"><FileStack size={16} /></span><span><strong>Imported Material</strong><small>Sources stored in the workspace</small></span><b>{importedFiles.length}</b><ChevronRight size={15} /></button>
-                  <button onClick={() => { setDashboardOpen(false); setRightOpen(true); setInspectorTab("references"); }}><span className="entry-icon"><Link2 size={16} /></span><span><strong>References</strong><small>Backlinks, outgoing links, and repair</small></span><b>{workspace.links.length}</b><ChevronRight size={15} /></button>
+                  <button onClick={() => openReferencesMap()}><span className="entry-icon"><Link2 size={16} /></span><span><strong>References</strong><small>Living map, backlinks, and repair</small></span><b>{workspace.links.length}</b><ChevronRight size={15} /></button>
                 </div>
               </section>
             </div>
@@ -3824,7 +3933,7 @@ export function Workspace() {
           </>}
         </section>}
 
-        {!fileSystemOpen && !dashboardOpen && rightOpen && <aside id="page-settings-panel" className="right-panel" aria-label="Page settings">
+        {!fileSystemOpen && !globalSurfaceOpen && rightOpen && <aside id="page-settings-panel" className="right-panel" aria-label="Page settings">
           <div className="inspector-tabs">
             <div className="inspector-tablist" role="tablist" aria-label="Inspector">
               {(["references", "properties"] as InspectorTab[]).map((tab) => <button key={tab} role="tab" aria-selected={inspectorTab === tab} className={inspectorTab === tab ? "active" : ""} onClick={() => setInspectorTab(tab)}>{tab === "references" ? "Connections" : "Properties"}</button>)}
@@ -3857,7 +3966,7 @@ export function Workspace() {
         </div>
         <nav className="breadcrumbs has-navigation-trace" aria-label="Current location">
           <button onClick={() => openDashboard()}>{workspace.title}</button><ChevronRight size={14} />
-          {dashboardOpen ? <button className="current-crumb" onClick={() => openDashboard()}>Dashboard</button> : <>
+          {dashboardOpen ? <button className="current-crumb" onClick={() => openDashboard()}>Dashboard</button> : referencesMapOpen ? <button className="current-crumb" onClick={() => openReferencesMap(false)}>References</button> : <>
             {path.map((folder) => <span className="crumb-part" key={folder.id}><button onClick={() => { showSidebar("files"); setFocusedFolderId(folder.id); }}>{folder.name}</button><ChevronRight size={14} /></span>)}
             {immediatePredecessor?.kind === "note" && immediatePredecessor.canonicalId !== `note:${activeNote.id}` && <span className="crumb-part linked-path-crumb" data-testid="immediate-trail-predecessor"><button className="linked-path-button" title={`Open ${immediatePredecessor.label}`} onClick={() => navigateTo(immediatePredecessor.canonicalId.replace(/^note:/, ""), immediatePredecessor.pageId)}><Link2 size={11} /><span>{immediatePredecessor.label}</span></button><ChevronRight size={14} /></span>}
             <span className="current-crumb">{activeNote.title}</span><ChevronRight size={14} /><span className="page-crumb">{activePage.title}</span>

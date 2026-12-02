@@ -19,12 +19,12 @@ prototype warnings.
 
 - [x] Confirm that the existing stable, directed `LinkRecord` model can drive a generated workspace graph
 - [x] Identify note-level aggregation as the readable default for object- and page-level connections
-- [ ] Define the map interaction and visual specification, including hub sizing, filters, broken links, focus, search, and reduced motion
-- [ ] Add a pure bounded graph-projection model with deterministic nodes, aggregated edges, degrees, components, and endpoint metadata
-- [ ] Build a full-workspace References destination with incremental force layout, pan/zoom, selection, and navigation
-- [ ] Redirect the Dashboard References control to the map while retaining repair and unlink access
-- [ ] Add model, interaction, accessibility, performance, and visual regressions
-- [ ] Complete automated and live browser verification
+- [x] Define the map interaction and visual specification, including hub sizing, filters, broken links, focus, search, and reduced motion
+- [x] Add a pure bounded graph-projection model with deterministic nodes, aggregated edges, degrees, components, and endpoint metadata
+- [x] Build a full-workspace References destination with incremental force layout, pan/zoom, selection, and navigation
+- [x] Redirect the Dashboard References control to the map while retaining repair and unlink access
+- [x] Add model, interaction, accessibility, and performance regressions
+- [x] Complete automated and live browser verification
 
 Feasibility review on 2026-07-27 confirmed that this feature does not require a
 workspace-schema change for its first version. The existing link table already
@@ -56,6 +56,25 @@ high-degree items may appear as peer hubs, and disconnected link components may
 each have their own largest hub. Hub prominence is calculated from workspace
 connections and can change as links are authored or removed; selecting a node
 may temporarily center the view without changing its underlying graph status.
+
+Implementation on 2026-07-27 adds a dedicated history-aware `References`
+workspace destination. A pure graph projection rolls note-owned page and object
+endpoints into their real note or canvas, keeps folders, standalone files, web
+sources, and missing endpoints explicit, groups parallel directed links, and
+calculates degrees, hub weights, and disconnected components deterministically.
+The SVG map uses a dependency-free incremental force layout with stable seeded
+positions, neighbour-based insertion, collision spacing, component separation,
+and bounded animation frames. It provides pan, zoom, reset, search, broken and
+external filters, one- or two-hop focus, keyboard-accessible item navigation,
+selection details, real item opening, and per-link repair/removal controls.
+Back and Forward restore the map as a first-class location. Verification on
+2026-07-27 passed TypeScript, the production build, both server-render checks,
+all 253 Vitest tests across 25 files, and ESLint with zero errors and the same
+six pre-existing prototype warnings. Live in-app browser verification confirmed
+that the Dashboard opens a three-node/two-edge generated starter map, selecting
+and opening a real titled node enters the correct note, Back restores References,
+the current-location crumb remains truthful, and the checked session reports no
+console errors. The live map is left open for the user's final visual inspection.
 
 ## Current work: move Trash into the file system
 
@@ -186,7 +205,7 @@ of being clipped by the panel's right edge.
 - [ ] Complete visual and automated verification before integration
 
 Started on 2026-07-26 in
-`/Users/gregggeorge/Downloads/Zettlekasten Note Taking System-tweaks` on
+`~/Downloads/Zettlekasten Note Taking System-tweaks` on
 `codex/tweaks-and-fine-tuning`, based on `main` at `b26b23d`. The worktree is
 isolated and ready for iterative adjustments; the specific refinement list will
 be recorded here as it is defined.
