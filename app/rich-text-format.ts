@@ -204,3 +204,59 @@ export const enterInListAtRange = (editor: HTMLElement, range: Range) => {
   nextRange.collapse(true);
   return nextRange;
 };
+
+export type RichTextListIndentDirection = "indent" | "outdent";
+
+const directChildList = (item: HTMLLIElement, type: RichTextListType) => [...item.children]
+  .find((child): child is HTMLUListElement | HTMLOListElement => child.tagName.toLowerCase() === type);
+
+/** Changes the nesting level of the list item containing a collapsed caret. */
+export const changeListIndentAtRange = (editor: HTMLElement, range: Range, direction: RichTextListIndentDirection) => {
+  if (!range.collapsed || !editor.contains(range.startContainer) || !editor.contains(range.endContainer)) return null;
+  const context = listItemCaretAtRange(editor, range);
+  const item = context?.item;
+  const list = item?.parentElement?.matches("ul, ol") ? item.parentElement as HTMLUListElement | HTMLOListElement : null;
+  if (!item || !list || !editor.contains(list)) return null;
+  const type = list.tagName.toLowerCase() as RichTextListType;
+  const marker = document.createElement("span");
+  marker.dataset.richTextBoundary = "caret";
+
+  if (direction === "indent") {
+    const previousItem = item.previousElementSibling;
+    if (!(previousItem instanceof HTMLLIElement)) return null;
+    context.caret.insertNode(marker);
+    const nestedList = directChildList(previousItem, type) ?? document.createElement(type);
+    if (!nestedList.parentElement) previousItem.appendChild(nestedList);
+    nestedList.appendChild(item);
+  } else {
+    const parentItem = list.parentElement;
+    const outerList = parentItem?.parentElement?.matches("ul, ol")
+      ? parentItem.parentElement as HTMLUListElement | HTMLOListElement
+      : null;
+    if (!(parentItem instanceof HTMLLIElement) || !outerList || !editor.contains(outerList)) return null;
+    context.caret.insertNode(marker);
+    // Following nested siblings must remain after the outdented item in visual
+    // order, so make them children of that item before lifting it one level.
+    const followingItems: HTMLLIElement[] = [];
+    for (let sibling = item.nextElementSibling; sibling; sibling = sibling.nextElementSibling) {
+      if (sibling instanceof HTMLLIElement) followingItems.push(sibling);
+    }
+    if (followingItems.length) {
+      const trailingList = directChildList(item, type) ?? document.createElement(type);
+      if (!trailingList.parentElement) item.appendChild(trailingList);
+      followingItems.forEach((sibling) => trailingList.appendChild(sibling));
+    }
+    outerList.insertBefore(item, parentItem.nextSibling);
+    if (!list.children.length) list.remove();
+  }
+
+  const markerParent = marker.parentNode;
+  if (!markerParent) return null;
+  let markerOffset = 0;
+  for (let sibling = marker.previousSibling; sibling; sibling = sibling.previousSibling) markerOffset += 1;
+  marker.remove();
+  const nextRange = document.createRange();
+  nextRange.setStart(markerParent, markerOffset);
+  nextRange.collapse(true);
+  return nextRange;
+};

@@ -41,14 +41,27 @@ const currentSelectionEditor = () => {
   return element?.closest<HTMLElement>("[data-editor-id]") ?? null;
 };
 
-const saveSingleFieldLayout = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+const saveSingleFieldLayout = async (user: ReturnType<typeof userEvent.setup>, name: string, multiline = true, fieldNames: string[] = []) => {
   await user.click(screen.getByRole("tab", { name: "Properties" }));
   await user.click(screen.getByRole("button", { name: "Design layout" }));
   const dialog = await screen.findByRole("dialog", { name: "Design writing layout" });
   const nameInput = within(dialog).getByRole("textbox", { name: "Layout name" });
   await user.clear(nameInput);
   await user.type(nameInput, name);
-  await user.click(within(dialog).getByRole("button", { name: "Add writing field" }));
+  const names = fieldNames.length ? fieldNames : [undefined];
+  for (const fieldName of names) {
+    await user.click(within(dialog).getByRole("button", { name: "Add writing field" }));
+    if (fieldName) {
+      const fieldNameInput = within(dialog).getByRole("textbox", { name: /^Name(?: for Field \d+)?$/ });
+      await user.clear(fieldNameInput);
+      await user.type(fieldNameInput, fieldName);
+    }
+    if (!multiline) {
+      const textType = within(dialog).queryByRole("combobox", { name: /Text type/ });
+      if (textType) await user.selectOptions(textType, "single-line");
+      else await user.click(within(dialog).getByRole("checkbox", { name: "Multiline" }));
+    }
+  }
   await user.click(within(dialog).getByRole("button", { name: "Save layout" }));
   await waitFor(() => expect(dialog).not.toBeInTheDocument());
 };
@@ -335,6 +348,142 @@ describe("workspace interactions", () => {
     expect(screen.getByText("Protected answer")).toBeInTheDocument();
   });
 
+  it("previews temporary sample writing and calculated impact without changing the page", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    await saveSingleFieldLayout(user, "Previewed answers");
+
+    expect(screen.getByText("Previewed answers")).toBeInTheDocument();
+    const existingEditorCount = screen.getAllByRole("textbox", { name: "body text block" }).length;
+    await user.click(screen.getByRole("button", { name: "Apply layout" }));
+    const dialog = await screen.findByRole("dialog", { name: "Apply writing layout" });
+    expect(within(dialog).getByRole("region", { name: "Layout preview" })).toBeInTheDocument();
+    expect(within(dialog).getByText("1 field will be added")).toBeInTheDocument();
+    expect(within(dialog).getByText("1 page matched")).toBeInTheDocument();
+    expect(within(dialog).getByText("Capture the useful detail.")).toBeInTheDocument();
+    await user.selectOptions(within(dialog).getByRole("combobox", { name: "Sample writing style" }), "lorem");
+    expect(within(dialog).getByText("Lorem ipsum dolor sit amet.")).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("switch", { name: "Sample writing" }));
+    expect(within(dialog).queryByText("Lorem ipsum dolor sit amet.")).not.toBeInTheDocument();
+    expect(within(dialog).getByText("Field labels shown for reference")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByText("Lorem ipsum dolor sit amet.")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("textbox", { name: "body text block" })).toHaveLength(existingEditorCount);
+  });
+
+  it("opens a note-level layout library and navigates to the matching page before cross-page Apply", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    await saveSingleFieldLayout(user, "Ruled overview");
+
+    await user.click(screen.getByRole("button", { name: "Next notebook page" }));
+    await user.click(screen.getByRole("tab", { name: "Properties" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Template" }), "plain");
+    await user.click(screen.getByRole("button", { name: "Writing layouts" }));
+
+    const library = screen.getByRole("complementary", { name: "Writing layouts" });
+    expect(within(library).getByRole("heading", { name: "Writing layouts" })).toBeInTheDocument();
+    expect(within(library).getByText("Ruled overview")).toBeInTheDocument();
+    await user.click(within(library).getByRole("button", { name: "Apply Ruled overview" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Apply writing layout" });
+    expect(screen.getByLabelText("Notebook page position")).toHaveTextContent("Page 1 of 3");
+    expect(within(dialog).getByRole("radio", { name: "Current page" })).toBeChecked();
+  });
+
+  it("keeps library Apply on the active matching page and routes cross-page Edit to its source page", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    await saveSingleFieldLayout(user, "Page-aware layout");
+
+    await user.click(screen.getByRole("button", { name: "Next notebook page" }));
+    await waitFor(() => expect(screen.getByLabelText("Notebook page position")).toHaveTextContent("Page 2 of 3"));
+    await user.click(screen.getByRole("tab", { name: "Properties" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Template" }), "ruled");
+    await user.click(screen.getByRole("button", { name: "Writing layouts" }));
+    let library = screen.getByRole("complementary", { name: "Writing layouts" });
+    await user.click(within(library).getByRole("button", { name: "Apply Page-aware layout" }));
+    const applyDialog = await screen.findByRole("dialog", { name: "Apply writing layout" });
+    expect(screen.getByLabelText("Notebook page position")).toHaveTextContent("Page 2 of 3");
+    expect(within(applyDialog).getByText("Only Interaction model")).toBeInTheDocument();
+    await user.click(within(applyDialog).getByRole("button", { name: "Cancel" }));
+
+    await user.click(screen.getByRole("button", { name: "Back to Page settings" }));
+    await user.click(screen.getByRole("tab", { name: "Properties" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Template" }), "plain");
+    await user.click(screen.getByRole("button", { name: "Writing layouts" }));
+    library = screen.getByRole("complementary", { name: "Writing layouts" });
+    await user.click(within(library).getByRole("button", { name: "Edit Page-aware layout" }));
+
+    const designer = await screen.findByRole("dialog", { name: "Update writing layout" });
+    expect(screen.getByLabelText("Notebook page position")).toHaveTextContent("Page 1 of 3");
+    expect(within(designer).getByRole("textbox", { name: "Layout name" })).toHaveValue("Page-aware layout");
+  });
+
+  it("starts from a saved note layout and safely deletes it while preserving authored text", async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    await saveSingleFieldLayout(user, "Protected layout");
+    await user.click(screen.getByRole("button", { name: "Writing layouts" }));
+
+    let library = screen.getByRole("complementary", { name: "Writing layouts" });
+    await user.click(within(library).getByText("New layout"));
+    await user.click(within(library).getByRole("menuitem", { name: "Start from saved layout" }));
+    await user.click(within(library).getByRole("menuitem", { name: "Start from saved layout Protected layout" }));
+    const duplicateDesigner = await screen.findByRole("dialog", { name: "Update writing layout" });
+    expect(within(duplicateDesigner).getByRole("textbox", { name: "Layout name" })).toHaveValue("Protected layout copy");
+    await user.click(within(duplicateDesigner).getByRole("button", { name: "Close writing layout designer" }));
+
+    library = screen.getByRole("complementary", { name: "Writing layouts" });
+    expect(within(library).getByText("Protected layout")).toBeInTheDocument();
+    await user.click(within(library).getByRole("button", { name: "Apply Protected layout" }));
+    const applyDialog = await screen.findByRole("dialog", { name: "Apply writing layout" });
+    await user.click(within(applyDialog).getByRole("button", { name: "Apply safely" }));
+    const authoredEditor = screen.getAllByRole("textbox", { name: "body text block" }).find((editor) => !(editor.textContent ?? "").trim());
+    expect(authoredEditor).toBeDefined();
+    await user.click(authoredEditor!);
+    await user.type(authoredEditor!, "Protected authored answer");
+
+    library = screen.getByRole("complementary", { name: "Writing layouts" });
+    await user.click(within(library).getByRole("button", { name: "More actions for Protected layout" }));
+    await user.click(within(library).getByRole("menuitem", { name: "Delete" }));
+    expect(within(library).queryByText("Protected layout")).not.toBeInTheDocument();
+    expect(screen.getByText("Protected authored answer")).toBeInTheDocument();
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Delete “Protected layout”?"));
+    confirm.mockRestore();
+  });
+
+  it("uses Lorem ipsum content for short preview fields", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    await saveSingleFieldLayout(user, "Short preview answers", false, ["Short answer", "Date", "Week"]);
+
+    await user.click(screen.getByRole("button", { name: "Apply layout" }));
+    const dialog = await screen.findByRole("dialog", { name: "Apply writing layout" });
+    expect(within(dialog).getByText("Sample entry")).toBeInTheDocument();
+    expect(within(dialog).getByText("May 12, 2026")).toBeInTheDocument();
+    expect(within(dialog).getByText("Week 20")).toBeInTheDocument();
+    await user.selectOptions(within(dialog).getByRole("combobox", { name: "Sample writing style" }), "lorem");
+    expect(within(dialog).getByText("Lorem ipsum dolor sit amet.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Consectetur adipiscing elit.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Sed do eiusmod tempor.")).toBeInTheDocument();
+    expect(within(dialog).queryByText("Sample entry")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("May 12, 2026")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("Week 20")).not.toBeInTheDocument();
+  });
+
   it("opens the deep-link destination dialog with the keyboard", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
@@ -519,6 +668,31 @@ describe("workspace interactions", () => {
     await user.keyboard("{Escape}");
     expect(object).toHaveAttribute("data-text-box-state", "passive");
     expect(editor).not.toHaveFocus();
+  });
+
+  it("releases a retained text caret on a second Escape so tool hotkeys work", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await openSystemNote(user);
+    const editor = screen.getAllByRole("textbox", { name: "body text block" })[0];
+    await user.click(editor);
+    const originalHtml = editor.innerHTML;
+    const caret = document.createRange();
+    caret.selectNodeContents(editor);
+    caret.collapse(false);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(caret);
+    await user.keyboard("{Escape}");
+    // Model Safari retaining/reclaiming the typing context after the first
+    // Escape has already made the object visually passive.
+    editor.focus();
+    window.getSelection()!.addRange(caret);
+    await user.keyboard("{Escape}");
+    expect(editor).not.toHaveFocus();
+    expect(window.getSelection()!.rangeCount).toBe(0);
+    await user.keyboard("d");
+    expect(screen.getByRole("button", { name: "Draw" })).toHaveAttribute("aria-pressed", "true");
+    expect(editor.innerHTML).toBe(originalHtml);
   });
 
   it("keeps Trash in the file system instead of the note settings panel", async () => {
@@ -1341,14 +1515,31 @@ describe("workspace interactions", () => {
     expect(sheet).toHaveClass("is-proximity-visible");
   });
 
-  it("applies a whole-selection font size without restructuring the editor and updates the indicator", async () => {
+  it("grows a text box when toolbar line spacing makes unchanged text overflow", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await openSystemNote(user);
+    const editor = screen.getAllByRole("textbox", { name: "body text block" })[0];
+    await user.click(editor);
+    const object = editor.closest<HTMLElement>(".note-block")!;
+    const originalHeight = Number.parseFloat(object.style.height);
+    const originalHtml = editor.innerHTML;
+    Object.defineProperty(editor, "clientHeight", { configurable: true, get: () => Number.parseFloat(object.style.height) });
+    Object.defineProperty(editor, "scrollHeight", { configurable: true, value: originalHeight + 120 });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Line spacing" }), "1.85");
+    await waitFor(() => expect(Number.parseFloat(object.style.height)).toBeGreaterThanOrEqual(originalHeight + 120));
+    expect(object.style.lineHeight).toBe("1.85");
+    expect(editor.innerHTML).toBe(originalHtml);
+  });
+
+  it("applies a font size only to the selected text, including a whole-editor selection", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
     await screen.findByRole("navigation", { name: "Current location" });
     await openSystemNote(user);
     const editor = screen.getAllByRole("textbox", { name: "body text block" })[0];
     fireEvent.focus(editor);
-    const originalHtml = editor.innerHTML;
+    const originalText = editor.textContent;
     const range = document.createRange();
     range.selectNodeContents(editor);
     const selection = window.getSelection()!;
@@ -1358,15 +1549,113 @@ describe("workspace interactions", () => {
     const size = screen.getByRole("spinbutton", { name: "Font size" });
     fireEvent.change(size, { target: { value: "32" } });
     fireEvent.blur(size);
-    await waitFor(() => expect(editor.closest<HTMLElement>(".note-block")?.style.fontSize).toBe("32px"));
-    // Existing authored markup may legitimately contain highlight/color spans.
-    // Exact HTML equality is the stronger regression: whole-block formatting
-    // must change the block style, never add a wrapper around that markup.
-    expect(editor.innerHTML).toBe(originalHtml);
-    expect(size).toHaveValue(32);
+    await waitFor(() => expect(editor.querySelector<HTMLElement>('[style*="font-size"]')?.style.fontSize).toBe("32px"));
+    expect(editor.closest<HTMLElement>(".note-block")?.style.fontSize).not.toBe("32px");
+    expect(editor.textContent).toBe(originalText);
     await user.click(screen.getByRole("button", { name: "Undo" }));
-    await waitFor(() => expect(editor.closest<HTMLElement>(".note-block")?.style.fontSize).toBe(""));
+    await waitFor(() => expect(editor.querySelector('[style*="font-size"]')).toBeNull());
     await waitFor(() => expect(size).toHaveValue(24));
+  });
+
+  it("keeps a partial text selection scoped when changing its font size", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    const editor = screen.getAllByRole("textbox", { name: "body text block" })[0];
+    await user.click(editor);
+    editor.innerHTML = "<div>Alpha Beta Gamma</div>";
+    fireEvent.input(editor);
+    const text = editor.querySelector("div")!.firstChild!;
+    const range = document.createRange();
+    range.setStart(text, 6);
+    range.setEnd(text, 10);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new Event("selectionchange"));
+
+    const size = screen.getByRole("spinbutton", { name: "Font size" });
+    fireEvent.focus(size);
+    fireEvent.change(size, { target: { value: "32" } });
+    fireEvent.blur(size);
+
+    await waitFor(() => expect(editor.querySelector<HTMLElement>('[style*="font-size"]')?.style.fontSize).toBe("32px"));
+    const styledText = editor.querySelector<HTMLElement>('[style*="font-size"]')!;
+    expect(styledText).toHaveTextContent("Beta");
+    expect(styledText.textContent).toBe("Beta");
+    expect(editor.textContent).toBe("Alpha Beta Gamma");
+    expect(editor.closest<HTMLElement>(".note-block")?.style.fontSize).not.toBe("32px");
+  });
+
+  it("keeps repeated partial, whole-line, and partial font-size edits selection-scoped", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await screen.findByRole("navigation", { name: "Current location" });
+    await openSystemNote(user);
+    const editor = screen.getAllByRole("textbox", { name: "body text block" })[0];
+    await user.click(editor);
+    editor.innerHTML = "<ol><li>Alpha Beta Gamma</li><li>Following point</li></ol>";
+    fireEvent.input(editor);
+    const selection = window.getSelection()!;
+    const size = screen.getByRole("spinbutton", { name: "Font size" });
+    const textNodeContaining = (value: string) => {
+      const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+        if (node.data.includes(value)) return node;
+      }
+      throw new Error(`Missing text node containing ${value}`);
+    };
+    const selectSubstring = (value: string) => {
+      const node = textNodeContaining(value);
+      const start = node.data.indexOf(value);
+      const range = document.createRange();
+      range.setStart(node, start);
+      range.setEnd(node, start + value.length);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      document.dispatchEvent(new Event("selectionchange"));
+    };
+    const changeSize = (value: string) => {
+      size.focus();
+      expect(size).toHaveFocus();
+      fireEvent.change(size, { target: { value } });
+      expect(size).toHaveFocus();
+      fireEvent.blur(size);
+    };
+
+    selectSubstring("Beta");
+    size.focus();
+    expect(size).toHaveFocus();
+    fireEvent.change(size, { target: { value: "12" } });
+    expect(size).toHaveFocus();
+    await waitFor(() => expect(textNodeContaining("Beta").parentElement?.closest<HTMLElement>('[style*="font-size"]')?.style.fontSize).toBe("12px"));
+    fireEvent.keyDown(size, { key: "Enter" });
+    await waitFor(() => expect(textNodeContaining("Beta").parentElement?.closest<HTMLElement>('[style*="font-size"]')?.style.fontSize).toBe("12px"));
+    expect([...editor.querySelectorAll("li")].map((item) => item.textContent)).toEqual(["Alpha Beta Gamma", "Following point"]);
+
+    const wholeLine = document.createRange();
+    wholeLine.selectNodeContents(editor.querySelector("li")!);
+    selection.removeAllRanges();
+    selection.addRange(wholeLine);
+    document.dispatchEvent(new Event("selectionchange"));
+    changeSize("20");
+    await waitFor(() => expect(textNodeContaining("Beta").parentElement?.closest<HTMLElement>('[style*="font-size"]')?.style.fontSize).toBe("20px"));
+    expect(textNodeContaining("Alpha").parentElement?.closest<HTMLElement>('[style*="font-size"]')?.style.fontSize).toBe("20px");
+    expect(textNodeContaining("Gamma").parentElement?.closest<HTMLElement>('[style*="font-size"]')?.style.fontSize).toBe("20px");
+    expect(textNodeContaining("Following").parentElement?.closest<HTMLElement>('[style*="font-size"]')).toBeNull();
+
+    selectSubstring("Beta");
+    // Replacing equivalent authored DOM simulates Safari detaching a saved
+    // Range during a controlled contenteditable publication.
+    editor.innerHTML = editor.innerHTML;
+    changeSize("28");
+    await waitFor(() => expect(textNodeContaining("Beta").parentElement?.closest<HTMLElement>('[style*="font-size"]')?.style.fontSize).toBe("28px"));
+    expect(textNodeContaining("Alpha").parentElement?.closest<HTMLElement>('[style*="font-size"]')?.style.fontSize).toBe("20px");
+    expect(editor.closest<HTMLElement>(".note-block")?.style.fontSize).not.toBe("28px");
+    expect([...editor.querySelectorAll("li")].map((item) => item.textContent)).toEqual(["Alpha Beta Gamma", "Following point"]);
+    expect(editor.querySelectorAll("li:empty")).toHaveLength(0);
+    expect(editor.textContent).toBe("Alpha Beta GammaFollowing point");
   });
 
   it("updates valid font-size edits immediately and clamps on Enter or blur", async () => {

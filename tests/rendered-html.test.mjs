@@ -78,6 +78,9 @@ test("keeps the complete local-first V1 capabilities wired", async () => {
   assert.match(styles, /\.rich-editor ul, \.rich-editor ol \{[^}]*padding-inline-start:[^}]*list-style-position:\s*outside;/s);
   assert.match(styles, /\.rich-editor ul \{[^}]*list-style-type:\s*disc;/s);
   assert.match(styles, /\.rich-editor ol \{[^}]*list-style-type:\s*decimal;/s);
+  assert.match(styles, /\.rich-editor ol:not\(ol ol\) \{[^}]*counter-reset:\s*lattice-major-point;/s);
+  assert.match(styles, /\.rich-editor ol:not\(ol ol\) > li > ol > li::before \{[^}]*content:\s*counter\(lattice-major-point\) counter\(lattice-minor-point, lower-alpha\) "\.";[^}]*right:\s*calc\(100% \+ \.35em\);/s);
+  assert.match(styles, /\.rich-editor ol:not\(ol ol\) > li > ol > li > ol > li::before \{[^}]*counter\(lattice-detail-point, lower-roman\)/s);
   assert.match(styles, /\.rich-editor li \{[^}]*min-height:\s*1\.2em;/s);
   assert.match(styles, /\.note-block \{[^}]*min-height:\s*32px;/s);
   assert.match(styles, /\.note-block\.primitive-shape \{[^}]*min-height:\s*60px;/s);

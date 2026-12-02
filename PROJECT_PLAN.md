@@ -1,5 +1,153 @@
 # Lattice V1 project plan
 
+## Typography-triggered text overflow measurement — 2026-09-18
+
+- [x] Remeasure text after inherited line spacing, font, size, or padding changes even when HTML and editor dimensions are unchanged.
+- [x] Preserve ordinary text-box growth and fixed-field clip/shrink policies.
+- [x] Add component and toolbar regressions for line-spacing-induced overflow without authored-content changes.
+- [x] Pass focused regressions and TypeScript.
+- [x] Complete production build, both rendered checks, and all 386 tests across 31 files. ESLint has zero errors and six existing prototype warnings.
+
+The editor now receives a typography layout key from its text box and reruns
+overflow measurement on those changes. This local fix is not yet published to
+the hosted site shown in the report.
+
+## Escape typing-context release — 2026-09-17
+
+- [x] Clear retained contenteditable selection and focus on Escape, including a second press after editing visually closes.
+- [x] Prevent Safari's default Escape action from reclaiming the typing context.
+- [x] Regress a revived caret followed by second Escape and the Draw hotkey without text insertion.
+- [x] Verify TypeScript and focused Escape interaction tests.
+- [x] Complete the full workspace interaction suite (96 passing tests).
+
+The change preserves authored text and releases the browser caret alongside
+application selection state. No additional implementation is planned for this
+scoped fix. All 96 workspace interaction tests and TypeScript pass.
+
+## Active work: list nesting and selection-scoped typography — 2026-09-15
+
+- [x] Make Tab indent the current numbered or bulleted list item beneath its preceding point
+- [x] Make Shift+Tab outdent a nested point while preserving list order and authored content
+- [x] Render second-level numbered points as parent-aware `1a`, `1b`, `2a`, `2b` markers
+- [x] Keep ordinary Tab behavior unchanged when no valid list nesting action exists
+- [x] Apply font family and font size inline whenever text is selected, including a whole-editor selection
+- [x] Preserve selection scope across repeated partial, whole-line, and partial typography edits in Safari
+- [x] Add focused model, controlled-editor, and workspace interaction regressions
+- [x] Complete TypeScript, lint, production-build, and full-suite verification
+
+The editor now owns list indentation deterministically alongside its existing
+list Enter behavior instead of depending on browser-specific contenteditable
+commands. Typography changes distinguish text selection from box selection:
+any non-empty range receives an inline style, while a selected box with no text
+range retains whole-box formatting.
+
+Completed and verified on 2026-09-15. Tab and Shift+Tab preserve the caret while
+moving a list item through nested levels, and invalid top-level indentation
+leaves normal Tab behavior available. Nested ordered points retain their parent
+number and add a lower-case letter. Selection-scoped typography retains the
+surrounding text and the text-box root style. The production build, both
+rendered checks, all 383 tests across 31 files, and TypeScript pass. ESLint
+reports zero errors and the same six pre-existing navigation-prototype warnings.
+Live Safari verification on the user's persisted three-level list confirmed
+`1.`, `1a.`, and `1a.i.` after broadening the counter selector for editable
+wrapper elements and using generated labels instead of unsupported custom
+`::marker` content.
+
+Repeated-formatting follow-up on 2026-09-15: Safari can detach a saved DOM Range
+when controlled rich text republishes, while leaving endpoints that misleadingly
+appear to cover the editor root. Formatting selection intent is now stored as
+stable authored-text offsets and reconstructed for every typography command.
+Applying a property to a range now styles only intersecting authored text nodes;
+it never extracts and reinserts structural list markup. This keeps a whole-line
+change uniform before a later sub-selection establishes its own value and avoids
+Safari splitting an ordered list into extra empty numbered rows. The regression
+executes the exact partial → whole line → partial sequence inside a two-item
+ordered list, deliberately replaces the intermediate DOM, and confirms both
+list items remain intact with no empty additions. The refreshed production
+build, both rendered checks, all 383 tests across 31 files, TypeScript, and lint
+gate pass; lint reports zero errors and the same six pre-existing
+navigation-prototype warnings.
+
+Live-browser stress follow-up on 2026-09-16: a disposable four-item ordered
+list in Safari exposed a second path that DOM-only tests did not reproduce.
+Rewriting the live DOM selection while the font-size input was active moved
+keyboard focus back into the contenteditable, so the input's Enter commit
+replaced selected text and split its list item. Typography formatting now keeps
+the authored range off-screen while a toolbar input or select owns focus,
+retains the applied inline size in toolbar state, and restores range intent via
+authored-text offsets. The live sequence covered repeated partial → whole-line
+→ partial changes, several additional mixed sizes, one selection spanning all
+four items, and a Tab/Shift+Tab nesting round trip (`2.` → `1a.` → `2.`). The
+list stayed at four authored items with no blank additions. The final production
+build, both rendered checks, all 383 tests across 31 files, and TypeScript pass;
+ESLint reports zero errors and the same six pre-existing warnings.
+
+## Active work: reference-matched field inspector and note layout library — 2026-09-10
+
+- [x] Confirm Concept 2 field editor reference and preserve supplied layout-library reference in `design-concepts/writing-layout-menu/`.
+- [x] Replace compact common controls with reference-style Name, Text type, Line spacing, visual linked padding, and alignment controls while retaining advanced options.
+- [x] Present note-level writing layouts as preview cards with Edit/Apply and secondary management actions.
+- [x] Validate live desktop/narrow views, meaningful interactions, and independent Luna High screenshot audit.
+
+The user clarified that the two supplied concept images define the intended interface; earlier responsive repairs alone did not complete visual fidelity. Luna High implementation and screenshot audit are complete in this worktree. The final pass also keeps imported multi-page layouts on pages with an available source-page definition, so the library cannot open an empty source mapping. Final evidence is recorded in `design-concepts/writing-layout-ui/review/reference-match/`.
+
+Reference-matched inspector and note library verification completed 2026-09-10. Final live captures cover the 1440px library and field inspector, phone library and chooser, phone field controls with independent scroll, and short-landscape Apply. The Luna High visual reviewer found no material clipping or reference mismatch. Linked padding, independent padding, alignment, multiline text type, Fit Lines, saved-layout selection, cross-page Edit/Apply, and safe authored-content deletion were exercised. `npm test` passed the production build, 2 rendered checks, and 378 tests across 31 files; TypeScript passed; ESLint reported zero errors and the six existing navigation-prototype warnings. The source-page regression now guards multi-page PDF layouts against wrong-page Apply/Edit routing.
+
+## Active work: responsive Layout Studio fidelity fixes — 2026-09-08
+
+- [x] Review dense 30-field Design/Apply states at desktop, phone, tablet, and short landscape sizes.
+- [x] Record prioritized findings and 16 screenshots in `design-concepts/writing-layout-ui/review/`.
+- [x] Fix responsive paper containment, Apply overflow, header/tab layout, preview decoration, and dense-field affordances.
+- [x] Correct short-field sample styles and sample-off copy.
+- [x] Complete focused regressions, build, primary browser captures, and independent Luna High screenshot audit followed by primary visual verification.
+
+The follow-up review found defects not covered by the earlier single-field checks below. Fixes are complete and verified in this worktree on 2026-09-09; publication and merging are outside this task. Before-state evidence remains intact. See `design-concepts/writing-layout-ui/review/after/README.md` for after screenshots and checks: production build, 2 rendered checks, 372 tests, TypeScript, and zero ESLint errors (six existing warnings). Phone/tablet paper uses reachable scrolling; the arrangement toolbar no longer overlaps enlarged paper. No follow-up implementation remains for this scoped fidelity pass.
+
+## Active work: writing-layout Library and Apply workflow
+
+- [x] Isolate the UI redesign in the `codex/znts-tweaks-ui` worktree branch.
+- [x] Replace the inspector's peer actions with a compact saved-layout library and one New layout menu.
+- [x] Keep automatic suggestions inside the existing Design studio review rail.
+- [x] Separate reliable suggestions from items needing review and support accepting the reliable set in one action.
+- [x] Replace the expanded editor stack with a compact field index and one focused field editor.
+- [x] Add explicit Design and Apply workflow navigation.
+- [x] Build an Apply view with the real template surface, temporary sample writing, page scope, and calculated impact.
+- [x] Offer representative notes, lorem ipsum, and field-label sample content without saving preview text.
+- [x] Calculate Apply impact through a pure preview path that exactly matches real application without mutating the workspace or allocating temporary fields.
+- [x] Rebuild Design as the full-window composition from the Concept 2 Layout Studio reference.
+- [x] Complete two Luna Max fidelity reviews and correct the header, inspector scrolling, count-first hierarchy, and selection handles they identified.
+- [x] Complete focused interaction tests, full verification, and independent visual review.
+
+The original Layout Library and Layout Studio concepts remain the visual source.
+The new Apply view extends them with ephemeral sample content, current/selected/
+all-matching scope, and the existing non-destructive application report. This
+branch deliberately excludes the uncommitted detector and Fit Lines work in the
+older `codex/ZNTS-Tweaks` checkout.
+
+Verification completed 2026-09-08: the production build, both server-render
+checks, and all 368 tests across 31 files pass. TypeScript and ESLint pass;
+ESLint reports zero errors and the same six existing navigation-prototype
+warnings. Luna Max browser reviews confirmed that Design's confidence summary,
+count-first inspector, focused editor, full selected-field handle set, and
+persistent footer remain readable; Apply's scope, impact, sample-writing
+controls, and footer actions fit without clipping; and the enabled Preview
+content selector exposes Everyday notes, Lorem ipsum, and Field labels.
+Evidence is recorded in `design-concepts/writing-layout-ui/`.
+
+Follow-up visual fidelity pass completed 2026-09-08 in the Studio designer:
+the Design step now uses a full-viewport warm shell with the centered serif
+title, three-step Suggest/Design/Apply workflow, centered 50% page surface,
+fixed inspector sections for Suggestions, Fields, and Guides, larger blue
+selection handles, and a persistent footer for preview, save, update, apply,
+and cancel actions. The Suggest step opens and focuses its review section;
+existing field editing, source-page selection, save/update/duplicate/delete,
+and Apply behavior remain wired to the same callbacks. The final live review
+found no blocking defects: the title and workflow tabs no longer overlap, the
+inspector scrolls through its final field controls above the footer, settings
+start collapsed, and the selected field exposes all eight visual handles plus
+the working resize handle. Focused verification passes 8 designer tests,
+TypeScript, diff checking, and targeted ESLint.
+
 ## Current work: page-preview action spacing
 
 - [x] Add a small separation between duplicate actions and the add-page control in the notebook filmstrip
@@ -1485,7 +1633,7 @@ of being clipped by the panel's right edge.
 - [x] Publish and deploy the verified local main only in a separate user-approved task
 
 Started on 2026-07-26 in
-`/Users/gregggeorge/Downloads/Zettlekasten Note Taking System-tweaks` on
+`~/Downloads/Zettlekasten Note Taking System-tweaks` on
 `codex/tweaks-and-fine-tuning`, based on `main` at `b26b23d`. The worktree is
 isolated and produced the completed refinement batch: a generated References
 map with deterministic graph projection, bounded layout, filters, focus,

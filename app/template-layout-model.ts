@@ -229,8 +229,20 @@ export function layoutMatchesPage(layout: TemplateLayout, page: Page) {
 
 export const layoutSourcePageFor = (page: Page) => page.backgroundPageNumber ?? 1;
 
+/**
+ * A target match is not enough for imported multi-page PDFs: each page
+ * definition is tied to a source PDF page. Keep that source mapping in one
+ * place so the library, preview, and application report agree about which
+ * notebook pages a layout can actually populate.
+ */
+export function layoutHasSourcePage(layout: TemplateLayout, page: Page) {
+  if (!layoutMatchesPage(layout, page)) return false;
+  const sourcePage = layoutSourcePageFor(page);
+  return layout.pages.some((definition) => definition.sourcePage === "all" || definition.sourcePage === sourcePage);
+}
+
 export function fieldsForPage(layout: TemplateLayout, page: Page) {
-  if (!layoutMatchesPage(layout, page)) return [] as Array<{ field: TemplateFieldDefinition; sourcePage: number | "all" }>;
+  if (!layoutHasSourcePage(layout, page)) return [] as Array<{ field: TemplateFieldDefinition; sourcePage: number | "all" }>;
   const sourcePage = layoutSourcePageFor(page);
   return layout.pages.flatMap((definition) => definition.sourcePage === "all" || definition.sourcePage === sourcePage
     ? definition.fields.map((field) => ({ field, sourcePage: definition.sourcePage }))
@@ -264,41 +276,92 @@ const detachTemplateField = (block: TextBlock): TextBlock => {
   return detached;
 };
 
-export function createTemplateFieldBlock(field: TemplateFieldDefinition, layout: TemplateLayout, sourcePage: number | "all"): TextBlock {
-  return {
-    id: createId("block"), type: "text", kind: "body", html: "<div><br></div>",
+const templateFieldBlockWithId = (field: TemplateFieldDefinition, layout: TemplateLayout, sourcePage: number | "all", id: string, html: string): TextBlock => ({
+    id, type: "text", kind: "body", html,
     x: field.rect.x, y: field.rect.y, width: field.rect.width, height: field.rect.height, rotation: field.rotation,
     fontFamily: field.fontFamily, fontSize: field.fontSize, lineHeight: field.lineHeight, color: field.color,
     textAlign: field.textAlign, verticalAlign: field.verticalAlign, padding: clone(field.padding), overflow: field.overflow,
     placeholder: field.placeholder, multiline: field.multiline,
     templateField: { layoutId: layout.id, layoutVersion: layout.version, fieldId: field.id, sourcePage, snapshot: templateFieldSnapshot(field) },
-  };
+  });
+
+export function createTemplateFieldBlock(field: TemplateFieldDefinition, layout: TemplateLayout, sourcePage: number | "all"): TextBlock {
+  return templateFieldBlockWithId(field, layout, sourcePage, createId("block"), "<div><br></div>");
 }
 
-const synchronizeBlock = (block: TextBlock, field: TemplateFieldDefinition, layout: TemplateLayout, sourcePage: number | "all"): TextBlock => ({
-  ...createTemplateFieldBlock(field, layout, sourcePage), id: block.id, html: block.html,
+const synchronizeBlock = (block: TextBlock, field: TemplateFieldDefinition, layout: TemplateLayout, sourcePage: number | "all"): TextBlock =>
+  templateFieldBlockWithId(field, layout, sourcePage, block.id, block.html);
+
+/**
+ * Matches the exact serialized result of synchronizeBlock without allocating a
+ * block or a new ID. This keeps preview impact calculation side-effect free.
+ */
+const synchronizedBlockJSON = (block: TextBlock, field: TemplateFieldDefinition, layout: TemplateLayout, sourcePage: number | "all") => JSON.stringify({
+  id: block.id, type: "text", kind: "body", html: block.html,
+  x: field.rect.x, y: field.rect.y, width: field.rect.width, height: field.rect.height, rotation: field.rotation,
+  fontFamily: field.fontFamily, fontSize: field.fontSize, lineHeight: field.lineHeight, color: field.color,
+  textAlign: field.textAlign, verticalAlign: field.verticalAlign, padding: clone(field.padding), overflow: field.overflow,
+  placeholder: field.placeholder, multiline: field.multiline,
+  templateField: { layoutId: layout.id, layoutVersion: layout.version, fieldId: field.id, sourcePage, snapshot: templateFieldSnapshot(field) },
 });
+
+type TemplateFieldApplication = "create" | "synchronize" | "preserve" | "skip";
+
+const templateFieldApplication = (existing: TextBlock | undefined, field: TemplateFieldDefinition, layout: TemplateLayout, sourcePage: number | "all"): TemplateFieldApplication => {
+  if (!existing) return "create";
+  if (isTemplateFieldAuthored(existing) || isTemplateFieldCustomized(existing)) return "preserve";
+  return synchronizedBlockJSON(existing, field, layout, sourcePage) === JSON.stringify(existing) ? "skip" : "synchronize";
+};
+
+const pageApplicationReport = (page: Page, layout: TemplateLayout): Omit<LayoutApplyReport, "pageIds"> => {
+  const report = { created: 0, synchronized: 0, preserved: 0, skipped: 0 };
+  if (!layoutHasSourcePage(layout, page)) return { ...report, skipped: 1 };
+  for (const { field, sourcePage } of fieldsForPage(layout, page)) {
+    const existing = page.blocks.find((block) => block.templateField?.layoutId === layout.id && block.templateField.fieldId === field.id);
+    const action = templateFieldApplication(existing, field, layout, sourcePage);
+    report[action === "create" ? "created" : action === "synchronize" ? "synchronized" : action === "preserve" ? "preserved" : "skipped"] += 1;
+  }
+  return report;
+};
 
 export function applyTemplateLayoutToPage(page: Page, layout: TemplateLayout): { page: Page; report: Omit<LayoutApplyReport, "pageIds"> } {
   const report = { created: 0, synchronized: 0, preserved: 0, skipped: 0 };
-  if (!layoutMatchesPage(layout, page)) return { page, report: { ...report, skipped: 1 } };
+  if (!layoutHasSourcePage(layout, page)) return { page, report: { ...report, skipped: 1 } };
   let blocks = page.blocks;
   for (const { field, sourcePage } of fieldsForPage(layout, page)) {
     const existing = blocks.find((block) => block.templateField?.layoutId === layout.id && block.templateField.fieldId === field.id);
-    if (!existing) {
+    const action = templateFieldApplication(existing, field, layout, sourcePage);
+    if (action === "create") {
       blocks = [...blocks, createTemplateFieldBlock(field, layout, sourcePage)];
       report.created += 1;
-      continue;
-    }
-    if (isTemplateFieldAuthored(existing) || isTemplateFieldCustomized(existing)) {
-      report.preserved += 1;
-      continue;
-    }
-    const next = synchronizeBlock(existing, field, layout, sourcePage);
-    if (JSON.stringify(next) === JSON.stringify(existing)) report.skipped += 1;
-    else { blocks = blocks.map((block) => block.id === existing.id ? next : block); report.synchronized += 1; }
+    } else if (action === "synchronize" && existing) {
+      const next = synchronizeBlock(existing, field, layout, sourcePage);
+      blocks = blocks.map((block) => block.id === existing.id ? next : block);
+      report.synchronized += 1;
+    } else if (action === "preserve") report.preserved += 1;
+    else report.skipped += 1;
   }
   return { page: blocks === page.blocks ? page : { ...page, blocks }, report };
+}
+
+/** Returns the same impact report as applyTemplateLayout without changing the workspace or allocating field blocks. */
+export function previewTemplateLayoutApplication(workspace: WorkspaceDocument, layoutId: string, pageIds?: readonly string[]): LayoutApplyReport {
+  const layout = workspace.templateLayouts.find((candidate) => candidate.id === layoutId);
+  if (!layout) throw new Error("Writing layout was not found.");
+  const allowed = pageIds ? new Set(pageIds) : null;
+  const report: LayoutApplyReport = { created: 0, synchronized: 0, preserved: 0, skipped: 0, pageIds: [] };
+  for (const note of workspace.notes) {
+    for (const page of note.pages) {
+      if (allowed && !allowed.has(page.id)) continue;
+      const pageReport = pageApplicationReport(page, layout);
+      report.created += pageReport.created;
+      report.synchronized += pageReport.synchronized;
+      report.preserved += pageReport.preserved;
+      report.skipped += pageReport.skipped;
+      if (layoutHasSourcePage(layout, page)) report.pageIds.push(page.id);
+    }
+  }
+  return report;
 }
 
 export function applyTemplateLayout(workspace: WorkspaceDocument, layoutId: string, pageIds?: readonly string[]): LayoutApplyResult {
@@ -312,7 +375,7 @@ export function applyTemplateLayout(workspace: WorkspaceDocument, layoutId: stri
       if (allowed && !allowed.has(page.id)) return page;
       const result = applyTemplateLayoutToPage(page, layout);
       report.created += result.report.created; report.synchronized += result.report.synchronized; report.preserved += result.report.preserved; report.skipped += result.report.skipped;
-      if (layoutMatchesPage(layout, page)) report.pageIds.push(page.id);
+      if (layoutHasSourcePage(layout, page)) report.pageIds.push(page.id);
       if (result.page !== page) changed = true;
       return result.page;
     });
@@ -322,7 +385,7 @@ export function applyTemplateLayout(workspace: WorkspaceDocument, layoutId: stri
 }
 
 export function instantiateLayoutsForNewPage(workspace: WorkspaceDocument, page: Page) {
-  return workspace.templateLayouts.filter((layout) => layout.instantiateOnNewPage && layoutMatchesPage(layout, page))
+  return workspace.templateLayouts.filter((layout) => layout.instantiateOnNewPage && layoutHasSourcePage(layout, page))
     .reduce((current, layout) => applyTemplateLayoutToPage(current, layout).page, page);
 }
 

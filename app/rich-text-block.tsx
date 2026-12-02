@@ -3,7 +3,7 @@
 import DOMPurify from "dompurify";
 import { ClipboardEvent, FocusEvent, KeyboardEvent, MouseEvent, PointerEvent, useEffect, useLayoutEffect, useRef } from "react";
 import { TextWrapExclusion } from "./text-layout";
-import { enterInListAtRange } from "./rich-text-format";
+import { changeListIndentAtRange, enterInListAtRange } from "./rich-text-format";
 
 export type InlineLinkTarget = {
   noteId: string;
@@ -28,6 +28,8 @@ type RichTextBlockProps = {
   onLinkPreview?: (target: InlineLinkTarget) => void;
   wrapExclusions?: TextWrapExclusion[];
   availableHeight?: number;
+  /** Inherited typography can reflow content without resizing the editor. */
+  layoutKey?: string;
   onHeightRequest?: (height: number) => void;
   overflow?: "grow" | "clip" | "shrink";
   placeholder?: string;
@@ -235,7 +237,7 @@ const authoredVisibleBottom = (editor: HTMLDivElement) => {
   return bottom > 0 ? Math.ceil(bottom) : editor.scrollHeight;
 };
 
-export function RichTextBlock({ id, html, label, className, onChange, onFocus, onBlur, onLinkActivate, onLinkPressStart, onLinkPressEnd, onLinkPreview, wrapExclusions = [], availableHeight, onHeightRequest, overflow = "grow", placeholder, multiline = true, selectionRestore, onSelectionRestored }: RichTextBlockProps) {
+export function RichTextBlock({ id, html, label, className, onChange, onFocus, onBlur, onLinkActivate, onLinkPressStart, onLinkPressEnd, onLinkPreview, wrapExclusions = [], availableHeight, layoutKey, onHeightRequest, overflow = "grow", placeholder, multiline = true, selectionRestore, onSelectionRestored }: RichTextBlockProps) {
   const editorRef = useRef<HTMLDivElement>(null);
   const pointerLinkEditsTextRef = useRef<boolean | null>(null);
   const heightRequestRef = useRef(onHeightRequest);
@@ -407,7 +409,7 @@ export function RichTextBlock({ id, html, label, className, onChange, onFocus, o
     }
   // Geometry values are intentionally expanded so wrapping and fit react to every resize.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [html, availableHeight, overflow, JSON.stringify(wrapExclusions), selectionRestore]);
+  }, [html, availableHeight, layoutKey, overflow, JSON.stringify(wrapExclusions), selectionRestore]);
 
   useLayoutEffect(() => {
     const editor = editorRef.current;
@@ -505,6 +507,28 @@ export function RichTextBlock({ id, html, label, className, onChange, onFocus, o
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!multiline && event.key === "Enter") { event.preventDefault(); return; }
+    if (multiline && event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      const editor = event.currentTarget;
+      const selection = window.getSelection();
+      const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+      const nextRange = range ? changeListIndentAtRange(editor, range, event.shiftKey ? "outdent" : "indent") : null;
+      if (nextRange) {
+        event.preventDefault();
+        event.stopPropagation();
+        const restoreListCaret = () => {
+          if (!editor.contains(nextRange.startContainer)) return;
+          if (document.activeElement !== editor) editor.focus({ preventScroll: true });
+          const currentSelection = window.getSelection();
+          currentSelection?.removeAllRanges();
+          currentSelection?.addRange(nextRange);
+        };
+        restoreListCaret();
+        publish();
+        queueMicrotask(restoreListCaret);
+        window.requestAnimationFrame(restoreListCaret);
+        return;
+      }
+    }
     if (multiline && event.key === "Enter" && !event.shiftKey) {
       const editor = event.currentTarget;
       const selection = window.getSelection();

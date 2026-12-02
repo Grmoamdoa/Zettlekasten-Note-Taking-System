@@ -447,3 +447,15 @@ The feature is complete only when all of the following are evidenced in the curr
 - Cloud OCR, paid form-recognition APIs, or an account requirement.
 - Flattening/exporting the completed notebook as a new PDF within this template-analysis project; notebook PDF export is tracked as a separate product feature in `PROJECT_PLAN.md`.
 - Replacing the current rich-text engine, PDF renderer, workspace storage, or canonical page system.
+
+
+## Responsive Studio follow-up — 2026-09-08
+
+A dense-layout visual review found phone Apply overflow, unreachable Design paper edges, short-height Apply overlap, and smaller header/preview fidelity issues. See `design-concepts/writing-layout-ui/review/README.md` for evidence. Fixes completed and verified 2026-09-09 in this worktree. Primary live captures and independent Luna High screenshot audits verify the responsive changes, clean preview, advanced inspector access, and toolbar separation. Production build, both rendered checks, all 372 tests, and TypeScript pass; ESLint has zero errors and six existing warnings. See `design-concepts/writing-layout-ui/review/after/README.md`. Existing detection, canonical geometry, persistence, and authored-content protection remain intact. No remaining implementation work for this scoped follow-up; merging/publication were not requested.
+
+
+## Reference-matched inspector and note library — 2026-09-10
+
+The user distinguished the exact field-editor reference from the note-level layout-library reference. The completed pass implements spacious field controls, meaningful line-spacing selection, linked padding, segmented alignment, and a dedicated note-wide layout overview. Reference files are indexed in `design-concepts/writing-layout-menu/README.md`. The final live evidence and checks are recorded in `design-concepts/writing-layout-ui/review/reference-match/`; previous responsive protections and layout-data semantics remain intact.
+
+Reference-matched inspector and note library completion — 2026-09-10: the selected-field editor now exposes readable Name, Text type, Line spacing, linked padding, and alignment controls while advanced geometry remains disclosed. The note library uses preview cards with explicit Edit/Apply, Duplicate/Delete, and saved-layout selection. Cross-page actions prefer the active matching page and honor imported PDF source-page definitions. Luna High screenshot review accepted desktop, phone, and short-landscape states. Final verification passed the production build, 2 rendered checks, 378 tests across 31 files, TypeScript, and ESLint with zero errors and six existing warnings.

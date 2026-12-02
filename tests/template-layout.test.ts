@@ -3,8 +3,8 @@ import { starterWorkspace } from "../app/starter-workspace";
 import { createEmptyPage, expandNotebookTemplatePages } from "../app/workspace-model";
 import {
   applyTemplateLayout, builtInTemplateGuides, createTemplateField, detachOrRemoveMissingLayoutFields, fieldsForPage,
-  fitTemplateFieldTypography, instantiateLayoutsForNewPage, layoutSynchronizationConflicts, saveTemplateLayout,
-  templateFieldTypographyFits, upgradeAutomaticFieldTypography, validateTemplateLayout,
+  fitTemplateFieldTypography, instantiateLayoutsForNewPage, layoutHasSourcePage, layoutSynchronizationConflicts, saveTemplateLayout,
+  previewTemplateLayoutApplication, templateFieldTypographyFits, upgradeAutomaticFieldTypography, validateTemplateLayout,
 } from "../app/template-layout-model";
 import { alignGeometry, distributeGeometry, equalizeGeometry, repeatGeometry } from "../app/multi-selection";
 import { objectSnapGuides, pageSnapGuides, resolveResizeSnap, resolveSnap, screenPixelsToPageUnits } from "../app/snap-engine";
@@ -50,6 +50,59 @@ describe("template layout model", () => {
     expect(validateTemplateLayout({ ...created.layout, pages: [{ sourcePage: 0, fields: [], guides: [] }] }).valid).toBe(false);
   });
 
+  it("previews the exact report for current, selected, and all matching scopes without mutating inputs", () => {
+    const workspace = structuredClone(starterWorkspace);
+    const secondMatchingPage = createEmptyPage("Second ruled page", "ruled");
+    secondMatchingPage.id = "systems-ruled-2";
+    secondMatchingPage.blocks = [];
+    const nonMatchingPage = createEmptyPage("Non-matching page", "dots");
+    nonMatchingPage.id = "systems-dots-1";
+    nonMatchingPage.blocks = [];
+    workspace.notes[0].pages = [workspace.notes[0].pages[0], secondMatchingPage, nonMatchingPage];
+    const saved = saveTemplateLayout(workspace, ruledLayout());
+    const matchingPageIds = saved.workspace.notes[0].pages.filter((page) => page.template === "ruled").map((page) => page.id);
+    const scopes: Array<readonly string[] | undefined> = [[matchingPageIds[0]], matchingPageIds, undefined];
+
+    for (const pageIds of scopes) {
+      const before = structuredClone(saved.workspace);
+      const idsBefore = pageIds ? [...pageIds] : pageIds;
+      const preview = previewTemplateLayoutApplication(saved.workspace, saved.layout.id, pageIds);
+      const applied = applyTemplateLayout(structuredClone(saved.workspace), saved.layout.id, pageIds);
+      expect(preview).toEqual(applied.report);
+      expect(saved.workspace).toEqual(before);
+      expect(pageIds).toEqual(idsBefore);
+    }
+  });
+
+  it("keeps authored and customized instances in preview parity with application", () => {
+    const workspace = structuredClone(starterWorkspace);
+    const secondMatchingPage = createEmptyPage("Second ruled page", "ruled");
+    secondMatchingPage.id = "systems-ruled-2";
+    secondMatchingPage.blocks = [];
+    const thirdMatchingPage = createEmptyPage("Third ruled page", "ruled");
+    thirdMatchingPage.id = "systems-ruled-3";
+    thirdMatchingPage.blocks = [];
+    workspace.notes[0].pages = [workspace.notes[0].pages[0], secondMatchingPage, thirdMatchingPage];
+    const saved = saveTemplateLayout(workspace, ruledLayout());
+    const pageIds = saved.workspace.notes[0].pages.map((page) => page.id);
+    const firstApplication = applyTemplateLayout(saved.workspace, saved.layout.id, pageIds);
+    const prepared = structuredClone(firstApplication.workspace);
+    const authored = prepared.notes[0].pages[0].blocks.find((block) => block.templateField?.fieldId === "field-name")!;
+    authored.html = "<div>Authored answer</div>";
+    const customized = prepared.notes[0].pages[1].blocks.find((block) => block.templateField?.fieldId === "field-name")!;
+    customized.x += 10;
+    const revised = saveTemplateLayout(prepared, {
+      ...saved.layout,
+      pages: [{ ...saved.layout.pages[0], fields: [{ ...saved.layout.pages[0].fields[0], rect: { x: 130, y: 170, width: 340, height: 52 } }] }],
+    });
+    const before = structuredClone(revised.workspace);
+    const preview = previewTemplateLayoutApplication(revised.workspace, revised.layout.id, pageIds);
+    const applied = applyTemplateLayout(structuredClone(revised.workspace), revised.layout.id, pageIds);
+    expect(preview).toEqual(applied.report);
+    expect(preview).toMatchObject({ created: 0, synchronized: 1, preserved: 2, skipped: 0, pageIds });
+    expect(revised.workspace).toEqual(before);
+  });
+
   it("preserves authored and customized instances while synchronizing untouched fields", () => {
     const saved = saveTemplateLayout(structuredClone(starterWorkspace), ruledLayout());
     const pageId = saved.workspace.notes[0].pages[0].id;
@@ -90,6 +143,12 @@ describe("template layout model", () => {
     expect(applied.workspace.notes[0].pages[0].blocks.some((block) => block.templateField?.fieldId === "first")).toBe(true);
     expect(applied.workspace.notes[0].pages[1].blocks.some((block) => block.templateField?.fieldId === "second")).toBe(true);
     expect(fieldsForPage(saved.layout, second).map(({ field }) => field.id)).toEqual(["second"]);
+    expect(layoutHasSourcePage(saved.layout, first)).toBe(true);
+    expect(layoutHasSourcePage(saved.layout, second)).toBe(true);
+    const unrelatedSourcePage = { ...second, id: "pdf-page-3", backgroundPageNumber: 3, blocks: [] };
+    expect(layoutHasSourcePage(saved.layout, unrelatedSourcePage)).toBe(false);
+    const withUnrelatedPage = { ...saved.workspace, notes: saved.workspace.notes.map((note, index) => index === 0 ? { ...note, pages: [...note.pages, unrelatedSourcePage] } : note) };
+    expect(applyTemplateLayout(withUnrelatedPage, saved.layout.id).report.pageIds).toEqual([first.id, second.id]);
     const fresh = instantiateLayoutsForNewPage(applied.workspace, { ...second, id: "new-page", blocks: [] });
     expect(fresh.blocks.map((block) => block.templateField?.fieldId)).toEqual(["second"]);
   });

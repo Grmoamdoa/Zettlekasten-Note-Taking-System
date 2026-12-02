@@ -1,0 +1,15 @@
+
+> lattice-notes@0.1.0 lint
+> eslint . --ignore-pattern dist --ignore-pattern .next
+
+
+/Users/gregggeorge/Downloads/ZNTS-Tweaks/design-concepts/navigation-trace/prototype/prototype.js
+   518:12  warning  'routeTriggerLabel' is defined but never used  @typescript-eslint/no-unused-vars
+   550:12  warning  'stationLane' is defined but never used        @typescript-eslint/no-unused-vars
+   653:12  warning  'stationDetail' is defined but never used      @typescript-eslint/no-unused-vars
+  1032:12  warning  'buildHistoryPill' is defined but never used   @typescript-eslint/no-unused-vars
+  1120:14  warning  'error' is defined but never used              @typescript-eslint/no-unused-vars
+  1123:16  warning  'ignored' is defined but never used            @typescript-eslint/no-unused-vars
+
+✖ 6 problems (0 errors, 6 warnings)
+

@@ -1,8 +1,8 @@
 "use client";
 
 import {
-  Activity, ArchiveRestore, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, BoxSelect, ChevronDown, ChevronLeft, ChevronRight,
-  Circle, CircleHelp, Clock3, Copy, Download, FilePlus2, FileStack, FileText, Folder, FolderOpen, Globe2,
+  Activity, ArchiveRestore, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, BoxSelect, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight,
+  Circle, CircleHelp, Clock3, Copy, Download, Eye, FilePlus2, FileStack, FileText, Folder, FolderOpen, Globe2, Info,
   FolderInput, FolderPlus, GripVertical, Highlighter, Image as ImageIcon, LayoutGrid, Link2, List as ListIcon, ListOrdered, ListTree,
   LayoutDashboard, Maximize2, Menu, Minimize2, MoreHorizontal, MousePointer2, PanelLeftClose, PenLine, Pin, Plus, Redo2,
   AlignCenter, AlignJustify, AlignLeft, AlignRight, Columns3, CopyPlus, MoveDiagonal2, RotateCw, Rows3, Search, Settings, Settings2, Shapes, Sparkles, Square, StickyNote, Trash2, Triangle, Type, Undo2,
@@ -32,8 +32,8 @@ import { AttachmentWrite, createWorkspaceStorage, dataUrlToBlob } from "./worksp
 import { renderedFirstLineBaselineOffset } from "./baseline-metrics";
 import { objectSnapGuides, pageSnapGuides, resolveResizeSnap, resolveSnap, SnapGuide } from "./snap-engine";
 import { alignGeometry, distributeGeometry, equalizeGeometry, repeatGeometry } from "./multi-selection";
-import { builtInTemplateGuides, deleteTemplateLayout, detachOrRemoveMissingLayoutFields, fieldsForPage, layoutMatchesPage, layoutSynchronizationConflicts, TemplateFieldDefinition, TemplateGuide } from "./template-layout-model";
-import { applyTemplateLayout, instantiateLayoutsForNewPage, saveTemplateLayout, TemplateLayout } from "./template-layout-model";
+import { builtInTemplateGuides, deleteTemplateLayout, detachOrRemoveMissingLayoutFields, fieldsForPage, layoutHasSourcePage, layoutSynchronizationConflicts, TemplateFieldDefinition, TemplateGuide } from "./template-layout-model";
+import { applyTemplateLayout, instantiateLayoutsForNewPage, previewTemplateLayoutApplication, saveTemplateLayout, TemplateLayout } from "./template-layout-model";
 import { TemplateLayoutDesigner, TemplateLayoutDraft } from "./template-layout-designer";
 import { analyzeImageTemplate, analyzePdfTemplate, FieldSuggestion, formatFieldSuggestions, SuggestionFormat } from "./template-analysis";
 import { PathWeaveDialog } from "./path-weave-dialog";
@@ -96,7 +96,9 @@ type ArrowHandleGesture = {
 type TextCreationGesture = { start: { x: number; y: number }; current: { x: number; y: number }; preview?: Transform; guides: SnapGuide[]; bypass: boolean };
 type SelectionMarquee = { start: { x: number; y: number }; current: { x: number; y: number } };
 type PrecisionMeasurement = { x: number; y: number; width: number; height: number };
-type LayoutApplyDialog = { layoutId: string; scope: "current" | "selected" | "matching"; pageIds: string[] };
+type LayoutSampleStyle = "notes" | "lorem" | "labels";
+type LayoutApplyDialog = { layoutId: string; scope: "current" | "selected" | "matching"; pageIds: string[]; sampleWriting: boolean; sampleStyle: LayoutSampleStyle };
+type LayoutAction = "edit" | "apply";
 type NoteDraft = { title: string; folderId: string; mode: ViewMode; template: PageTemplate };
 type PendingMaterialImport = {
   files: File[];
@@ -113,6 +115,36 @@ type PdfLinkDestination = { ref: ObjectRef; label: string; assetId: string; page
 type LinkPeekState = { target: ObjectRef; authoredLink?: LinkRecord; pinned: boolean; x: number; y: number };
 type LinkPeekFrame = { width: number; height: number; right: number; bottom: number };
 type LinkPeekResize = LinkPeekFrame & { startX: number; startY: number };
+
+const LAYOUT_SAMPLE_LINES = [
+  "Capture the useful detail.",
+  "Connect it to the next idea.",
+  "Leave room for a question.",
+  "Review this at the end of the week.",
+  "Follow up with a concrete next step.",
+];
+const LAYOUT_LOREM_LINES = [
+  "Lorem ipsum dolor sit amet.",
+  "Consectetur adipiscing elit.",
+  "Sed do eiusmod tempor.",
+  "Ut labore et dolore magna aliqua.",
+  "Viverra maecenas accumsan lacus.",
+];
+
+const sampleWritingForField = (field: TemplateFieldDefinition, index: number, style: LayoutSampleStyle) => {
+  if (style === "labels") return [field.name];
+  const lineHeight = (field.fontSize ?? 17) * (field.lineHeight ?? 1.6);
+  const lineCount = Math.max(1, Math.min(LAYOUT_SAMPLE_LINES.length, Math.floor((field.rect.height - field.padding.top - field.padding.bottom) / Math.max(1, lineHeight))));
+  if (style === "lorem") {
+    if (!field.multiline) return [LAYOUT_LOREM_LINES[index % LAYOUT_LOREM_LINES.length]];
+    return Array.from({ length: lineCount }, (_, offset) => LAYOUT_LOREM_LINES[(index + offset) % LAYOUT_LOREM_LINES.length]);
+  }
+  const name = field.name.toLowerCase();
+  if (name.includes("date")) return ["May 12, 2026"];
+  if (name.includes("week")) return ["Week 20"];
+  if (!field.multiline) return [name.includes("habit") ? ["Drink water", "Read 20 pages", "Take a walk"][index % 3] : "Sample entry"];
+  return Array.from({ length: lineCount }, (_, offset) => LAYOUT_SAMPLE_LINES[(index + offset) % LAYOUT_SAMPLE_LINES.length]);
+};
 type FormatToolbarPosition = { x: number; y: number };
 type ExplorerRef = { kind: "folder" | "note" | "file"; id: string };
 type ExplorerRename = ExplorerRef & { value: string };
@@ -129,6 +161,7 @@ type FormatState = {
   fontSize?: number;
 };
 type EditorRange = { editorId: string; range: Range };
+type EditorTextOffsets = { editorId: string; start: number; end: number };
 
 function ExplorerConnectionsMenu({ name, connections, onClose, onRepair, onOpen, onUnlink }: {
   name: string;
@@ -245,20 +278,99 @@ const currentFormatState = (editor?: HTMLElement | null): FormatState => {
   };
 };
 
-const normalizedSelectionText = (value?: string | null) => (value ?? "").replace(/\s+/g, " ").trim();
-
 const nonEmptyRangeBelongsToEditor = (range: Range, editor: HTMLElement) => !range.collapsed
   && rangeIsInsideEditor(range, editor);
 
+const authoredTextLength = (node: Node): number => {
+  if (node instanceof Element && node.closest("[data-wrap-exclusion]")) return 0;
+  if (node instanceof Text) return node.data.length;
+  return [...node.childNodes].reduce((total, child) => total + authoredTextLength(child), 0);
+};
+
+const authoredTextOffsetAtBoundary = (editor: HTMLElement, container: Node, offset: number) => {
+  let total = 0;
+  let found = false;
+  const visit = (node: Node) => {
+    if (found || (node instanceof Element && node.closest("[data-wrap-exclusion]"))) return;
+    if (node === container) {
+      if (node instanceof Text) total += Math.max(0, Math.min(offset, node.data.length));
+      else [...node.childNodes].slice(0, Math.max(0, offset)).forEach((child) => { total += authoredTextLength(child); });
+      found = true;
+      return;
+    }
+    if (node instanceof Text) {
+      total += node.data.length;
+      return;
+    }
+    [...node.childNodes].forEach(visit);
+  };
+  visit(editor);
+  return found ? total : null;
+};
+
 const selectionTextOffsets = (range: Range, editor: HTMLElement) => {
   if (!rangeIsInsideEditor(range, editor)) return null;
-  const offsetAt = (container: Node, offset: number) => {
-    const prefix = document.createRange();
-    prefix.selectNodeContents(editor);
-    prefix.setEnd(container, offset);
-    return prefix.toString().length;
-  };
-  return { start: offsetAt(range.startContainer, range.startOffset), end: offsetAt(range.endContainer, range.endOffset) };
+  const start = authoredTextOffsetAtBoundary(editor, range.startContainer, range.startOffset);
+  const end = authoredTextOffsetAtBoundary(editor, range.endContainer, range.endOffset);
+  return start === null || end === null ? null : { start, end };
+};
+
+const editorBoundaryAtTextOffset = (editor: HTMLElement, requestedOffset: number) => {
+  let remaining = Math.max(0, requestedOffset);
+  let lastText: Text | null = null;
+  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    if (node.parentElement?.closest("[data-wrap-exclusion]")) continue;
+    lastText = node;
+    if (remaining <= node.data.length) return { node, offset: remaining };
+    remaining -= node.data.length;
+  }
+  return lastText ? { node: lastText, offset: lastText.data.length } : null;
+};
+
+const editorRangeAtTextOffsets = (editor: HTMLElement, offsets: EditorTextOffsets) => {
+  const start = editorBoundaryAtTextOffset(editor, offsets.start);
+  const end = editorBoundaryAtTextOffset(editor, offsets.end);
+  if (!start || !end) return null;
+  const range = document.createRange();
+  range.setStart(start.node, start.offset);
+  range.setEnd(end.node, end.offset);
+  return range;
+};
+
+const applyStyleToTextRange = (editor: HTMLElement, range: Range, property: string, value: string) => {
+  const offsets = selectionTextOffsets(range, editor);
+  if (!offsets || offsets.start === offsets.end) return null;
+  const segments: Array<{ node: Text; start: number; end: number }> = [];
+  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    if (node.parentElement?.closest("[data-wrap-exclusion]")) continue;
+    let intersects = false;
+    try { intersects = range.intersectsNode(node); }
+    catch { intersects = false; }
+    if (!intersects) continue;
+    const start = node === range.startContainer ? Math.max(0, Math.min(range.startOffset, node.data.length)) : 0;
+    const end = node === range.endContainer ? Math.max(0, Math.min(range.endOffset, node.data.length)) : node.data.length;
+    if (end > start) segments.push({ node, start, end });
+  }
+  if (!segments.length) return null;
+
+  [...segments].reverse().forEach(({ node, start, end }) => {
+    let selectedNode = node;
+    if (end < selectedNode.data.length) selectedNode.splitText(end);
+    if (start > 0) selectedNode = selectedNode.splitText(start);
+    const parent = selectedNode.parentElement;
+    if (parent?.tagName === "SPAN" && parent.childNodes.length === 1) {
+      parent.style.setProperty(property, value);
+      return;
+    }
+    const span = document.createElement("span");
+    span.style.setProperty(property, value);
+    selectedNode.replaceWith(span);
+    span.appendChild(selectedNode);
+  });
+
+  return editorRangeAtTextOffsets(editor, { editorId: editor.dataset.editorId ?? "", ...offsets });
 };
 
 const isTextBlockFrameHit = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -763,6 +875,9 @@ export function Workspace() {
   const [layoutDesigner, setLayoutDesigner] = useState<{ layout?: TemplateLayout; suggestionsBySourcePage?: Record<number, FieldSuggestion[]>; guidesBySourcePage?: Record<number, TemplateGuide[]> } | null>(null);
   const [templateAnalysis, setTemplateAnalysis] = useState<{ progress: number; completed: number; total: number; controller: AbortController } | null>(null);
   const [layoutApplyDialog, setLayoutApplyDialog] = useState<LayoutApplyDialog | null>(null);
+  const [writingLayoutsOpen, setWritingLayoutsOpen] = useState(false);
+  const [writingLayoutMenuOpen, setWritingLayoutMenuOpen] = useState<string | null>(null);
+  const [savedLayoutChooserOpen, setSavedLayoutChooserOpen] = useState(false);
   const [pdfViewer, setPdfViewer] = useState<PdfViewerState | null>(null);
   const [imageViewer, setImageViewer] = useState<ImageViewerState | null>(null);
   const [imageViewerZoom, setImageViewerZoom] = useState(1);
@@ -793,9 +908,11 @@ export function Workspace() {
   const lassoStart = useRef<LassoPoint | null>(null);
   const activeEditorRef = useRef<HTMLDivElement | null>(null);
   const fontSizeLiveValueRef = useRef<number | null>(null);
+  const lastAppliedInlineFontSizeRef = useRef<{ editorId: string; value: number } | null>(null);
   const inlineRangeRef = useRef<Range | null>(null);
   const formattingRangeRef = useRef<EditorRange | null>(null);
   const lastNonEmptyTextRangeRef = useRef<EditorRange | null>(null);
+  const lastNonEmptyTextOffsetsRef = useRef<EditorTextOffsets | null>(null);
   const editorSelectionRestoreVersionRef = useRef(0);
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasAreaRef = useRef<HTMLDivElement>(null);
@@ -1174,6 +1291,7 @@ export function Workspace() {
       if (activeEditorRef.current !== editor) {
         formattingRangeRef.current = null;
         lastNonEmptyTextRangeRef.current = null;
+        lastNonEmptyTextOffsetsRef.current = null;
         activeEditorRef.current = editor;
         setActiveEditorId(editorId);
         if (document.activeElement === editor) setFocusedEditorId(editorId);
@@ -1181,7 +1299,11 @@ export function Workspace() {
       formattingRangeRef.current = { editorId, range: range.cloneRange() };
       // Safari can collapse the live selection while focus moves toward the
       // link controls. Preserve the last deliberate text range separately.
-      if (!range.collapsed) lastNonEmptyTextRangeRef.current = { editorId, range: range.cloneRange() };
+      if (!range.collapsed) {
+        lastNonEmptyTextRangeRef.current = { editorId, range: range.cloneRange() };
+        const offsets = selectionTextOffsets(range, editor);
+        if (offsets) lastNonEmptyTextOffsetsRef.current = { editorId, ...offsets };
+      }
       setFormatState(currentFormatState(editor));
     };
     document.addEventListener("selectionchange", rememberSelection);
@@ -1464,6 +1586,9 @@ export function Workspace() {
     setOpenedFileId(options?.fileId ?? null);
     setActiveNoteId(note.id);
     setActivePageId(destinationPage.id);
+    if (note.id !== activeNote.id) setWritingLayoutsOpen(false);
+    setWritingLayoutMenuOpen(null);
+    setSavedLayoutChooserOpen(false);
     const selectableKinds: TransformableKind[] = ["text", "shape", "image", "pdf", "region"];
     const nextSelection = object && selectableKinds.includes(object.kind as TransformableKind) ? object as SelectedObject : undefined;
     setSelected(nextSelection);
@@ -1724,6 +1849,7 @@ export function Workspace() {
       activeEditorRef.current = null;
       formattingRangeRef.current = null;
       lastNonEmptyTextRangeRef.current = null;
+      lastNonEmptyTextOffsetsRef.current = null;
       setActiveEditorId(null);
       setFocusedEditorId(null);
       setFormatState(emptyFormatState());
@@ -1745,7 +1871,7 @@ export function Workspace() {
       priority: 1,
       label: guide.label,
     }));
-    const saved = workspace.templateLayouts.flatMap((layout) => !layoutMatchesPage(layout, activePage) ? [] : [
+    const saved = workspace.templateLayouts.flatMap((layout) => !layoutHasSourcePage(layout, activePage) ? [] : [
       ...layout.pages.flatMap((pageLayout) => pageLayout.guides.map((guide) => ({ id: `${layout.id}-${guide.id}`, axis: guide.kind === "baseline" ? "baseline" as const : guide.axis, position: guide.position, kind: "template" as const, priority: 0, label: guide.label }))),
       ...fieldsForPage(layout, activePage).flatMap(({ field }) => fieldGuides(field, layout.id)),
     ]);
@@ -2247,7 +2373,11 @@ export function Workspace() {
     activeEditorRef.current = null;
     formattingRangeRef.current = null;
     lastNonEmptyTextRangeRef.current = null;
+    lastNonEmptyTextOffsetsRef.current = null;
     finishInteraction();
+    // A retained contenteditable selection can reclaim typing focus in Safari
+    // even after blur. Escape must release both the caret and the DOM focus.
+    window.getSelection()?.removeAllRanges();
     const focused = document.activeElement;
     if (focused instanceof HTMLElement) focused.blur();
   }, [finishInteraction]);
@@ -2466,12 +2596,11 @@ export function Workspace() {
     selection?.removeAllRanges();
     selection?.addRange(range);
     beginInteraction();
-    const span = document.createElement("span");
-    span.style.setProperty(property, value);
-    try { range.surroundContents(span); }
-    catch { span.appendChild(range.extractContents()); range.insertNode(span); }
-    const nextRange = document.createRange();
-    nextRange.selectNodeContents(span);
+    const nextRange = applyStyleToTextRange(editor, range, property, value);
+    if (!nextRange) {
+      finishInteraction();
+      return;
+    }
     selection?.removeAllRanges();
     selection?.addRange(nextRange);
     formattingRangeRef.current = { editorId: editor.dataset.editorId!, range: nextRange.cloneRange() };
@@ -2483,7 +2612,16 @@ export function Workspace() {
   const applyTextStyle = useCallback((property: "font-family" | "font-size", value: string, record = true) => {
     const editor = activeEditorRef.current;
     const savedRange = formattingRangeRef.current;
-    const range = editor && savedRange && editorRangeBelongsTo(savedRange, editor) ? savedRange.range : null;
+    const directRange = editor && savedRange && editorRangeBelongsTo(savedRange, editor) ? savedRange.range : null;
+    const savedOffsets = lastNonEmptyTextOffsetsRef.current;
+    const rebuiltRange = editor && savedOffsets && savedOffsets.editorId === editor.dataset.editorId
+      ? editorRangeAtTextOffsets(editor, savedOffsets)
+      : null;
+    // Text offsets are authoritative whenever a non-empty selection was saved.
+    // A detached Safari Range can still appear to belong to the editor after
+    // its endpoints are promoted to the root, incorrectly expanding or
+    // collapsing the range during a repeated formatting pass.
+    const range = rebuiltRange && !rebuiltRange.collapsed ? rebuiltRange : directRange;
     const numericSize = Number.parseFloat(value);
     const normalizedWholeBoxHtml = (block: TextBlock) => {
       const authored = editor?.dataset.editorId === block.id
@@ -2508,6 +2646,7 @@ export function Workspace() {
       return removedOverride ? sanitizeRichText(container.innerHTML) : authored;
     };
     const applyToWholeBox = (blockId: string) => {
+      lastAppliedInlineFontSizeRef.current = null;
       updatePage((page) => ({ ...page, blocks: page.blocks.map((block) => block.id !== blockId ? block : {
         ...block,
         // Whole-box typography is block typography. Clear only the matching
@@ -2518,28 +2657,37 @@ export function Workspace() {
       setFormatState((current) => ({ ...current, fontSize: property === "font-size" ? numericSize : current.fontSize }));
     };
     if (editor && range && !range.collapsed && editor.contains(range.commonAncestorContainer)) {
-      const coversWholeEditor = normalizedSelectionText(range.toString()) === normalizedSelectionText(editor.textContent);
-      if (coversWholeEditor) {
-        applyToWholeBox(editor.dataset.editorId!);
+      const selection = window.getSelection();
+      // Safari transfers keyboard focus back to a contenteditable when its
+      // DOM selection is rewritten. While a font input/select is active, keep
+      // the saved Range off-screen so Enter and remaining digits stay in the
+      // toolbar instead of replacing selected list text.
+      const restoreLiveTextSelection = document.activeElement === editor;
+      if (restoreLiveTextSelection) {
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+      }
+      if (record) beginInteraction();
+      // Style authored text nodes individually. Wrapping extracted range
+      // contents can split an OL/LI boundary in Safari and create empty list
+      // rows when a whole line contains an existing inline size override.
+      const nextRange = applyStyleToTextRange(editor, range, property, property === "font-family" ? fontStack(value) : value);
+      if (!nextRange) {
+        if (record) finishInteraction();
         return;
       }
-      editor.focus();
-      const selection = window.getSelection();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-      if (record) beginInteraction();
-      const span = document.createElement("span");
-      span.style.setProperty(property, property === "font-family" ? fontStack(value) : value);
-      try { range.surroundContents(span); }
-      catch { span.appendChild(range.extractContents()); range.insertNode(span); }
-      const nextRange = document.createRange();
-      nextRange.selectNodeContents(span);
-      selection?.removeAllRanges();
-      selection?.addRange(nextRange);
+      if (restoreLiveTextSelection) {
+        selection?.removeAllRanges();
+        selection?.addRange(nextRange);
+      }
       formattingRangeRef.current = { editorId: editor.dataset.editorId!, range: nextRange.cloneRange() };
+      const nextOffsets = selectionTextOffsets(nextRange, editor);
+      if (nextOffsets) lastNonEmptyTextOffsetsRef.current = { editorId: editor.dataset.editorId!, ...nextOffsets };
+      if (property === "font-size") lastAppliedInlineFontSizeRef.current = { editorId: editor.dataset.editorId!, value: numericSize };
       editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "formatSetBlockTextDirection" }));
       if (record) finishInteraction();
-      setFormatState(currentFormatState(editor));
+      const nextFormatState = currentFormatState(editor);
+      setFormatState(property === "font-size" ? { ...nextFormatState, fontSize: numericSize } : nextFormatState);
       return;
     }
     // With no text range, an active/selected box is an explicit whole-box
@@ -2566,6 +2714,8 @@ export function Workspace() {
     }
     formattingRangeRef.current = null;
     lastNonEmptyTextRangeRef.current = null;
+    lastNonEmptyTextOffsetsRef.current = null;
+    lastAppliedInlineFontSizeRef.current = null;
     setFormatState(emptyFormatState());
     setFontSizeDraft(null);
     fontSizeLiveValueRef.current = null;
@@ -2620,6 +2770,7 @@ export function Workspace() {
         return;
       }
       if (event.key === "Escape") {
+        event.preventDefault();
         if (clearWorkspaceDialogOpen) {
           event.preventDefault();
           if (!workspaceResetting) {
@@ -3810,6 +3961,13 @@ export function Workspace() {
               if (["lasso", "draw", "text", "shape"].includes(tool)) return;
               event.stopPropagation();
               const target = event.target as HTMLElement;
+              // A fresh caret/selection gesture supersedes any range preserved
+              // across earlier controlled rich-text publications. A completed
+              // drag selection will repopulate the offsets on selectionchange.
+              if (target.closest(".rich-editor")) {
+                lastNonEmptyTextOffsetsRef.current = null;
+                lastAppliedInlineFontSizeRef.current = null;
+              }
               if (block.shapeType && selected?.id === block.id && !target.closest(".arrow-point-handle, .link-cue")) { startTransform(event, ref, "move"); return; }
               if (isTextBlockFrameHit(event)) { startTransform(event, ref, "move"); return; }
               selectTextBlock(ref, event.metaKey || event.ctrlKey);
@@ -3847,6 +4005,7 @@ export function Workspace() {
               <RichTextBlock
                 id={block.id}
                 html={renderedBlockHtml}
+                layoutKey={JSON.stringify([block.fontFamily ?? activeNote.font, block.fontSize, block.lineHeight ?? activeNote.lineHeight, block.padding])}
                 label={`${block.kind} text block`}
                 className="rich-editor"
                 placeholder={block.placeholder}
@@ -3857,6 +4016,11 @@ export function Workspace() {
                   // boundary when the first subsequent keystroke publishes so
                   // prospective formatting remains undoable with the text.
                   if (!interactionStart.current) beginInteraction();
+                  const selection = window.getSelection();
+                  const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+                  if (range?.collapsed && activeEditorRef.current && rangeIsInsideEditor(range, activeEditorRef.current)) {
+                    lastNonEmptyTextOffsetsRef.current = null;
+                  }
                   updatePage((page) => ({ ...page, blocks: page.blocks.map((item) => item.id === block.id ? { ...item, html } : item) }), false);
                 }}
                 onFocus={(element) => {
@@ -3864,6 +4028,8 @@ export function Workspace() {
                   if (changedEditor) {
                     formattingRangeRef.current = null;
                     lastNonEmptyTextRangeRef.current = null;
+                    lastNonEmptyTextOffsetsRef.current = null;
+                    lastAppliedInlineFontSizeRef.current = null;
                     setFormatState(emptyFormatState());
                   }
                   activeEditorRef.current = element;
@@ -3873,7 +4039,11 @@ export function Workspace() {
                   const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
                   if (range && rangeIsInsideEditor(range, element)) {
                     formattingRangeRef.current = { editorId: block.id, range: range.cloneRange() };
-                    if (!range.collapsed) lastNonEmptyTextRangeRef.current = { editorId: block.id, range: range.cloneRange() };
+                    if (!range.collapsed) {
+                      lastNonEmptyTextRangeRef.current = { editorId: block.id, range: range.cloneRange() };
+                      const offsets = selectionTextOffsets(range, element);
+                      if (offsets) lastNonEmptyTextOffsetsRef.current = { editorId: block.id, ...offsets };
+                    }
                     setFormatState(currentFormatState(element));
                   }
                   setSelected(ref);
@@ -4547,7 +4717,25 @@ export function Workspace() {
     const editor = activeEditorRef.current;
     if (!editor || editor.dataset.editorId !== selectedTextBlock?.id) return;
     const selection = window.getSelection();
-    if (selection?.rangeCount && rangeIsInsideEditor(selection.getRangeAt(0), editor)) setFormatState(currentFormatState(editor));
+    if (!selection?.rangeCount || !rangeIsInsideEditor(selection.getRangeAt(0), editor)) return;
+    const nextFormatState = currentFormatState(editor);
+    const savedOffsets = lastNonEmptyTextOffsetsRef.current;
+    const stableRange = savedOffsets && savedOffsets.editorId === editor.dataset.editorId
+      ? editorRangeAtTextOffsets(editor, savedOffsets)
+      : null;
+    const stableElement = stableRange ? formatElementAtRange(editor, stableRange) : null;
+    const stableFontSize = stableElement && editor.contains(stableElement)
+      ? Number.parseFloat(window.getComputedStyle(stableElement).fontSize)
+      : undefined;
+    const appliedInlineFontSize = lastAppliedInlineFontSizeRef.current;
+    const appliedFontSize = appliedInlineFontSize && appliedInlineFontSize.editorId === editor.dataset.editorId
+      ? appliedInlineFontSize.value
+      : undefined;
+    // Controlled contenteditable publication can promote Safari's live Range
+    // endpoints to the editor root. Keep the toolbar tied to the authored
+    // selection offsets instead of briefly reverting to the box font size.
+    const retainedFontSize = appliedFontSize ?? stableFontSize;
+    setFormatState(Number.isFinite(retainedFontSize) ? { ...nextFormatState, fontSize: retainedFontSize } : nextFormatState);
   }, [selectedTextBlock?.fontFamily, selectedTextBlock?.fontSize, selectedTextBlock?.html, selectedTextBlock?.id]);
   const selectedFont = selectedTextBlock?.fontFamily ?? activeNote.font;
   const selectedFontSize = activeEditorId === selectedTextBlock?.id && formatState.fontSize
@@ -4617,29 +4805,69 @@ export function Workspace() {
     updatePage((page) => ({ ...page, blocks: page.blocks.filter((block) => !ids.has(block.id)) }));
     setSelected(undefined); setSelectedTextIds([]);
   };
-  const matchingLayouts = workspace.templateLayouts.filter((layout) => layoutMatchesPage(layout, activePage));
+  const matchingLayouts = workspace.templateLayouts.filter((layout) => layoutHasSourcePage(layout, activePage));
+  // The library belongs to the note, so it includes layouts that match any
+  // page in this note. The current-page collection remains useful for the
+  // compact Page Properties actions and for the existing apply workflow.
+  const noteLayouts = workspace.templateLayouts.filter((layout) => activeNote.pages.some((page) => layoutHasSourcePage(layout, page)));
   const activeNotebookTemplate = activePage.notebookTemplateId ? workspace.notebookTemplates.find((template) => template.id === activePage.notebookTemplateId) : undefined;
   const sourcePageCount = activeNotebookTemplate?.pageCount ?? 1;
   const openLayoutDesigner = (layout?: TemplateLayout, suggestionsBySourcePage?: Record<number, FieldSuggestion[]>, guidesBySourcePage?: Record<number, TemplateGuide[]>) => setLayoutDesigner({ layout, suggestionsBySourcePage, guidesBySourcePage });
-  const saveWritingLayout = (draft: TemplateLayoutDraft) => {
+  const saveWritingLayout = (draft: TemplateLayoutDraft, next: "close" | "apply" = "close") => {
     try {
-      const saved = saveTemplateLayout(workspace, draft);
       const previous = draft.id ? workspace.templateLayouts.find((layout) => layout.id === draft.id) : undefined;
+      const unchanged = !!previous
+        && previous.name === draft.name.trim()
+        && previous.instantiateOnNewPage === draft.instantiateOnNewPage
+        && JSON.stringify(previous.target) === JSON.stringify(draft.target)
+        && JSON.stringify(previous.pages) === JSON.stringify(draft.pages);
+      const saved = unchanged && previous ? { workspace, layout: previous } : saveTemplateLayout(workspace, draft);
       const removedFieldIds = previous ? previous.pages.flatMap((page) => page.fields.map((field) => field.id)).filter((fieldId) => !saved.layout.pages.some((page) => page.fields.some((field) => field.id === fieldId))) : [];
       const conflicts = layoutSynchronizationConflicts(workspace, saved.layout).filter((conflict) => conflict.reason === "removed");
       if (removedFieldIds.length && !window.confirm(`${removedFieldIds.length} layout field${removedFieldIds.length === 1 ? "" : "s"} will be removed. ${conflicts.length} existing instance${conflicts.length === 1 ? "" : "s"} will be reviewed: empty unchanged boxes are removed; authored or customized boxes detach and remain. Continue?`)) return;
       const reviewed = removedFieldIds.length ? detachOrRemoveMissingLayoutFields(saved.workspace, saved.layout.id, removedFieldIds, true) : saved.workspace;
       applyWorkspace(() => reviewed);
       setLayoutDesigner(null);
-      setToast(`Writing layout “${saved.layout.name}” saved locally`);
+      if (next === "apply") setLayoutApplyDialog({ layoutId: saved.layout.id, scope: "current", pageIds: [activePage.id], sampleWriting: true, sampleStyle: "notes" });
+      else setToast(`Writing layout “${saved.layout.name}” saved locally`);
     } catch (error) {
       setToast(error instanceof Error ? error.message : "The writing layout could not be saved.");
     }
   };
-  const openLayoutApplyDialog = () => {
-    const layout = matchingLayouts[0];
+  const openLayoutApplyDialog = (layoutId?: string) => {
+    const layout = noteLayouts.find((candidate) => candidate.id === layoutId) ?? matchingLayouts[0] ?? noteLayouts[0];
     if (!layout) { setToast("Design a writing layout for this template first."); return; }
-    setLayoutApplyDialog({ layoutId: layout.id, scope: "current", pageIds: [activePage.id] });
+    const matchingPage = layoutHasSourcePage(layout, activePage) ? activePage : activeNote.pages.find((page) => layoutHasSourcePage(layout, page));
+    if (matchingPage && matchingPage.id !== activePage.id) {
+      openNotebookPage(matchingPage.id);
+      setLayoutApplyDialog({ layoutId: layout.id, scope: "current", pageIds: [matchingPage.id], sampleWriting: true, sampleStyle: "notes" });
+      return;
+    }
+    setLayoutApplyDialog({ layoutId: layout.id, scope: "current", pageIds: [activePage.id], sampleWriting: true, sampleStyle: "notes" });
+  };
+  const openLayoutFromLibrary = (layout: TemplateLayout, action: LayoutAction) => {
+    const matchingPage = layoutHasSourcePage(layout, activePage) ? activePage : activeNote.pages.find((page) => layoutHasSourcePage(layout, page));
+    if (!matchingPage) {
+      setToast(`No page in this note matches “${layout.name}”.`);
+      return;
+    }
+    if (matchingPage.id !== activePage.id) {
+      openNotebookPage(matchingPage.id);
+      if (action === "edit") openLayoutDesigner(layout);
+      else setLayoutApplyDialog({ layoutId: layout.id, scope: "current", pageIds: [matchingPage.id], sampleWriting: true, sampleStyle: "notes" });
+      return;
+    }
+    if (action === "edit") openLayoutDesigner(layout);
+    else setLayoutApplyDialog({ layoutId: layout.id, scope: "current", pageIds: [activePage.id], sampleWriting: true, sampleStyle: "notes" });
+  };
+  const startFromSavedLayout = (source: TemplateLayout) => {
+    const duplicate = saveTemplateLayout(workspace, { ...structuredClone(source), id: undefined, name: `${source.name} copy`, instantiateOnNewPage: false });
+    applyWorkspace(() => duplicate.workspace);
+    setSavedLayoutChooserOpen(false);
+    const matchingPage = layoutHasSourcePage(duplicate.layout, activePage) ? activePage : activeNote.pages.find((page) => layoutHasSourcePage(duplicate.layout, page));
+    if (!matchingPage) { setToast(`No page in this note matches “${duplicate.layout.name}”.`); return; }
+    if (matchingPage.id !== activePage.id) openNotebookPage(matchingPage.id);
+    openLayoutDesigner(duplicate.layout);
   };
   const applySelectedLayout = () => {
     if (!layoutApplyDialog) return;
@@ -4652,6 +4880,18 @@ export function Workspace() {
       setToast(`${result.report.created} field${result.report.created === 1 ? "" : "s"} added; ${result.report.synchronized} synchronized; ${result.report.preserved} protected.`);
     } catch (error) { setToast(error instanceof Error ? error.message : "The layout could not be applied."); }
   };
+  const selectedApplyLayout = layoutApplyDialog ? noteLayouts.find((layout) => layout.id === layoutApplyDialog.layoutId) : undefined;
+  const layoutApplyTargetPageIds = layoutApplyDialog
+    ? layoutApplyDialog.scope === "current" ? [activePage.id]
+      : layoutApplyDialog.scope === "selected" ? layoutApplyDialog.pageIds
+        : undefined
+    : undefined;
+  const layoutApplyPreviewReport = (() => {
+    if (!layoutApplyDialog || !selectedApplyLayout) return null;
+    try { return previewTemplateLayoutApplication(workspace, selectedApplyLayout.id, layoutApplyTargetPageIds); }
+    catch { return null; }
+  })();
+  const layoutApplyPreviewFields = selectedApplyLayout ? fieldsForPage(selectedApplyLayout, activePage).map(({ field }) => field) : [];
   const suggestWritingFields = async (format: SuggestionFormat = "individual") => {
     if (!activePage.backgroundAssetId || !activePage.backgroundMime) {
       setToast("Built-in templates have exact guides; draw fields in the layout designer.");
@@ -4790,6 +5030,9 @@ export function Workspace() {
     setFileSystemOpen(false);
     setRightOpen(true);
     setInspectorTab("references");
+    setWritingLayoutsOpen(false);
+    setWritingLayoutMenuOpen(null);
+    setSavedLayoutChooserOpen(false);
   };
 
   const connectionReferenceLabel = (ref: ObjectRef) => {
@@ -5227,7 +5470,40 @@ export function Workspace() {
           </>}
         </section>}
 
-        {!fileSystemOpen && !globalSurfaceOpen && rightOpen && <aside ref={inspectorRef} id="page-settings-panel" className="right-panel ui-chrome" aria-label="Page settings">
+        {!fileSystemOpen && !globalSurfaceOpen && rightOpen && <aside ref={inspectorRef} id="page-settings-panel" className={`right-panel ui-chrome ${writingLayoutsOpen ? "writing-layouts-inspector" : ""}`} aria-label={writingLayoutsOpen ? "Writing layouts" : "Page settings"}>
+          {writingLayoutsOpen ? <>
+            <div className="writing-layouts-inspector-header">
+              <button className="writing-layouts-back" aria-label="Back to Page settings" onClick={() => { setSavedLayoutChooserOpen(false); setWritingLayoutsOpen(false); }}><ArrowLeft size={16} /><span>Page settings</span></button>
+              <div><span className="eyebrow">{activeNote.title}</span><h2>Writing layouts</h2><p>{noteLayouts.length} saved for pages in this note</p></div>
+              <details className="writing-layout-create writing-layout-create-prominent">
+                <summary><Plus size={14} />New layout<ChevronDown size={13} /></summary>
+                <div className="writing-layout-create-menu" role="menu">
+                  <button role="menuitem" aria-label="Suggest from template" onClick={() => setSuggestionFormatDialogOpen(true)} disabled={!!templateAnalysis}><Sparkles size={15} /><span><strong>Suggest from template</strong><small>Detect fields, then review them in Design.</small></span></button>
+                  <button role="menuitem" aria-label="Draw fields" onClick={() => openLayoutDesigner()}><BoxSelect size={15} /><span><strong>Draw fields</strong><small>Open a blank layout in the Studio.</small></span></button>
+                  <button role="menuitem" aria-label="Start from saved layout" onClick={() => { if (!noteLayouts.length) { setToast("Save a layout before starting from one."); return; } setSavedLayoutChooserOpen(true); }}><CopyPlus size={15} /><span><strong>Start from saved layout</strong><small>Choose a saved layout to make an editable copy.</small></span></button>
+                  {savedLayoutChooserOpen && <div className="writing-layout-saved-chooser" role="menu" aria-label="Choose saved layout">{noteLayouts.map((layout) => <button key={layout.id} role="menuitem" aria-label={`Start from saved layout ${layout.name}`} onClick={() => startFromSavedLayout(layout)}><FileText size={14} /><span>{layout.name}</span><ChevronRight size={13} /></button>)}</div>}
+                </div>
+              </details>
+            </div>
+            <div className="inspector-scroll writing-layouts-overview">
+              {noteLayouts.length ? <div className="writing-layout-library writing-layout-library-overview">
+                {noteLayouts.map((layout) => {
+                  const previewPage = layoutHasSourcePage(layout, activePage) ? activePage : activeNote.pages.find((page) => layoutHasSourcePage(layout, page)) ?? activePage;
+                  const fields = fieldsForPage(layout, previewPage).map(({ field }) => field);
+                  const previewBackground = previewPage.backgroundAssetId && previewPage.backgroundMime !== "application/pdf" ? assetUrls[previewPage.backgroundAssetId] : undefined;
+                  const isCurrentPageLayout = layoutHasSourcePage(layout, activePage);
+                  const isAppliedToCurrentPage = activePage.blocks.some((block) => block.templateField?.layoutId === layout.id);
+                  return <article className={`writing-layout-card writing-layout-card-overview ${isCurrentPageLayout ? "is-current" : ""} ${isAppliedToCurrentPage ? "is-applied" : ""}`} key={layout.id}>
+                    <div className={`writing-layout-card-preview writing-layout-card-preview-large template-${previewPage.template}`} style={{ backgroundImage: previewBackground ? `url(${previewBackground})` : undefined }} aria-label={`Preview of ${layout.name}`}>
+                      {fields.slice(0, 22).map((field) => <i key={field.id} style={{ left: `${field.rect.x / 8.2}%`, top: `${field.rect.y / 10.6}%`, width: `${field.rect.width / 8.2}%`, height: `${Math.max(2, field.rect.height / 10.6)}%` }} />)}
+                    </div>
+                    <div className="writing-layout-card-content"><div className="writing-layout-card-copy"><strong>{layout.name}</strong><small>{fields.length} field{fields.length === 1 ? "" : "s"} · {layout.pages.length} source page{layout.pages.length === 1 ? "" : "s"}</small>{layout.instantiateOnNewPage && <span>Applies to new matching pages</span>}</div><div className="writing-layout-card-menu-wrap"><button className="icon" title="More layout actions" aria-label={`More actions for ${layout.name}`} aria-expanded={writingLayoutMenuOpen === layout.id} onClick={() => setWritingLayoutMenuOpen((current) => current === layout.id ? null : layout.id)}><MoreHorizontal size={16} /></button>{writingLayoutMenuOpen === layout.id && <div className="writing-layout-card-menu" role="menu"><button role="menuitem" onClick={() => { setWritingLayoutMenuOpen(null); const duplicate = saveTemplateLayout(workspace, { ...structuredClone(layout), id: undefined, name: `${layout.name} copy`, instantiateOnNewPage: false }); applyWorkspace(() => duplicate.workspace); setToast(`Writing layout “${duplicate.layout.name}” duplicated`); }}><Copy size={14} />Duplicate</button><button role="menuitem" className="danger" onClick={() => { setWritingLayoutMenuOpen(null); const linkedInstances = workspace.notes.flatMap((note) => note.pages.flatMap((page) => page.blocks.filter((block) => block.templateField?.layoutId === layout.id))).length; if (!window.confirm(`Delete “${layout.name}”? ${linkedInstances} linked instance${linkedInstances === 1 ? "" : "s"} will be reviewed. Empty unchanged fields are removed; authored or customized fields remain ordinary text boxes.`)) return; const reviewed = detachOrRemoveMissingLayoutFields(workspace, layout.id, layout.pages.flatMap((entry) => entry.fields.map((field) => field.id)), true); applyWorkspace(() => deleteTemplateLayout(reviewed, layout.id)); setToast(`Writing layout “${layout.name}” deleted; protected text was preserved.`); }}><Trash2 size={14} />Delete</button></div>}</div></div>
+                    <footer className="writing-layout-card-actions"><button aria-label={`Edit ${layout.name}`} onClick={() => openLayoutFromLibrary(layout, "edit")}><PenLine size={14} />Edit</button><button className="primary" aria-label={`Apply ${layout.name}`} onClick={() => openLayoutFromLibrary(layout, "apply")}><CheckCircle2 size={14} />Apply</button></footer>
+                  </article>;
+                })}
+              </div> : <div className="writing-layout-empty"><BoxSelect size={18} /><strong>No layouts for this note yet</strong><small>Suggest fields or draw a layout to make one reusable across matching pages.</small></div>}
+            </div>
+          </> : <>
           <div className="inspector-tabs">
             <div className="inspector-tablist" role="tablist" aria-label="Inspector">
               {(["references", "properties"] as InspectorTab[]).map((tab) => <button key={tab} role="tab" aria-selected={inspectorTab === tab} className={inspectorTab === tab ? "active" : ""} onClick={() => setInspectorTab(tab)}>{tab === "references" ? "Connections" : "Properties"}</button>)}
@@ -5246,11 +5522,34 @@ export function Workspace() {
               <section className="inspector-section settings-section"><div className="inspector-heading"><span>{documentKindTitle(activeNote)}</span></div><label>Folder<select value={activeNote.folderId} onChange={(event) => applyWorkspace((current) => moveNote(current, activeNote.id, event.target.value))}>{workspace.folders.map((folder) => <option key={folder.id} value={folder.id}>{getFolderName(workspace, folder.id)}</option>)}</select></label><label>Note name<input key={`${activeNote.id}:${activeNote.title}`} defaultValue={activeNote.title} onBlur={(event) => commitNoteName(event.currentTarget)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} /></label><label>Page name<input value={activePage.title} onChange={(event) => updatePage((page) => renamePage(page, event.target.value))} /></label><label>Template<select value={activePage.template} onChange={(event) => updatePage((page) => ({ ...page, template: event.target.value as PageTemplate, backgroundAssetId: undefined }))}><option value="plain">Plain</option><option value="ruled">Ruled</option><option value="grid">Grid</option><option value="dots">Dotted</option></select></label><label className="page-wrap-toggle"><input type="checkbox" checked={activePage.wrapTextAroundImages === true} onChange={(event) => updatePage((page) => ({ ...page, wrapTextAroundImages: event.target.checked }))} /><span><strong>Wrap text around images on this page</strong><small>Image-only obstacles; narrow columns flow below.</small></span></label><button className="secondary-action" onClick={() => templateInput.current?.click()}><ImageIcon size={15} />Use image as template</button>{activePage.backgroundAssetId && <button className="remove-background" onClick={() => updatePage((page) => ({ ...page, backgroundAssetId: undefined }))}><Trash2 size={14} />Remove custom template</button>}</section>
               {activeNote.mode === "notebook" && <section className="inspector-section settings-section page-flow-settings" aria-label="Page flow"><div className="inspector-heading"><span>Page flow</span></div><label className="page-wrap-toggle"><input type="checkbox" checked={activeNote.continuousPageScroll === true} onChange={(event) => updateNote(activeNote.id, (note) => ({ ...note, continuousPageScroll: event.target.checked }))} /><span><strong>Infinite scroll through pages</strong><small>Show every page in one continuous view while keeping visible page breaks.</small></span></label></section>}
               {activeNote.mode === "notebook" && <section className="inspector-section settings-section note-export-settings" aria-label="Export note"><div className="inspector-heading"><span>Export</span></div><button className="secondary-action" disabled={!!pdfExportNote} onClick={exportNoteAsPdf}><Download size={15} />{pdfExportNote ? "Preparing PDF…" : "Export note as PDF"}</button><small>Opens the print dialog with one PDF page for each notebook page.</small></section>}
-              <section className="inspector-section writing-layouts-section" aria-label="Writing layouts"><div className="inspector-heading"><span>Writing layout</span><small>{matchingLayouts.length}</small></div><button className="secondary-action" onClick={() => openLayoutDesigner()}><BoxSelect size={15} />Design layout</button><button className="secondary-action" onClick={() => setSuggestionFormatDialogOpen(true)} disabled={!!templateAnalysis}><Sparkles size={15} />Suggest fields</button>{matchingLayouts.length > 0 && <button className="secondary-action" onClick={openLayoutApplyDialog}><Plus size={15} />Apply layout</button>}{matchingLayouts.map((layout) => <div className="writing-layout-row" key={layout.id}><span><strong>{layout.name}</strong><small>v{layout.version} · {layout.pages.reduce((count, entry) => count + entry.fields.length, 0)} fields</small></span><button aria-label={`Edit ${layout.name}`} onClick={() => openLayoutDesigner(layout)}>Edit</button></div>)}<small>Layouts are local, page-aware, and only update empty unchanged instances.</small></section>
+              <section className="inspector-section writing-layouts-section" aria-label="Writing layouts">
+                <div className="inspector-heading"><span>Writing layouts</span><small>{noteLayouts.length} saved</small></div>
+                <button className="writing-layouts-entry" aria-label="Writing layouts" onClick={() => setWritingLayoutsOpen(true)}><span><strong>Open layout library</strong><small>Review layouts across this note’s {activeNote.pages.length} pages</small></span><ChevronRight size={15} /></button>
+                <details className="writing-layout-create">
+                  <summary><Plus size={14} />New layout<ChevronDown size={13} /></summary>
+                  <div className="writing-layout-create-menu">
+                    <button aria-label="Suggest fields" onClick={() => setSuggestionFormatDialogOpen(true)} disabled={!!templateAnalysis}><Sparkles size={15} /><span><strong>Suggest from template</strong><small>Detect fields, then review them in Design.</small></span></button>
+                    <button aria-label="Design layout" onClick={() => openLayoutDesigner()}><BoxSelect size={15} /><span><strong>Draw fields</strong><small>Open a blank layout in the Studio.</small></span></button>
+                    <button aria-label="Start from saved layout" onClick={() => { const source = noteLayouts[0]; if (!source) { setToast("Save a layout before starting from one."); return; } const duplicate = saveTemplateLayout(workspace, { ...structuredClone(source), id: undefined, name: `${source.name} copy`, instantiateOnNewPage: false }); applyWorkspace(() => duplicate.workspace); openLayoutFromLibrary(duplicate.layout, "edit"); }}><CopyPlus size={15} /><span><strong>Start from saved layout</strong><small>Make an editable copy of an existing layout.</small></span></button>
+                  </div>
+                </details>
+                {matchingLayouts.length ? <div className="writing-layout-library">{matchingLayouts.map((layout) => {
+                  const fields = layout.pages.flatMap((entry) => entry.fields);
+                  return <article className="writing-layout-card" key={layout.id}>
+                    <div className={`writing-layout-card-preview template-${activePage.template}`} style={{ backgroundImage: activePage.backgroundAssetId && activePage.backgroundMime !== "application/pdf" && assetUrls[activePage.backgroundAssetId] ? `url(${assetUrls[activePage.backgroundAssetId]})` : undefined }} aria-hidden="true">
+                      {fields.slice(0, 14).map((field) => <i key={field.id} style={{ left: `${field.rect.x / 8.2}%`, top: `${field.rect.y / 10.6}%`, width: `${field.rect.width / 8.2}%`, height: `${Math.max(2, field.rect.height / 10.6)}%` }} />)}
+                    </div>
+                    <div className="writing-layout-card-copy"><strong>{layout.name}</strong><small>{fields.length} field{fields.length === 1 ? "" : "s"} · {layout.pages.length} source page{layout.pages.length === 1 ? "" : "s"}</small>{layout.instantiateOnNewPage && <span>Applies to new matching pages</span>}</div>
+                    <div className="writing-layout-card-actions"><button aria-label={`Edit ${layout.name}`} onClick={() => openLayoutFromLibrary(layout, "edit")}>Edit</button><button className="icon" title="Duplicate" aria-label={`Duplicate ${layout.name}`} onClick={() => saveWritingLayout({ id: undefined, name: `${layout.name} copy`, target: structuredClone(layout.target), pages: structuredClone(layout.pages), instantiateOnNewPage: false })}><Copy size={11} /></button><button className="primary" aria-label="Apply layout" onClick={() => openLayoutApplyDialog(layout.id)}>Apply</button></div>
+                  </article>;
+                })}</div> : <div className="writing-layout-empty"><BoxSelect size={18} /><strong>No layouts for this template</strong><small>Suggest fields or draw a layout to make this page reusable.</small></div>}
+                <small>Layouts stay local and preserve authored text when reapplied.</small>
+              </section>
               {selected && selectedTransform && <section className="inspector-section transform-properties"><div className="inspector-heading"><span>Selected {selected.kind}</span></div>{(["x", "y", "width", "height", "rotation"] as const).map((key) => <label key={key}>{key[0].toUpperCase() + key.slice(1)}<input type="number" value={Math.round(selectedTransform[key])} onChange={(event) => updateSelectedTransform(selected, { [key]: Number(event.target.value) }, true)} /></label>)}</section>}
               <section className="inspector-section local-card"><div className="local-icon"><Sparkles size={18} /></div><div><strong>Durable and local</strong><p>Notes and canvases use IndexedDB; attachments are separate blobs. Export a .lattice file for backup or transfer.</p></div></section>
             </>}
           </div>
+          </>}
         </aside>}
       </div>
 
@@ -5312,6 +5611,7 @@ export function Workspace() {
         suggestionsBySourcePage={layoutDesigner.suggestionsBySourcePage}
         guidesBySourcePage={layoutDesigner.guidesBySourcePage}
         onSave={saveWritingLayout}
+        onApply={(draft) => saveWritingLayout(draft, "apply")}
         onDelete={(layoutId) => {
           const layout = workspace.templateLayouts.find((item) => item.id === layoutId);
           if (!layout) return;
@@ -5339,13 +5639,32 @@ export function Workspace() {
         </section>
       </div>}
 
-      {layoutApplyDialog && <div className="modal-backdrop" role="presentation" onMouseDown={() => setLayoutApplyDialog(null)}>
-        <section className="layout-apply-dialog" role="dialog" aria-modal="true" aria-labelledby="layout-apply-title" onMouseDown={(event) => event.stopPropagation()}>
-          <header><div><span className="eyebrow">Safe application</span><h2 id="layout-apply-title">Apply writing layout</h2><p>Authored or customized text is never overwritten.</p></div><button aria-label="Close apply layout" onClick={() => setLayoutApplyDialog(null)}><X size={16} /></button></header>
-          <label>Layout<select value={layoutApplyDialog.layoutId} onChange={(event) => setLayoutApplyDialog((current) => current ? { ...current, layoutId: event.target.value } : current)}>{matchingLayouts.map((layout) => <option key={layout.id} value={layout.id}>{layout.name}</option>)}</select></label>
-          <fieldset><legend>Scope</legend><label><input type="radio" checked={layoutApplyDialog.scope === "current"} onChange={() => setLayoutApplyDialog((current) => current ? { ...current, scope: "current", pageIds: [activePage.id] } : current)} />Current page</label><label><input type="radio" checked={layoutApplyDialog.scope === "selected"} onChange={() => setLayoutApplyDialog((current) => current ? { ...current, scope: "selected", pageIds: current.pageIds.length ? current.pageIds : [activePage.id] } : current)} />Selected pages</label><label><input type="radio" checked={layoutApplyDialog.scope === "matching"} onChange={() => setLayoutApplyDialog((current) => current ? { ...current, scope: "matching" } : current)} />All matching pages</label></fieldset>
-          {layoutApplyDialog.scope === "selected" && <div className="layout-apply-pages">{activeNote.pages.filter((page) => layoutMatchesPage(workspace.templateLayouts.find((layout) => layout.id === layoutApplyDialog.layoutId) ?? matchingLayouts[0], page)).map((page) => <label key={page.id}><input type="checkbox" checked={layoutApplyDialog.pageIds.includes(page.id)} onChange={(event) => setLayoutApplyDialog((current) => current ? { ...current, pageIds: event.target.checked ? [...current.pageIds, page.id] : current.pageIds.filter((id) => id !== page.id) } : current)} />{page.title}</label>)}</div>}
-          <footer><button onClick={() => setLayoutApplyDialog(null)}>Cancel</button><button className="primary" onClick={applySelectedLayout}>Apply safely</button></footer>
+      {layoutApplyDialog && selectedApplyLayout && <div className="template-layout-backdrop layout-apply-studio-backdrop" role="presentation" onMouseDown={() => setLayoutApplyDialog(null)}>
+        <section className="layout-apply-studio" role="dialog" aria-modal="true" aria-label="Apply writing layout" onMouseDown={(event) => event.stopPropagation()}>
+          <header className="layout-studio-header">
+            <div><span className="eyebrow">Writing layout</span><h2 id="layout-apply-title">Writing Layout Studio</h2><p>Preview the result, choose its scope, and apply without overwriting authored text.</p></div>
+            <nav className="layout-studio-tabs" aria-label="Writing layout workflow"><button onClick={() => { setLayoutApplyDialog(null); openLayoutDesigner(selectedApplyLayout); }}>Design</button><button className="active" aria-current="step">Apply</button></nav>
+            <button aria-label="Close apply layout" onClick={() => setLayoutApplyDialog(null)}><X size={17} /></button>
+          </header>
+          <div className="layout-apply-studio-body">
+            <section className="layout-apply-preview" aria-label="Layout preview">
+              <div className="layout-apply-preview-heading"><div><span>Preview</span><strong>{selectedApplyLayout.name}</strong></div><small><Eye size={13} />{layoutApplyDialog.sampleWriting ? "Sample writing is temporary" : "Field labels shown for reference"}</small></div>
+              <div className="layout-apply-page-shell">
+                <div className={`page-stage layout-apply-preview-page template-${activePage.template} ${activePage.backgroundAssetId && activePage.backgroundMime === "image/png" ? "has-bitmap-template" : ""}`} style={{ ["--zoom" as string]: .5, backgroundImage: activePage.backgroundAssetId && activePage.backgroundMime !== "application/pdf" && assetUrls[activePage.backgroundAssetId] ? `url(${assetUrls[activePage.backgroundAssetId]})` : undefined }}>
+                  {activePage.backgroundAssetId && activePage.backgroundMime === "application/pdf" && assetUrls[activePage.backgroundAssetId] && <PdfPreview sourceUrl={assetUrls[activePage.backgroundAssetId]} page={activePage.backgroundPageNumber ?? 1} label={activeNotebookTemplate?.name ?? "Notebook template"} presentation="template" onPageChange={() => undefined} />}
+                  {layoutApplyPreviewFields.map((field, index) => <div key={field.id} className={`layout-apply-sample-field ${layoutApplyDialog.sampleWriting ? "has-sample" : ""}`} style={{ left: field.rect.x, top: field.rect.y, width: field.rect.width, height: field.rect.height, transform: `rotate(${field.rotation}deg)`, fontFamily: fontStack(field.fontFamily ?? activeNote.font), fontSize: field.fontSize, lineHeight: field.lineHeight, color: field.color, textAlign: field.textAlign, paddingTop: field.padding.top, paddingRight: field.padding.right, paddingBottom: field.padding.bottom, paddingLeft: field.padding.left, justifyContent: field.verticalAlign === "middle" ? "center" : field.verticalAlign === "bottom" ? "end" : "start" } as CSSProperties}>{layoutApplyDialog.sampleWriting ? sampleWritingForField(field, index, layoutApplyDialog.sampleStyle).map((line, lineIndex) => <span key={lineIndex}>{line}</span>) : <span>{field.name}</span>}</div>)}
+                </div>
+              </div>
+            </section>
+            <aside className="layout-apply-controls">
+              <label className="layout-apply-layout-picker">Layout<select value={layoutApplyDialog.layoutId} onChange={(event) => setLayoutApplyDialog((current) => current ? { ...current, layoutId: event.target.value } : current)}>{matchingLayouts.map((layout) => <option key={layout.id} value={layout.id}>{layout.name}</option>)}</select></label>
+              <fieldset className="layout-apply-scope"><legend>Preview on pages</legend><label><input type="radio" aria-label="Current page" checked={layoutApplyDialog.scope === "current"} onChange={() => setLayoutApplyDialog((current) => current ? { ...current, scope: "current", pageIds: [activePage.id] } : current)} /><span><strong>Current page</strong><small>Only {activePage.title}</small></span></label><label><input type="radio" aria-label="Selected pages" checked={layoutApplyDialog.scope === "selected"} onChange={() => setLayoutApplyDialog((current) => current ? { ...current, scope: "selected", pageIds: current.pageIds.length ? current.pageIds : [activePage.id] } : current)} /><span><strong>Selected pages</strong><small>Choose pages in this notebook</small></span></label><label><input type="radio" aria-label="All matching pages" checked={layoutApplyDialog.scope === "matching"} onChange={() => setLayoutApplyDialog((current) => current ? { ...current, scope: "matching" } : current)} /><span><strong>All matching pages</strong><small>Across the workspace</small></span></label></fieldset>
+            {layoutApplyDialog.scope === "selected" && <div className="layout-apply-pages">{activeNote.pages.filter((page) => layoutHasSourcePage(selectedApplyLayout, page)).map((page) => <label key={page.id}><input type="checkbox" checked={layoutApplyDialog.pageIds.includes(page.id)} onChange={(event) => setLayoutApplyDialog((current) => current ? { ...current, pageIds: event.target.checked ? [...current.pageIds, page.id] : current.pageIds.filter((id) => id !== page.id) } : current)} />{page.title}</label>)}</div>}
+              <section className="layout-sample-writing-control"><div><span><strong>Sample writing</strong><small>Check alignment before applying</small></span><button role="switch" aria-checked={layoutApplyDialog.sampleWriting} aria-label="Sample writing" onClick={() => setLayoutApplyDialog((current) => current ? { ...current, sampleWriting: !current.sampleWriting } : current)}><i /></button></div>{layoutApplyDialog.sampleWriting && <label>Preview content<select aria-label="Sample writing style" value={layoutApplyDialog.sampleStyle} onChange={(event) => setLayoutApplyDialog((current) => current ? { ...current, sampleStyle: event.target.value as LayoutSampleStyle } : current)}><option value="notes">Everyday notes</option><option value="lorem">Lorem ipsum</option><option value="labels">Field labels</option></select></label>}{layoutApplyDialog.sampleWriting && <p><Info size={13} />Preview text will not be saved when you apply.</p>}</section>
+              <section className="layout-apply-impact" aria-label="Impact on pages"><span>Impact on pages</span><strong>{layoutApplyPreviewReport?.pageIds.length ?? 0} page{layoutApplyPreviewReport?.pageIds.length === 1 ? "" : "s"} matched</strong><ul><li><Plus size={14} />{layoutApplyPreviewReport?.created ?? 0} field{layoutApplyPreviewReport?.created === 1 ? "" : "s"} will be added</li><li><CheckCircle2 size={14} />{layoutApplyPreviewReport?.synchronized ?? 0} empty field{layoutApplyPreviewReport?.synchronized === 1 ? "" : "s"} will be updated</li><li><CheckCircle2 size={14} />{layoutApplyPreviewReport?.preserved ?? 0} existing box{layoutApplyPreviewReport?.preserved === 1 ? "" : "es"} preserved</li></ul></section>
+            </aside>
+          </div>
+          <footer className="layout-apply-studio-footer"><button onClick={() => setLayoutApplyDialog(null)}>Cancel</button><button onClick={() => { setLayoutApplyDialog(null); openLayoutDesigner(selectedApplyLayout); }}>Back to Design</button><button className="primary" disabled={layoutApplyDialog.scope === "selected" && !layoutApplyDialog.pageIds.length} onClick={applySelectedLayout}>Apply safely</button></footer>
         </section>
       </div>}
 

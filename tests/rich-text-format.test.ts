@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { enterInListAtRange, formatElementAtRange, inlineCaretRangeAtBoundary, listTypeAtRange, toggleListAtRange } from "../app/rich-text-format";
+import { changeListIndentAtRange, enterInListAtRange, formatElementAtRange, inlineCaretRangeAtBoundary, listTypeAtRange, toggleListAtRange } from "../app/rich-text-format";
 
 const collapsedRange = (node: Node, offset = 0) => {
   const range = document.createRange();
@@ -94,5 +94,30 @@ describe("rich-text list formatting", () => {
 
     expect(editor.innerHTML).toBe("<ul><li>First</li></ul><div><br></div><ul><li>Following</li></ul>");
     expect(nextRange.startContainer).toBe(editor.querySelector("div"));
+  });
+
+  it("indents a new list item beneath its preceding point and outdents it again", () => {
+    const editor = document.createElement("div");
+    editor.innerHTML = "<ol><li>Parent point</li><li><br></li></ol>";
+    const emptyItem = editor.querySelectorAll("li")[1];
+    const range = collapsedRange(emptyItem, 0);
+
+    const nestedRange = changeListIndentAtRange(editor, range, "indent")!;
+    expect(editor.innerHTML).toBe("<ol><li>Parent point<ol><li><br></li></ol></li></ol>");
+    expect(nestedRange.startContainer).toBe(emptyItem);
+
+    const restoredRange = changeListIndentAtRange(editor, nestedRange, "outdent")!;
+    expect(editor.innerHTML).toBe("<ol><li>Parent point</li><li><br></li></ol>");
+    expect(restoredRange.startContainer).toBe(emptyItem);
+  });
+
+  it("leaves Tab available when a list item has no valid nesting target", () => {
+    const editor = document.createElement("div");
+    editor.innerHTML = "<ul><li>First point</li></ul>";
+    const text = editor.querySelector("li")!.firstChild!;
+
+    expect(changeListIndentAtRange(editor, collapsedRange(text, 3), "indent")).toBeNull();
+    expect(changeListIndentAtRange(editor, collapsedRange(text, 3), "outdent")).toBeNull();
+    expect(editor.innerHTML).toBe("<ul><li>First point</li></ul>");
   });
 });

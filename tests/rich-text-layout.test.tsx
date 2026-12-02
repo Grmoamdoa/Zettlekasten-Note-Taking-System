@@ -72,6 +72,43 @@ describe("rich text layout", () => {
     }
   });
 
+  it("uses Tab and Shift+Tab to nest and unnest the current list point", async () => {
+    const frameCallbacks: FrameRequestCallback[] = [];
+    const requestFrame = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      frameCallbacks.push(callback);
+      return frameCallbacks.length;
+    });
+    const ControlledList = () => {
+      const [html, setHtml] = useState("<ul><li>Parent point</li><li><br></li></ul>");
+      return <RichTextBlock id="list-indent" html={html} label="Nested list" className="rich-editor" onChange={setHtml} />;
+    };
+
+    try {
+      render(<ControlledList />);
+      const editor = screen.getByRole("textbox", { name: "Nested list" });
+      const emptyItem = editor.querySelectorAll("li")[1];
+      const range = document.createRange();
+      range.setStart(emptyItem, 0);
+      range.collapse(true);
+      window.getSelection()!.removeAllRanges();
+      window.getSelection()!.addRange(range);
+
+      fireEvent.keyDown(editor, { key: "Tab" });
+      await act(async () => { await Promise.resolve(); });
+      act(() => frameCallbacks.splice(0).forEach((callback) => callback(0)));
+      expect(editor.innerHTML).toBe("<ul><li>Parent point<ul><li><br></li></ul></li></ul>");
+      expect(window.getSelection()?.anchorNode).toBe(emptyItem);
+
+      fireEvent.keyDown(editor, { key: "Tab", shiftKey: true });
+      await act(async () => { await Promise.resolve(); });
+      act(() => frameCallbacks.splice(0).forEach((callback) => callback(0)));
+      expect(editor.innerHTML).toBe("<ul><li>Parent point</li><li><br></li></ul>");
+      expect(window.getSelection()?.anchorNode).toBe(emptyItem);
+    } finally {
+      requestFrame.mockRestore();
+    }
+  });
+
   it("does not move an empty bullet caret backward when wrap floats are rebuilt", () => {
     const html = "<ul><li>First item</li><li><br></li></ul>";
     const view = render(<RichTextBlock id="wrapped-list-caret" html={html} label="Wrapped list caret" className="rich-editor" onChange={() => undefined} availableHeight={100} wrapExclusions={[{ side: "left", width: 40, top: 0, height: 40 }]} />);
@@ -250,6 +287,19 @@ describe("rich text layout", () => {
     rerender(<RichTextBlock id="fit" html="<div>Longer text that needs room</div>" label="Fit text" className="rich-editor" onChange={() => undefined} availableHeight={100} onHeightRequest={onHeightRequest} />);
     await waitFor(() => expect(onHeightRequest).toHaveBeenCalledWith(170));
     expect(editor).toHaveStyle({ overflow: "" });
+  });
+
+  it("remeasures unchanged text when inherited line spacing changes", async () => {
+    const onHeightRequest = vi.fn();
+    const html = "<div>Ideas:</div><ul><li>A long wrapped idea</li><li><br></li></ul>";
+    const view = render(<RichTextBlock id="spacing" html={html} label="Spacing text" onChange={() => undefined} availableHeight={100} layoutKey="1.6" onHeightRequest={onHeightRequest} />);
+    const editor = screen.getByRole("textbox", { name: "Spacing text" });
+    Object.defineProperty(editor, "clientHeight", { configurable: true, value: 100 });
+    Object.defineProperty(editor, "scrollHeight", { configurable: true, value: 190 });
+    view.rerender(<RichTextBlock id="spacing" html={html} label="Spacing text" onChange={() => undefined} availableHeight={100} layoutKey="2" onHeightRequest={onHeightRequest} />);
+    await waitFor(() => expect(onHeightRequest).toHaveBeenCalledWith(192));
+    expect(editor.querySelectorAll("li")).toHaveLength(2);
+    expect(editor.textContent).toBe("Ideas:A long wrapped idea");
   });
 
   it("keeps a generated wrap float from manufacturing overflow during linked-note navigation", () => {
