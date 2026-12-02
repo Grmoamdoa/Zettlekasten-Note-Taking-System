@@ -50,6 +50,27 @@ describe("template layout model", () => {
     expect(validateTemplateLayout({ ...created.layout, pages: [{ sourcePage: 0, fields: [], guides: [] }] }).valid).toBe(false);
   });
 
+  it("persists measured Fit Lines metadata through layout application", () => {
+    const workspace = structuredClone(starterWorkspace);
+    const layout = saveTemplateLayout(workspace, {
+      name: "Measured ruled rows",
+      target: { kind: "built-in", template: "ruled" },
+      instantiateOnNewPage: true,
+      pages: [{ sourcePage: "all", guides: [], fields: [createTemplateField({
+        id: "fit-field", name: "Measured rows", rect: { x: 90, y: 128, width: 280, height: 750 }, multiline: true,
+        lineSpacingMode: "fit-lines", fitLines: { firstBaseline: 24, pitch: 29.48, lineCount: 26 }, fontSize: 17, lineHeight: 29.48 / 17,
+      })] }],
+    });
+    expect(validateTemplateLayout(layout.layout).valid).toBe(true);
+    const applied = applyTemplateLayout(layout.workspace, layout.layout.id, [workspace.notes[0].pages[0].id]);
+    const generated = applied.workspace.notes[0].pages[0].blocks.find((block) => block.templateField?.fieldId === "fit-field")!;
+    expect(generated).toMatchObject({ lineSpacingMode: "fit-lines", fitLines: { firstBaseline: 24, pitch: 29.48, lineCount: 26 } });
+    const numeric = { ...layout.layout.pages[0].fields[0], lineSpacingMode: "fixed" as const, lineHeight: 1.5 };
+    const numericLayout = saveTemplateLayout(applied.workspace, { ...layout.layout, pages: [{ ...layout.layout.pages[0], fields: [numeric] }] });
+    const reapplied = applyTemplateLayout(numericLayout.workspace, numericLayout.layout.id, [workspace.notes[0].pages[0].id]);
+    expect(reapplied.workspace.notes[0].pages[0].blocks.find((block) => block.templateField?.fieldId === "fit-field")).toMatchObject({ lineSpacingMode: "fixed", lineHeight: 1.5, fitLines: { pitch: 29.48, lineCount: 26 } });
+  });
+
   it("preserves authored and customized instances while synchronizing untouched fields", () => {
     const saved = saveTemplateLayout(structuredClone(starterWorkspace), ruledLayout());
     const pageId = saved.workspace.notes[0].pages[0].id;

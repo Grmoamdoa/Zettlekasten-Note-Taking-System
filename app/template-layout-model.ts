@@ -25,6 +25,10 @@ export type TemplateFieldDefinition = {
   fontFamily?: string;
   fontSize?: number;
   lineHeight?: number;
+  /** Typography mode for detected repeated rows. Numeric leading remains the fallback. */
+  lineSpacingMode?: "fixed" | "fit-lines";
+  /** Measured local baseline anchor and canonical pitch for a ruled text block. */
+  fitLines?: { firstBaseline: number; pitch: number; lineCount?: number };
   color?: string;
   textAlign: "left" | "center" | "right";
   verticalAlign: "top" | "middle" | "bottom" | "baseline";
@@ -55,7 +59,7 @@ export type TemplateLayout = {
 
 /** Snapshot lets future layout edits distinguish safe instances from local customization. */
 export type TemplateFieldSnapshot = Pick<TemplateFieldDefinition,
-  "rect" | "rotation" | "fontFamily" | "fontSize" | "lineHeight" | "color" | "textAlign" | "verticalAlign" | "padding" | "multiline" | "overflow" | "placeholder">;
+  "rect" | "rotation" | "fontFamily" | "fontSize" | "lineHeight" | "lineSpacingMode" | "fitLines" | "color" | "textAlign" | "verticalAlign" | "padding" | "multiline" | "overflow" | "placeholder">;
 
 export type TemplateFieldProvenance = {
   layoutId: string;
@@ -74,6 +78,12 @@ const finite = (value: unknown) => typeof value === "number" && Number.isFinite(
 const clone = <T,>(value: T): T => structuredClone(value);
 const emptyHtml = (html: string) => html.replace(/<br\s*\/?\s*>/gi, "").replace(/<[^>]*>/g, "").replace(/&nbsp;/gi, " ").trim() === "";
 const close = (left: number | undefined, right: number | undefined) => left === right || (typeof left === "number" && Number.isFinite(left) && typeof right === "number" && Number.isFinite(right) && Math.abs(left - right) < .01);
+const validFitLines = (value: unknown): value is NonNullable<TemplateFieldDefinition["fitLines"]> => {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return finite(candidate.firstBaseline) && finite(candidate.pitch) && Number(candidate.firstBaseline) >= 0 && Number(candidate.pitch) > 0
+    && (candidate.lineCount === undefined || (finite(candidate.lineCount) && Number.isInteger(candidate.lineCount) && Number(candidate.lineCount) >= 2));
+};
 
 export const MIN_TEMPLATE_FIELD_FONT_SIZE = 8;
 
@@ -148,6 +158,8 @@ export function createTemplateField(partial: Partial<TemplateFieldDefinition> = 
     fontFamily: partial.fontFamily,
     fontSize: partial.fontSize ?? fitted.fontSize,
     lineHeight: partial.lineHeight ?? fitted.lineHeight,
+    lineSpacingMode: partial.lineSpacingMode,
+    fitLines: partial.fitLines ? clone(partial.fitLines) : undefined,
     color: partial.color ?? "#242424",
     textAlign: partial.textAlign ?? "left",
     verticalAlign: partial.verticalAlign ?? "baseline",
@@ -192,6 +204,9 @@ export function validateTemplateLayout(value: unknown, workspace?: WorkspaceDocu
       const rect = field.rect;
       if (!rect || ![rect.x, rect.y, rect.width, rect.height].every(finite) || rect.width <= 0 || rect.height <= 0 || rect.x < 0 || rect.y < 0 || rect.x + rect.width > CANONICAL_PAGE_WIDTH || rect.y + rect.height > CANONICAL_PAGE_HEIGHT) errors.push(`Field “${field.name || field.id}” has invalid geometry.`);
       if (![field.rotation, field.fontSize, field.lineHeight].filter((item) => item !== undefined).every(finite)) errors.push(`Field “${field.name || field.id}” has invalid typography.`);
+      if (field.lineSpacingMode !== undefined && field.lineSpacingMode !== "fixed" && field.lineSpacingMode !== "fit-lines") errors.push(`Field “${field.name || field.id}” has invalid line spacing mode.`);
+      if (field.fitLines !== undefined && !validFitLines(field.fitLines)) errors.push(`Field “${field.name || field.id}” has invalid fitted line metadata.`);
+      if (field.lineSpacingMode === "fit-lines" && !validFitLines(field.fitLines)) errors.push(`Field “${field.name || field.id}” needs fitted line metadata.`);
       if (!field.padding || !Object.values(field.padding).every((item) => finite(item) && item >= 0)) errors.push(`Field “${field.name || field.id}” has invalid padding.`);
       if (!Number.isInteger(field.tabOrder) || field.tabOrder < 0) errors.push(`Field “${field.name || field.id}” has invalid tab order.`);
     }
@@ -238,13 +253,15 @@ export function fieldsForPage(layout: TemplateLayout, page: Page) {
 }
 
 export function templateFieldSnapshot(field: TemplateFieldDefinition): TemplateFieldSnapshot {
-  const { rect, rotation, fontFamily, fontSize, lineHeight, color, textAlign, verticalAlign, padding, multiline, overflow, placeholder } = field;
-  return { rect: clone(rect), rotation, fontFamily, fontSize, lineHeight, color, textAlign, verticalAlign, padding: clone(padding), multiline, overflow, placeholder };
+  const { rect, rotation, fontFamily, fontSize, lineHeight, lineSpacingMode, fitLines, color, textAlign, verticalAlign, padding, multiline, overflow, placeholder } = field;
+  return { rect: clone(rect), rotation, fontFamily, fontSize, lineHeight, lineSpacingMode, fitLines: fitLines ? clone(fitLines) : undefined, color, textAlign, verticalAlign, padding: clone(padding), multiline, overflow, placeholder };
 }
 
 const hasSameSnapshot = (block: TextBlock, snapshot: TemplateFieldSnapshot) =>
   close(block.x, snapshot.rect.x) && close(block.y, snapshot.rect.y) && close(block.width, snapshot.rect.width) && close(block.height, snapshot.rect.height) && close(block.rotation, snapshot.rotation)
   && block.fontFamily === snapshot.fontFamily && close(block.fontSize, snapshot.fontSize) && close(block.lineHeight, snapshot.lineHeight)
+  && block.lineSpacingMode === snapshot.lineSpacingMode
+  && JSON.stringify(block.fitLines) === JSON.stringify(snapshot.fitLines)
   && block.color === snapshot.color
   && block.textAlign === snapshot.textAlign && block.verticalAlign === snapshot.verticalAlign && block.overflow === snapshot.overflow
   && block.multiline === snapshot.multiline && block.placeholder === snapshot.placeholder
@@ -268,7 +285,7 @@ export function createTemplateFieldBlock(field: TemplateFieldDefinition, layout:
   return {
     id: createId("block"), type: "text", kind: "body", html: "<div><br></div>",
     x: field.rect.x, y: field.rect.y, width: field.rect.width, height: field.rect.height, rotation: field.rotation,
-    fontFamily: field.fontFamily, fontSize: field.fontSize, lineHeight: field.lineHeight, color: field.color,
+    fontFamily: field.fontFamily, fontSize: field.fontSize, lineHeight: field.lineHeight, lineSpacingMode: field.lineSpacingMode, fitLines: field.fitLines ? clone(field.fitLines) : undefined, color: field.color,
     textAlign: field.textAlign, verticalAlign: field.verticalAlign, padding: clone(field.padding), overflow: field.overflow,
     placeholder: field.placeholder, multiline: field.multiline,
     templateField: { layoutId: layout.id, layoutVersion: layout.version, fieldId: field.id, sourcePage, snapshot: templateFieldSnapshot(field) },

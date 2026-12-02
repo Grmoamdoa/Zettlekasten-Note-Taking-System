@@ -87,6 +87,10 @@ export type TextBlock = Transform & {
   fontFamily?: string;
   fontSize?: number;
   lineHeight?: number;
+  /** Explicit numeric leading or the measured pitch of a grouped ruled field. */
+  lineSpacingMode?: "fixed" | "fit-lines";
+  /** Local baseline anchor and canonical line pitch retained when leading is overridden. */
+  fitLines?: { firstBaseline: number; pitch: number; lineCount?: number };
   color?: string;
   /** Field-level presentation supplied by a saved writing layout. */
   textAlign?: "left" | "center" | "right";
@@ -139,6 +143,9 @@ export type Page = {
   /** Persisted metadata needed to render image and individual PDF template pages. */
   backgroundMime?: string;
   backgroundPageNumber?: number;
+  /** Source dimensions used to preserve imported PNG/PDF page proportions. */
+  backgroundWidth?: number;
+  backgroundHeight?: number;
   notebookTemplateId?: string;
   /** One-time guard used to clean pages created before template replacement cleared authored objects. */
   templateContentReset?: boolean;
@@ -199,6 +206,8 @@ export type NotebookTemplate = {
   name: string;
   mime: "application/pdf" | "image/png";
   pageCount: number;
+  backgroundWidth?: number;
+  backgroundHeight?: number;
   createdAt: string;
 };
 
@@ -639,6 +648,10 @@ export function migrateLegacyWorkspace(value: unknown): WorkspaceDocument {
         regions: [],
         wrapTextAroundImages: false,
         backgroundAssetId: typeof source.backgroundAssetId === "string" ? source.backgroundAssetId : undefined,
+        backgroundMime: typeof source.backgroundMime === "string" ? source.backgroundMime : undefined,
+        backgroundPageNumber: Number.isFinite(Number(source.backgroundPageNumber)) ? Number(source.backgroundPageNumber) : undefined,
+        backgroundWidth: Number.isFinite(Number(source.backgroundWidth)) && Number(source.backgroundWidth) > 0 ? Number(source.backgroundWidth) : undefined,
+        backgroundHeight: Number.isFinite(Number(source.backgroundHeight)) && Number(source.backgroundHeight) > 0 ? Number(source.backgroundHeight) : undefined,
       };
     });
     return {
@@ -778,6 +791,8 @@ export function ensureWorkspaceDefaults(workspace: WorkspaceDocument): Workspace
           fontFamily: target.field.fontFamily,
           fontSize: target.field.fontSize,
           lineHeight: target.field.lineHeight,
+          lineSpacingMode: target.field.lineSpacingMode,
+          fitLines: target.field.fitLines ? structuredClone(target.field.fitLines) : undefined,
           color: target.field.color,
           textAlign: target.field.textAlign,
           verticalAlign: target.field.verticalAlign,
@@ -856,6 +871,13 @@ export function normalizeTextBlockLayoutData(block: TextBlock): TextBlock {
     changed = true;
   }
   if (next.color !== undefined && typeof next.color !== "string") { delete next.color; changed = true; }
+  if (next.lineSpacingMode !== undefined && next.lineSpacingMode !== "fixed" && next.lineSpacingMode !== "fit-lines") { delete next.lineSpacingMode; changed = true; }
+  if (next.fitLines !== undefined) {
+    const fitLines = next.fitLines;
+    if (!fitLines || !finiteNumber(fitLines.firstBaseline) || !finiteNumber(fitLines.pitch) || fitLines.firstBaseline < 0 || fitLines.pitch <= 0
+      || (fitLines.lineCount !== undefined && (!finiteNumber(fitLines.lineCount) || !Number.isInteger(fitLines.lineCount) || fitLines.lineCount < 2))) { delete next.fitLines; changed = true; }
+  }
+  if (next.lineSpacingMode === "fit-lines" && !next.fitLines) { delete next.lineSpacingMode; changed = true; }
   if (next.textAlign !== undefined && !["left", "center", "right"].includes(next.textAlign)) { delete next.textAlign; changed = true; }
   if (next.verticalAlign !== undefined && !["top", "middle", "bottom", "baseline"].includes(next.verticalAlign)) { delete next.verticalAlign; changed = true; }
   if (next.overflow !== undefined && !["grow", "clip", "shrink"].includes(next.overflow)) { delete next.overflow; changed = true; }
@@ -866,7 +888,10 @@ export function normalizeTextBlockLayoutData(block: TextBlock): TextBlock {
   const snapshot = provenance?.snapshot;
   const validSnapshot = !!snapshot && !!snapshot.rect && finiteNumber(snapshot.rect.x) && finiteNumber(snapshot.rect.y) && finiteNumber(snapshot.rect.width) && finiteNumber(snapshot.rect.height)
     && finiteNumber(snapshot.rotation) && validPadding(snapshot.padding) && ["left", "center", "right"].includes(snapshot.textAlign ?? "")
-    && ["top", "middle", "bottom", "baseline"].includes(snapshot.verticalAlign ?? "") && ["grow", "clip", "shrink"].includes(snapshot.overflow ?? "");
+    && ["top", "middle", "bottom", "baseline"].includes(snapshot.verticalAlign ?? "") && ["grow", "clip", "shrink"].includes(snapshot.overflow ?? "")
+    && (snapshot.lineSpacingMode === undefined || snapshot.lineSpacingMode === "fixed" || snapshot.lineSpacingMode === "fit-lines")
+    && (snapshot.fitLines === undefined || (finiteNumber(snapshot.fitLines.firstBaseline) && finiteNumber(snapshot.fitLines.pitch) && snapshot.fitLines.firstBaseline >= 0 && snapshot.fitLines.pitch > 0 && (snapshot.fitLines.lineCount === undefined || (finiteNumber(snapshot.fitLines.lineCount) && Number.isInteger(snapshot.fitLines.lineCount) && snapshot.fitLines.lineCount >= 2))))
+    && (snapshot.lineSpacingMode !== "fit-lines" || !!snapshot.fitLines);
   const layoutVersion = provenance?.layoutVersion;
   if (provenance && (!provenance.layoutId || !provenance.fieldId || !Number.isInteger(layoutVersion) || (layoutVersion ?? 0) < 1 || (provenance.sourcePage !== "all" && (!Number.isInteger(provenance.sourcePage) || (provenance.sourcePage as number) < 1)) || !validSnapshot)) {
     delete next.templateField; changed = true;
@@ -900,6 +925,8 @@ export type AddNotebookTemplateInput = {
   name: string;
   mime: string;
   pageCount?: number;
+  backgroundWidth?: number;
+  backgroundHeight?: number;
   createdAt?: string;
 };
 
@@ -913,6 +940,8 @@ export function addNotebookTemplate(workspace: WorkspaceDocument, input: AddNote
   const template: NotebookTemplate = {
     id: input.id ?? createId("template"), assetId: input.assetId, fileId: input.fileId, name: input.name,
     mime: input.mime, pageCount: input.mime === "application/pdf" ? Math.max(1, Math.floor(input.pageCount ?? 1)) : 1,
+    backgroundWidth: input.backgroundWidth,
+    backgroundHeight: input.backgroundHeight,
     createdAt: input.createdAt ?? now(),
   };
   const files = normalized.files.map((file) => file.id === input.fileId ? { ...file, folderId: importedFolderId } : file);
@@ -942,6 +971,8 @@ export function applyNotebookTemplate(note: Note, template: NotebookTemplate, st
       backgroundAssetId: template.assetId,
       backgroundMime: template.mime,
       backgroundPageNumber: template.mime === "application/pdf" ? offset + 1 : undefined,
+      backgroundWidth: template.backgroundWidth,
+      backgroundHeight: template.backgroundHeight,
       notebookTemplateId: template.id,
       templateContentReset: true,
     };
@@ -982,6 +1013,8 @@ export function expandNotebookTemplatePages(note: Note, template: NotebookTempla
       backgroundAssetId: template.assetId,
       backgroundMime: template.mime,
       backgroundPageNumber: pageNumber,
+      backgroundWidth: template.backgroundWidth,
+      backgroundHeight: template.backgroundHeight,
       notebookTemplateId: template.id,
       templateContentReset: true,
     };
@@ -1166,6 +1199,8 @@ const clonePageLayoutWithIds = (page: Page, title: string): Page => ({
   backgroundAssetId: page.backgroundAssetId,
   backgroundMime: page.backgroundMime,
   backgroundPageNumber: page.backgroundPageNumber,
+  backgroundWidth: page.backgroundWidth,
+  backgroundHeight: page.backgroundHeight,
   notebookTemplateId: page.notebookTemplateId,
   templateContentReset: page.templateContentReset,
   id: createId("page"), title,

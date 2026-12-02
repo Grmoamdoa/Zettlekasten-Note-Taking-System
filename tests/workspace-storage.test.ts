@@ -47,6 +47,8 @@ describe("workspace storage", () => {
     workspace.notes[0].pages[0].blocks[1].fontFamily = "Georgia";
     workspace.notes[0].pages[0].blocks[1].fontSize = 32;
     workspace.notes[0].pages[0].blocks[1].lineHeight = 2.15;
+    workspace.notes[0].pages[0].blocks[1].lineSpacingMode = "fit-lines";
+    workspace.notes[0].pages[0].blocks[1].fitLines = { firstBaseline: 26, pitch: 29.48, lineCount: 26 };
     workspace.notes[0].pages[0].blocks[1].html = '<div><strong>Bold</strong> <em>italic</em> <u>underlined</u> <span style="background-color:#fff0a8;color:#123456">styled</span></div>';
     workspace.notes[0].pages[1].blocks[1].fontFamily = "Source Serif 4";
     workspace.notes[0].pages[1].blocks[1].fontSize = 20;
@@ -61,7 +63,7 @@ describe("workspace storage", () => {
     expect(loaded.workspace.id).toBe(starterWorkspace.id);
     expect(loaded.workspace.notes[0].continuousPageScroll).toBe(true);
     expect(loaded.workspace.notes[0].pages[0].wrapTextAroundImages).toBe(true);
-    expect(loaded.workspace.notes[0].pages[0].blocks[1]).toMatchObject({ fontFamily: "Georgia", fontSize: 32, lineHeight: 2.15 });
+    expect(loaded.workspace.notes[0].pages[0].blocks[1]).toMatchObject({ fontFamily: "Georgia", fontSize: 32, lineHeight: 2.15, lineSpacingMode: "fit-lines", fitLines: { firstBaseline: 26, pitch: 29.48, lineCount: 26 } });
     expect(loaded.workspace.notes[0].pages[1].blocks[1]).toMatchObject({ fontFamily: "Source Serif 4", fontSize: 20, lineHeight: 1.3 });
     expect(loaded.workspace.notes[0].pages[0].blocks[1].html).toContain("background-color:#fff0a8");
     expect(loaded.workspace.links[0].target.pdfPage).toBe(37);

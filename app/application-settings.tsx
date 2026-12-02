@@ -69,6 +69,8 @@ type ToolbarPreviewState = {
   font: string;
   fontSize: string;
   lineSpacing: number;
+  lineSpacingMode?: "fit-lines";
+  hasFitLines?: boolean;
   canUndo: boolean;
   canRedo: boolean;
   hasTextBlock: boolean;
@@ -208,7 +210,7 @@ export function ApplicationSettingsDialog({ uiSize, onUiSizeChange, colorTheme, 
       case "textColor":
         return <label className="color-control" aria-label="Preview text color"><input tabIndex={-1} type="color" defaultValue="#354153" disabled={!toolbarPreviewState.activeEditorMatchesSelection} /></label>;
       case "lineSpacing":
-        return <select tabIndex={-1} aria-label="Preview line spacing" value={toolbarPreviewState.lineSpacing} disabled={!toolbarPreviewState.hasTextBlock} onChange={() => undefined}>{lineSpacingOptionsFor(toolbarPreviewState.lineSpacing).map((preset) => <option key={preset.value} value={preset.value}>{preset.label}</option>)}</select>;
+        return <select tabIndex={-1} aria-label="Preview line spacing" value={toolbarPreviewState.lineSpacingMode === "fit-lines" ? "fit-lines" : toolbarPreviewState.lineSpacing} disabled={!toolbarPreviewState.hasTextBlock} onChange={() => undefined}>{lineSpacingOptionsFor(toolbarPreviewState.lineSpacing, toolbarPreviewState.hasFitLines === true).map((preset) => <option key={preset.value} value={preset.value}>{preset.label}</option>)}</select>;
       case "deepLink":
         return <button type="button" tabIndex={-1} className="command-icon"><Link2 size={17} /></button>;
     }

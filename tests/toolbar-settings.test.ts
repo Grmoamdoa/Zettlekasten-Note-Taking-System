@@ -6,9 +6,14 @@ import {
   setToolbarControlEnabled,
   TOOLBAR_PREFERENCES_STORAGE_KEY,
   writeToolbarPreferences,
+  lineSpacingOptionsFor,
 } from "../app/toolbar-settings";
 
 describe("toolbar settings", () => {
+  it("keeps Fit Lines available after a numeric override", () => {
+    expect(lineSpacingOptionsFor(1.5, true).map((option) => option.value)).toEqual(["fit-lines", 1.5, 1.3, 1.55, 1.85, 2.15]);
+  });
+
   it("preserves the existing full and shortened defaults", () => {
     const preferences = readToolbarPreferences({ getItem: () => null });
 

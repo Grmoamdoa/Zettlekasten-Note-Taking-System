@@ -13,6 +13,7 @@
     "test:unit": "vitest run",
     "test:template-visual": "tsx scripts/render-template-analysis-overlays.ts",
     "generate:template-fixtures": "node scripts/generate-template-analysis-fixtures.mjs",
+    "generate:future-template-fixtures": "node scripts/generate-future-template-fixtures.mjs",
     "prepare:ai-workspace": "node scripts/prepare-ai-workspace.mjs",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next"
   },

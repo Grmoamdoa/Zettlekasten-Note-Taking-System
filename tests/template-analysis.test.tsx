@@ -120,6 +120,16 @@ async function openSystemNote(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("local template analysis", () => {
+  it("does not assign text boxes to PDF checkboxes, signatures, or choice widgets", async () => {
+    const fixture = twoPageDocument();
+    vi.stubGlobal("Worker", undefined);
+    fixture.pages[0].getAnnotations.mockResolvedValue([
+      { subtype: "Widget", fieldType: "Tx", fieldName: "Answer", rect: [10, 20, 110, 40], multiLine: false },
+      ...["Btn", "Sig", "Ch"].map((fieldType) => ({ subtype: "Widget", fieldType, fieldName: fieldType, rect: [10, 50, 110, 70], multiLine: false })),
+    ] as unknown as Awaited<ReturnType<typeof fixture.pages[0]["getAnnotations"]>>);
+    const result = await analyzePdfTemplate({ assetIdentity: "mixed-widgets", sourceUrl: "blob:widgets", page: 1 });
+    expect(result.suggestions.filter(s => s.origin === "pdf-form").map(s => s.field.name)).toEqual(["Answer"]);
+  });
   it("uses exact viewport transforms across two source pages and caches each page result", async () => {
     const fixture = twoPageDocument();
     vi.stubGlobal("Worker", undefined);
@@ -146,6 +156,27 @@ describe("local template analysis", () => {
     clearTemplateAnalysisCache("two-page-form");
     await analyzePdfTemplate({ assetIdentity: "two-page-form", sourceUrl: "blob:form", page: 1 });
     expect(fixture.firstRender).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads PDF.js text chunks through getReader without calling getTextContent", async () => {
+    const fixture = twoPageDocument();
+    vi.stubGlobal("Worker", undefined);
+    let chunk = 0;
+    const reader = {
+      read: vi.fn(async () => chunk++ === 0
+        ? { done: false, value: { items: [{ str: "Stream label", transform: [1, 0, 0, 1, 14, 86], width: 70 }] } }
+        : { done: true }),
+      releaseLock: vi.fn(),
+    };
+    const streamTextContent = vi.fn(() => ({ getReader: () => reader }));
+    Object.assign(fixture.pages[0], { streamTextContent });
+
+    await analyzePdfTemplate({ assetIdentity: "reader-stream", sourceUrl: "blob:reader-stream", page: 1 });
+
+    expect(streamTextContent).toHaveBeenCalledOnce();
+    expect(fixture.pages[0].getTextContent).not.toHaveBeenCalled();
+    expect(reader.read).toHaveBeenCalledTimes(2);
+    expect(reader.releaseLock).toHaveBeenCalledOnce();
   });
 
   it("reports worker progress, caches completed results, and terminates aborted work without caching it", async () => {
@@ -199,8 +230,6 @@ describe("local template analysis", () => {
 
     await user.upload(screen.getByLabelText("Notebook template file input"), new File(["png"], "cancelled.png", { type: "image/png" }));
     await user.click(await screen.findByRole("button", { name: /Suggest writing fields/ }));
-    expect(screen.getByRole("button", { name: /^Individual fields/ })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /^Text blocks/ }));
     const progress = await screen.findByRole("dialog", { name: /Reviewing source page 1 of 1/ });
     expect(document.querySelectorAll('[data-testid^="object-"]')).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "Cancel analysis" }));
@@ -219,7 +248,6 @@ describe("local template analysis", () => {
 
     await user.upload(screen.getByLabelText("Notebook template file input"), new File(["pdf"], "cancelled.pdf", { type: "application/pdf" }));
     await user.click(await screen.findByRole("button", { name: /Suggest writing fields/ }));
-    await user.click(screen.getByRole("button", { name: /^Individual fields/ }));
     const progress = await screen.findByRole("dialog", { name: /Reviewing source page 1 of 1/ });
     expect(document.querySelectorAll('[data-testid^="object-"]')).toHaveLength(0);
     await user.click(screen.getByRole("button", { name: "Cancel analysis" }));

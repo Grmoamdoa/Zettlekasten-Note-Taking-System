@@ -111,8 +111,10 @@ describe("real imported-template visual fixtures", () => {
     });
     const firstHourly = [...individual].sort((left, right) => left.field.rect.y - right.field.rect.y || left.field.rect.x - right.field.rect.x)[0];
     expect(baseline(blocks[0].field)).toBeCloseTo(baseline(firstHourly.field), 5);
-    expect((blocks[0].field.fontSize ?? 17) * (blocks[0].field.lineHeight ?? 1.6) * pixels.height / 1_060).toBeCloseTo(70, 1);
-    expect((blocks[2].field.fontSize ?? 17) * (blocks[2].field.lineHeight ?? 1.6) * pixels.height / 1_060).toBeCloseTo(69, 1);
+    expect(blocks.every((block) => block.field.lineSpacingMode === "fit-lines")).toBe(true);
+    expect(blocks.map((block) => block.field.fitLines?.lineCount)).toEqual([16, 16, 14]);
+    expect((blocks[0].field.fitLines!.pitch) * pixels.height / 1_060).toBeCloseTo(69.57, 1);
+    expect((blocks[2].field.fitLines!.pitch) * pixels.height / 1_060).toBeCloseTo(69.35, 1);
   });
 
   it("groups only stable repeated lanes on varied real templates", async () => {

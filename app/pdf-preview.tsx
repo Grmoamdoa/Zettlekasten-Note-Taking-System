@@ -14,6 +14,7 @@ type PdfPreviewProps = {
   page: number;
   onPageChange: (page: number) => void;
   onPageCount?: (count: number) => void;
+  onPageDimensions?: (dimensions: { width: number; height: number }) => void;
   label: string;
   presentation?: "object" | "template" | "viewer" | "peek";
 };
@@ -47,12 +48,13 @@ const resolvePdfDocumentSource = async (sourceUrl: string, signal: AbortSignal):
   }
 };
 
-export function PdfPreview({ sourceUrl, page, onPageChange, onPageCount, label, presentation = "object" }: PdfPreviewProps) {
+export function PdfPreview({ sourceUrl, page, onPageChange, onPageCount, onPageDimensions, label, presentation = "object" }: PdfPreviewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const canvasWrapRef = useRef<HTMLDivElement>(null);
   const passwordInputId = useId();
   const pageChangeRef = useRef(onPageChange);
   const pageCountRef = useRef(onPageCount);
+  const pageDimensionsRef = useRef(onPageDimensions);
   const passwordAttemptRef = useRef(0);
   const [pageCount, setPageCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -66,6 +68,7 @@ export function PdfPreview({ sourceUrl, page, onPageChange, onPageCount, label, 
 
   useEffect(() => { pageChangeRef.current = onPageChange; }, [onPageChange]);
   useEffect(() => { pageCountRef.current = onPageCount; }, [onPageCount]);
+  useEffect(() => { pageDimensionsRef.current = onPageDimensions; }, [onPageDimensions]);
 
   useEffect(() => {
     let cancelled = false;
@@ -103,6 +106,7 @@ export function PdfPreview({ sourceUrl, page, onPageChange, onPageCount, label, 
         const pdfPage = await document.getPage(safePage);
         if (cancelled) return;
         const viewport = pdfPage.getViewport({ scale: 1.35 });
+        pageDimensionsRef.current?.({ width: viewport.width, height: viewport.height });
         const canvas = canvasRef.current;
         if (!canvas) return;
         const context = canvas.getContext("2d", { alpha: false });

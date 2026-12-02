@@ -1,3 +1,322 @@
+## Tab indentation for bullet and numbered lists — 2026-10-29
+
+- [x] Add Tab to nest list rows and Shift+Tab to move them back out, retaining text, formatting, and caret position.
+- [x] Verify nested continuation, selections, saving, undo/redo, and normal Tab behavior outside lists.
+- [x] Publish only this list-editing fix over hosted version 55, preserving unrelated main-folder work and the public audience.
+
+Tab and Shift+Tab now change real list nesting, retaining caret/range and inline
+formatting. First-row indentation uses a markerless structural parent instead
+of a visible empty bullet. Nested list markers distinguish levels, Enter
+continues the active level, and Enter on an empty point moves it outward while
+preserving child points and numbered-list counters. Ordinary Tab navigation
+outside lists remains available.
+
+Chrome verified bullet and numbered nesting, continued typing, Shift+Tab,
+empty-point Enter behavior, and reload persistence in a fresh local notebook.
+The main folder passed 162 focused tests and TypeScript, followed by 75 focused
+checks and TypeScript after the final empty-row corrections. The clean release
+passed the production build, both rendered-page checks, all 405 tests in 34
+files, TypeScript, and lint (zero errors; six existing prototype warnings).
+Initial import/navigation test failures did not recur in isolated and full
+reruns; no unrelated source was changed.
+
+Published successfully as version 56 on 2026-10-29 at
+`https://lattice-connected-notes.jetbooster91.chatgpt.site`.
+Source commit: `e9591075e0008913c6af49f0b2b720b3a697b7a9`.
+Only list editing, its 30 added regression cases, and scoped plan records were
+published. No work remains for this fix; unrelated main-folder work remains
+uncommitted.
+
+## Two-stage Escape while editing text — 2026-10-28
+
+- [x] Hide the text box highlight and transform controls on the first Escape while preserving editing, caret, and history.
+- [x] Restore the highlight when clicking inside the same editor; retain full editing exit on the second Escape.
+- [x] Verify typing, caret/range preservation, re-highlighting, dialog priority, and notebook/canvas behavior.
+- [x] Publish only this refinement over hosted version 54, preserving unrelated main-folder edits and the public audience.
+
+The text box's visual highlight is now independent of its focused editor state.
+The first Escape leaves text editing active; the second uses the version 54
+caret/focus cleanup. A click, focus change, or complete selection reset restores
+normal box highlighting. Hidden highlights also override linked-box and dark
+theme styling. Escape dialog dismissal cannot restore stale editor focus.
+
+Chrome confirmed the two stages and click-to-rehighlight behavior in canvas and
+notebook views, including dark mode and a native text selection. The main folder
+passed 137 focused tests and TypeScript; the final 12 Escape regressions and
+TypeScript also passed after the theme/dialog hardening. The clean release
+passed the production build, both rendered-page checks, all 375 tests in 32
+files, TypeScript, and lint (zero errors; six existing prototype warnings).
+Published successfully as version 55 on 2026-10-28 at
+`https://lattice-connected-notes.jetbooster91.chatgpt.site`.
+Source commit: `cd385fa5b8fe711e3263603b05c384d324ed7c57`.
+Only the two-stage Escape refinement, its regression updates, and scoped plan
+records were published. No work remains for this refinement; unrelated
+main-folder work remains uncommitted.
+
+## Escape releases text editing and restores tool shortcuts — 2026-10-28
+
+- [x] Clear the browser caret/highlight and pending editor selection restore when Escape resets the page selection.
+- [x] Verify Escape → Escape → L in notebook and canvas modes, preserving text, saved edits, and undo.
+- [x] Publish only this fix over hosted version 53, preserving unrelated main-folder edits and the public audience.
+
+Escape now transfers focus to the active notebook page or canvas without
+scrolling, clears the browser selection, and cancels stale editor selection
+restoration. Deferred list caret updates stop after blur. Chrome acceptance
+confirmed Escape → Escape → L activates lasso from a caret and a text highlight
+without changing the text. Regression coverage also exercises continuous-page
+notebooks, link-dialog dismissal, saving, undo, and deliberate re-entry to editing.
+
+Validation: all 134 focused main-folder tests and TypeScript passed. The clean
+release copy passed the production build, both rendered-page checks, all 372
+tests in 32 files, TypeScript, and lint (zero errors; six existing prototype
+warnings).
+
+Published successfully as version 54 on 2026-10-28 at
+`https://lattice-connected-notes.jetbooster91.chatgpt.site`.
+Source commit: `ede56f1a848fe3c697700594ad96c669defd5c2e`.
+Only the Escape/focus fix, its nine regressions, and the scoped plan record were
+published. No work remains for this fix; unrelated main-folder work remains
+uncommitted.
+
+## Line-spacing overflow fix transfer and publication — 2026-09-18
+
+- [x] Transfer only the typography-triggered overflow measurement and its two regressions into this main folder, preserving unrelated edits.
+- [x] Main-folder focused tests and TypeScript pass; the clean hosted-source copy passes its production build, both rendered checks, 363 tests, TypeScript, and lint (zero errors, six existing warnings).
+- [x] Publish the fix without unrelated main-folder/worktree changes; preserve the existing public audience.
+
+The publication copy starts from hosted version 52 and includes only the
+line-spacing fix, its regressions, and this scoped completion record.
+
+Published successfully as version 53 at
+`https://lattice-connected-notes.jetbooster91.chatgpt.site` on 2026-09-18.
+Source commit: `d3f4029a31857808e66bd0662c69586f1664fa8a`.
+Unrelated main-folder edits remain uncommitted and were not published.
+
+## Writing layout workflow redesign (2026-09-08)
+
+- [x] Compare guided recipe, unified studio, and saved-layout library concepts.
+- [x] Reduce the editing workflow to Library → Design and review → Apply.
+- [x] Place automatic suggestion review inside Design instead of a separate tab.
+- [x] Generate and retain the Apply visualization with sample writing and scope.
+- [ ] Build and test the code-native interactive prototype.
+
+The original Library and Layout Studio concepts remain the visual references;
+their later flow variants were discarded after review because they were visually
+weaker. The retained Apply image is in
+`design-concepts/writing-layout-menu/simplified-flow/`. Apply shows temporary
+sample text, target-page scope, and impact counts; Design owns suggestion review,
+field editing, grouping, and Fit Lines.
+
+## Follow-up: general detection and measured line spacing (2026-09-07)
+
+User review found residual upward baseline drift, missing isolated label/sign-off
+rules, and adjacent writing rows left separate. Prior passing checks did not
+cover all these behaviors; the five fixtures are regression examples, not the
+limits of the implementation.
+
+- [x] Measure actual browser line advance and implement Fit Lines compensation.
+- [x] Detect isolated label and sign-off writing lines across size/layout variations.
+- [x] Group adjacent writing rows using section topology while preserving dense grids.
+- [x] Verify production auto-suggestion output and obtain Luna visual evidence.
+
+Safari was measured advancing 44px for requested 44.9176px leading, losing
+8.2584px over nine intervals. Fit Lines now measures used advance and corrects
+the editor scale, first baseline, and clip height. Numeric tests cover 100 lines,
+five page scales, and whole-pixel/fractional/exact browser advances.
+Detector version 8 selects paired rules and compact labels before isolated
+rules, including metadata near the page top. Wide split-column cells export
+internal writing-rule baselines; terminal panel borders remain excluded.
+
+Completed 2026-09-08: indexed baseline fitting preserves measured pitch when
+intermediate measurements are absent. Short terminal spaces are absorbed only
+when they do not contain their own measured line, without inventing text rows.
+Grid classification distinguishes measured writing lanes from compact cells;
+panel inset tolerances scale with image size. Native and resized regressions
+cover the reported Date/Location, sign-off, notes, and decision/owner sections,
+plus column-count, aspect, irregular-step, and shaded-panel variations.
+The final full run passed 476 tests in 44 files, build and two server checks.
+Luna's fresh Safari journal replay produced five auto-suggested fields and
+confirmed all ten entered lines aligned and visible. Separate post-fix browser
+checks covered zoom, explicit breaks, and wrapping. Updated geometry evidence:
+`outputs/template-universality/future-fixed/accuracy.md`.
+
+## Five-template repairs (2026-09-07)
+
+- [x] Let measured writing rules group independently of canonical height; keep tall grid cells separate.
+- [x] Repair overlapping inset-panel spans, outer boundary cells, and header handling.
+- [x] Choose readable automatic text color from the local background.
+- [x] Fix the inverse page-transform height calculation so the final Fit Lines row remains visible.
+- [x] Verify independent geometry expectations, typed visual results, and regression checks.
+
+Detector version 7 invalidates cached suggestions. The repaired corpus passes
+26 geometry/contrast/resampling checks and all eight permanent React workflow
+cases (including the five new PNGs), preserving saved colors and Fit Lines.
+Full validation passed 445 tests, build, server smoke checks, TypeScript and
+lint (zero errors; six existing prototype warnings). The subsequent five added
+workflow cases also passed. A post-fix native planner check kept the final
+written row visible. Public benchmark coverage remains 11/11, 9/9, 5/5.
+Evidence: `outputs/template-universality/future-fixed/accuracy.md`.
+
+## Five-template independent audit (2026-09-07)
+
+Three Luna Max subagents completed numeric geometry, source-resolution visual
+overlay, and React save/apply persistence checks. All five workflow cases passed,
+but none is an overall placement-accuracy pass. The previous six corpus checks
+were smoke tests, not proof of accurate field mapping.
+
+Evidence and root analysis: `outputs/template-universality/future-random-audit.md`.
+Remaining work: correct overlapping panel spans and missing boundary cells,
+exclude printed headings, choose readable text on dark backgrounds, and verify
+aspect-aware grouping with normalized/resampled inputs and live typed samples.
+Detector and template files were unchanged during this audit.
+
+## Active: Fit Lines for automatic ruled text boxes (2026-09-06)
+
+- [x] Diagnose cumulative lower-line drift with a full 26-line sample on the supplied planner.
+- [x] Persist a measured line grid and default grouped automatic writing boxes to Fit Lines.
+- [x] Add Fit Lines to line-spacing controls with a reversible numeric override.
+- [x] Preserve alignment across font-size changes, page proportions, reload, and layout application.
+- [x] Verify first, middle, and last lines through regression tests and direct browser inspection of the supplied planner (Luna Max was unavailable at the account usage cap).
+
+The previous two-line live samples did not establish full-box alignment. This
+follow-up explicitly checks lower rows and uses detected rule positions across
+the entire writing region instead of relying on a short sample.
+
+## Unified automatic field and text-block suggestions (2026-09-06)
+
+- [x] Replace the mandatory Individual fields / Text blocks choice with one Suggest fields flow, including template import.
+- [x] Automatically group compatible nearby rows while retaining isolated fields, explicit PDF widgets, and multiline panels.
+- [x] Prevent groups from crossing columns, distant gaps, or intervening fields and wider panels.
+- [x] Verify the supplied planner produces six mixed regions from 37 raw detections: two merged writing blocks, two heading-aware panels, and two Month/Date review fields.
+- [x] Complete fresh browser save/apply, typing, and reload acceptance for the combined flow.
+
+Luna Max generated and visually inspected the unified detection overlay at
+`outputs/template-universality/review/supplied-planner-unified-fields.png`.
+The four selected regions cover 26 To Do rows, seven Priorities rows, Notes,
+and Reminder; Month and Date remain separate review candidates. No manual
+field creation, positioning, or grouping is used to obtain this result.
+
+Fresh browser acceptance completed on 2026-09-06 in an isolated `localhost:3002`
+Page 3. The imported source page is 612 × 792 points (Letter dimensions despite
+the filename's A4 label). Importing the supplied planner through the unified `Suggest writing
+fields` flow produced six automatic mixed candidates: a 26-row To Do text block,
+a seven-row Priorities text block, heading-aware Notes and Reminder panel fields,
+and two 73% Month/Date review fields. The untouched default selected the four
+usable regions. Save/apply reported `4 fields added; 0 synchronized; 0
+protected.` Multiline samples were entered into both row blocks and both panels;
+all samples tracked the printed rows, the NOTES and REMINDER headings stayed
+clear above the first panel line, and no clipping was visible. A browser reload
+preserved the background, four fields, and every sample. No fields were added,
+resized, moved, or grouped manually.
+
+Combined verification passed the production build, 2/2 server-render smoke
+checks, 397/397 tests across 38 files, TypeScript, and ESLint (zero errors,
+six pre-existing navigation-trace prototype warnings).
+
+## Future template-analysis fixture corpus (2026-09-06)
+
+- [x] Generate five deterministic, varied background templates for future testing.
+- [x] Cover portrait, landscape, square, light, dark, ruled, boxed, columnar, and mixed-row layouts.
+- [x] Record source dimensions and aspect ratios in a manifest.
+- [x] Add a regression smoke suite proving every fixture analyzes and supports unified text-block suggestions.
+- [x] Correct day and weekday label centering against the actual grid cells after visual review.
+
+The fixtures live under `tests/fixtures/template-analysis/future-random/` and can
+be regenerated with `npm run generate:future-template-fixtures`. The focused
+corpus test passes all six cases. The post-fixture full gate passed the
+production build, 2/2 rendered smoke checks, and 409/409 tests across 40 files;
+TypeScript and `git diff --check` also passed. ESLint remains at zero errors with
+the same six pre-existing navigation-trace prototype warnings.
+
+## Active: broader automatic template field detection (2026-09-04)
+
+- [x] Evaluate independent authored variants and public online templates as page backgrounds.
+- [x] Correct general detection failures without template-specific branches.
+- [x] Verify Suggest fields, review/apply, geometry, and regression coverage.
+- [x] Record measured outcomes and remaining limits.
+- [x] Complete live in-app acceptance for a fresh landscape PNG background and verify proportional review/page geometry plus typed field rendering.
+- [x] Complete live in-app acceptance for portrait and nonstandard-ratio imported backgrounds.
+- [x] Keep PDF text extraction compatible with browsers that expose `ReadableStream.getReader()` without async iteration.
+- [x] Recover compound dashed rules and rounded writing panels without selecting capsule headers.
+- [x] Preserve printed panel headings with automatic top padding and invalidate cached detector results after geometry changes.
+
+Automated universality coverage completed on 2026-09-05. The detector now combines
+topology-aware line/cell extraction with conservative shaded-region suggestions,
+keeps PDF text widgets while excluding checkbox/signature/choice widgets, and
+retains isolated or shaded candidates as review-only when their semantics are
+ambiguous. The committed raster/PDF fixture suite and three independent public
+PDF pages are covered by focused regressions and a reproducible evaluator. The public
+benchmark reports 176 candidates for Vertex42 (175 selected by default,
+11/11 broad regions covered), 34 candidates for Adobe (30 selected, 9/9 broad
+regions covered), and 7 candidates for Cornell (2 selected, 5/5 broad regions
+covered). Coverage includes review-only
+shaded areas; it does not imply OCR-level semantic understanding. Borderless
+plain areas and isolated decorative rules still require review or manual layout.
+
+The post-detector public evaluator rerun on 2026-09-06 preserved those coverage
+figures: Vertex42 176 candidates with 11/11 broad regions, Adobe 34 with 9/9,
+and Cornell 7 with 5/5. This confirms the dashed-rule and rounded-panel changes
+did not regress the independent public layouts.
+
+The live landscape pass imported a 1584 × 1224 PNG, rendered the notebook page
+at 820 × 633.64, and rendered the writing-layout review surface at 410 ×
+316.82. It saved and applied 30 fields, accepted four typed samples, and
+preserved the ratio, fields, and text after reload. The remaining live checks
+completed on 2026-09-06 in a fresh local test notebook: portrait Cornell PNG
+1190 × 1685 rendered 639.6 × 905.65 at runtime and 410 × 580.54 in the
+designer; square authored PNG 1000 × 1000 rendered 639.6 × 639.6 and 410 ×
+410; portrait Cornell PDF rendered from a 1606 × 2273 canvas as 639.6 × 905.21.
+The runs saved/applied 2, 5, and 2 fields, typed multiline samples with no
+visible clipping, and preserved geometry, fields, backgrounds, and text after
+reload. The earlier locked-host result remains historical context in the
+aspect-ratio plan.
+
+The final gate after the designer transform passed `npm test`: production build,
+2/2 rendered smoke checks, and 384/384 Vitest tests across 36 files. `npx tsc
+--noEmit`, `git diff --check`, and ESLint also passed; ESLint reported zero
+errors and the same six pre-existing navigation-trace warnings.
+
+On 2026-09-06, PDF template analysis stopped calling PDF.js `getTextContent()`
+on ordinary pages because PDF.js implements that method with `for await` over a
+`ReadableStream`. It now consumes `streamTextContent()` through `getReader()`
+and releases the reader lock on completion or failure, cancels it on analysis
+abort, and preserves the `getTextContent()` path for pure XFA pages and legacy
+page doubles. Focused integration coverage exercises a multi-chunk reader-only
+stream and confirms the compatibility path is bypassed. Verification passed the production build,
+2/2 rendered smoke checks, 389/389 tests across 37 files, TypeScript, and
+ESLint (zero errors; six existing prototype warnings).
+
+Live PDF acceptance on 2026-09-06 used the supplied
+`White Grey Minimalist Simple To Do List Planner - A4.pdf` in an isolated
+`localhost:3002` notebook. Its actual source page is 612 × 792 points despite
+the A4 filename, so it shares the canonical 820 × 1060 ratio. Suggest fields
+produced 33 raster candidates; the untouched default accepted 31 (29 at 90%
+and two at 78%) and left two 73% header rules for review. Applying the saved
+layout added 31 fields, kept the NOTES and REMINDER cards background-only, and
+reload preserved the imported background, the layout, and typed samples
+`Call dentist` and `Ship draft`. The live screenshot records remaining limits:
+some capsule/header border rules were accepted and the first visible left
+dashed rows were uncovered, so arbitrary-template semantic accuracy still
+requires review.
+
+The post-fix raster harness on the same rendered planner image now returns 37
+geometric candidates: 26 To Do rows, 7 Priorities rows, 2 Month/Date fields,
+and the 2 rounded Notes/Reminder panels. Thirty-five are selected by default;
+the Month/Date rules remain review candidates. The capsule headings and panel
+border fragments are excluded. Multi-scale authored regressions cover the same
+compound dash pattern, rounded panels, and capsule-header exclusion. The raw
+37-candidate browser view was followed by the unified mixed-flow acceptance
+recorded at the top of this plan; that pass used the automatic four-region
+selection and confirmed panel heading clearance after reload.
+
+The detector cache version advanced to 5 on 2026-09-06. Newly recovered rounded
+panels retain their outer border geometry while measuring a printed heading band
+near the top and increasing only the field's top padding, so typed text begins
+below labels such as panel headings. Existing rectangular cells keep their
+pixel-exact geometry and typography behavior. An independent side-by-side
+rounded-panel fixture with different dimensions and corner radii verifies the
+same clearance rule.
+
 # Lattice V1 project plan
 
 ## Current work: continuous-scroll page formatting inheritance
@@ -1470,7 +1789,7 @@ of being clipped by the panel's right edge.
 - [x] Publish and deploy the verified local main only in a separate user-approved task
 
 Started on 2026-07-26 in
-`/Users/gregggeorge/Downloads/Zettlekasten Note Taking System-tweaks` on
+`.-tweaks` on
 `codex/tweaks-and-fine-tuning`, based on `main` at `b26b23d`. The worktree is
 isolated and produced the completed refinement batch: a generated References
 map with deterministic graph projection, bounded layout, filters, focus,
@@ -2621,3 +2940,14 @@ Completed on 2026-08-22. Releasing a held link now leaves its Focus Preview open
 - [x] Add interaction and rendered-style regressions and complete live visual and production verification
 
 Completed on 2026-08-22. Focus Preview now uses a 28×28 diagonal-resize icon button in the top-left header corner with a distinct hit target and clear hover, focus, and pressed feedback. The previous pair of one-pixel pseudo-element strokes is gone. In dark mode, every layer of the preview adopts the graphite application palette; native model-rendered note pages also receive dark page typography, templates, shapes, and attachment treatments, while bitmap and PDF previews retain their source appearance. Live browser review on an isolated local test origin confirmed the grip and complete dark preview visually. TypeScript, ESLint, the focused interaction and rendered-source checks, the production build, both server-render checks, and all 353 Vitest tests across 31 files passed. ESLint reports only the six pre-existing unused-variable warnings in the navigation-trace prototype.
+## Writing layout menu concepts (2026-09-08)
+
+- [x] Audit the current Design, Suggest, saved-layout, and Apply workflow.
+- [x] Generate three distinct menu and workflow concepts.
+- [x] Record the concepts, tradeoffs, shared rules, and recommendation.
+- [ ] Build and test the selected code-native interactive prototype.
+
+Recommendation: use the guided Layout Recipe for creation, compact Layout
+Library cards for saved layouts, and the Layout Studio shell for advanced
+editing. Concept images and full rationale are in
+`design-concepts/writing-layout-menu/README.md`.

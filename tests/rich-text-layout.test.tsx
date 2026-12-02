@@ -252,6 +252,19 @@ describe("rich text layout", () => {
     expect(editor).toHaveStyle({ overflow: "" });
   });
 
+  it("remeasures unchanged text when inherited line spacing changes", async () => {
+    const onHeightRequest = vi.fn();
+    const html = "<div>Ideas:</div><ul><li>A long wrapped idea</li><li><br></li></ul>";
+    const view = render(<RichTextBlock id="spacing" html={html} label="Spacing text" onChange={() => undefined} availableHeight={100} layoutKey="1.6" onHeightRequest={onHeightRequest} />);
+    const editor = screen.getByRole("textbox", { name: "Spacing text" });
+    Object.defineProperty(editor, "clientHeight", { configurable: true, value: 100 });
+    Object.defineProperty(editor, "scrollHeight", { configurable: true, value: 190 });
+    view.rerender(<RichTextBlock id="spacing" html={html} label="Spacing text" onChange={() => undefined} availableHeight={100} layoutKey="2" onHeightRequest={onHeightRequest} />);
+    await waitFor(() => expect(onHeightRequest).toHaveBeenCalledWith(192));
+    expect(editor.querySelectorAll("li")).toHaveLength(2);
+    expect(editor.textContent).toBe("Ideas:A long wrapped idea");
+  });
+
   it("keeps a generated wrap float from manufacturing overflow during linked-note navigation", () => {
     const onHeightRequest = vi.fn();
     const exclusions = [{ side: "left" as const, width: 70, top: 20, height: 50 }];

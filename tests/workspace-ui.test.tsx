@@ -499,6 +499,23 @@ describe("workspace interactions", () => {
     expect(document.querySelector<HTMLElement>(".canvas-world")?.style.transform).toContain("scale(1.25)");
   });
 
+  it("grows a text box when toolbar line spacing makes unchanged text overflow", async () => {
+    const user = userEvent.setup();
+    render(<Workspace />);
+    await openSystemNote(user);
+    const editor = screen.getAllByRole("textbox", { name: "body text block" })[0];
+    await user.click(editor);
+    const object = editor.closest<HTMLElement>(".note-block")!;
+    const originalHeight = Number.parseFloat(object.style.height);
+    const originalHtml = editor.innerHTML;
+    Object.defineProperty(editor, "clientHeight", { configurable: true, get: () => Number.parseFloat(object.style.height) });
+    Object.defineProperty(editor, "scrollHeight", { configurable: true, value: originalHeight + 120 });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Line spacing" }), "1.85");
+    await waitFor(() => expect(Number.parseFloat(object.style.height)).toBeGreaterThanOrEqual(originalHeight + 120));
+    expect(object.style.lineHeight).toBe("1.85");
+    expect(editor.innerHTML).toBe(originalHtml);
+  });
+
   it("consolidates workspace locations and clears selection state with Escape", async () => {
     const user = userEvent.setup();
     render(<Workspace />);
@@ -516,6 +533,9 @@ describe("workspace interactions", () => {
     const editor = within(object).getByRole("textbox", { name: "body text block" });
     await user.click(editor);
     expect(object).toHaveAttribute("data-text-box-state", "editing");
+    await user.keyboard("{Escape}");
+    expect(object).toHaveAttribute("data-text-box-highlighted", "false");
+    expect(editor).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(object).toHaveAttribute("data-text-box-state", "passive");
     expect(editor).not.toHaveFocus();

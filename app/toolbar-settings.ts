@@ -47,7 +47,10 @@ export const LINE_SPACING_PRESETS = [
   { label: "Airy", value: 2.15 },
 ] as const;
 
-export const lineSpacingOptionsFor = (currentValue: number) => [
+export type LineSpacingValue = number | "fit-lines";
+
+export const lineSpacingOptionsFor = (currentValue: number, fitLines = false): Array<{ label: string; value: LineSpacingValue }> => [
+  ...(fitLines ? [{ label: "Fit Lines", value: "fit-lines" as const }] : []),
   ...(LINE_SPACING_PRESETS.some((preset) => preset.value === currentValue) ? [] : [{ label: `Custom · ${currentValue}`, value: currentValue }]),
   ...LINE_SPACING_PRESETS,
 ];

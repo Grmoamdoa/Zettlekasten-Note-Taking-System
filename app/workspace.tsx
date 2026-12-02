@@ -35,7 +35,8 @@ import { alignGeometry, distributeGeometry, equalizeGeometry, repeatGeometry } f
 import { builtInTemplateGuides, deleteTemplateLayout, detachOrRemoveMissingLayoutFields, fieldsForPage, layoutMatchesPage, layoutSynchronizationConflicts, TemplateFieldDefinition, TemplateGuide } from "./template-layout-model";
 import { applyTemplateLayout, instantiateLayoutsForNewPage, saveTemplateLayout, TemplateLayout } from "./template-layout-model";
 import { TemplateLayoutDesigner, TemplateLayoutDraft } from "./template-layout-designer";
-import { analyzeImageTemplate, analyzePdfTemplate, FieldSuggestion, formatFieldSuggestions, SuggestionFormat } from "./template-analysis";
+import { analyzeImageTemplate, analyzePdfTemplate, FieldSuggestion } from "./template-analysis";
+import { formatUnifiedFieldSuggestions } from "./template-suggestion-layout";
 import { PathWeaveDialog } from "./path-weave-dialog";
 import { ActiveProjectTrace, appendProjectTrace, repairProjectTrace, seedTraceFromOrigin, TraceNavigation, traceNavigationForFile, updateCurrentTraceStation } from "./navigation-trace-model";
 import { centeredNavigationCollides, constrainNavigationAroundSheet } from "./navigation-chrome-geometry";
@@ -52,6 +53,8 @@ import {
 } from "./toolbar-settings";
 import { readWorkspaceLocation, writeWorkspaceLocation } from "./workspace-location";
 import { primitiveArrowHeadPath, primitiveArrowPath, primitiveArrowVisiblePath, reframeArrowControl, type ArrowControlName } from "./shape-geometry";
+import { pageContentScaleY, pageDimensions, pageDimensionMetadata } from "./page-geometry";
+import { fitLinesRenderMetrics } from "./fit-lines";
 
 const shortDateFormatter = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "numeric", day: "numeric", timeZone: "UTC" });
 const dateTimeFormatter = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC" });
@@ -102,11 +105,11 @@ type PendingMaterialImport = {
   files: File[];
   source: "dashboard" | "note";
   kind: "material" | "template";
-  templateStep?: "choices" | "saved-layout" | "suggest-format";
+  templateStep?: "choices" | "saved-layout";
   layoutId?: string;
   layoutScope?: "current" | "all";
 };
-type TemplateImportOptions = { asTemplate?: boolean; savedLayoutId?: string; layoutScope?: "current" | "all"; analyze?: boolean; suggestionFormat?: SuggestionFormat };
+type TemplateImportOptions = { asTemplate?: boolean; savedLayoutId?: string; layoutScope?: "current" | "all"; analyze?: boolean };
 type PdfViewerState = { assetId: string; name: string; page: number; fileId?: string };
 type ImageViewerState = { assetId: string; name: string; fileId?: string };
 type PdfLinkDestination = { ref: ObjectRef; label: string; assetId: string; page: number; pageCount?: number };
@@ -129,6 +132,39 @@ type FormatState = {
   fontSize?: number;
 };
 type EditorRange = { editorId: string; range: Range };
+
+const readImageDimensions = async (file: File): Promise<{ width: number; height: number } | undefined> => {
+  if (typeof createImageBitmap === "function") {
+    try {
+      const bitmap = await Promise.race([
+        createImageBitmap(file),
+        new Promise<undefined>((resolve) => window.setTimeout(() => resolve(undefined), 250)),
+      ]);
+      if (!bitmap) throw new Error("Image decode timed out");
+      const dimensions = { width: bitmap.width, height: bitmap.height };
+      bitmap.close();
+      return dimensions;
+    } catch {
+      // Fall through to the HTML image path for browsers without bitmap decode support.
+    }
+  }
+  if (typeof Image === "undefined") return undefined;
+  const url = URL.createObjectURL(file);
+  try {
+    const dimensions = await Promise.race([
+      new Promise<{ width: number; height: number } | undefined>((resolve) => {
+      const image = new Image();
+      image.onload = () => resolve(image.naturalWidth && image.naturalHeight ? { width: image.naturalWidth, height: image.naturalHeight } : undefined);
+      image.onerror = () => resolve(undefined);
+      image.src = url;
+      }),
+      new Promise<undefined>((resolve) => window.setTimeout(() => resolve(undefined), 250)),
+    ]);
+    return dimensions;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+};
 
 function ExplorerConnectionsMenu({ name, connections, onClose, onRepair, onOpen, onUnlink }: {
   name: string;
@@ -282,6 +318,29 @@ const fontStack = (font: string) => font === "Monospace"
       : "var(--font-geist-sans), Inter, sans-serif";
 
 const defaultBlockFontSize = (kind: TextBlock["kind"]) => kind === "title" ? 54 : kind === "body" ? 24 : 17;
+
+const textBlockRenderMetrics = (block: TextBlock, note: Note, page: Page, pageScaleYOverride?: number) => {
+  const fontFamily = block.fontFamily ?? note.font;
+  const resolvedFontFamily = fontStack(fontFamily);
+  const fontSize = block.fontSize ?? defaultBlockFontSize(block.kind);
+  const pageScaleY = pageScaleYOverride ?? pageContentScaleY(page);
+  if (block.lineSpacingMode === "fit-lines" && block.fitLines) {
+    const fitted = fitLinesRenderMetrics({ fitLines: block.fitLines, fontFamily: resolvedFontFamily, fontSize, pageScaleY });
+    return { fontFamily, fontSize, lineHeight: fitted.lineHeight, lineHeightPx: fitted.lineHeightPx, editorScaleY: fitted.editorScaleY, paddingTop: fitted.paddingTop, translateY: fitted.translateY, requiredHeight: fitted.requiredHeight, baselineOffset: fitted.baselineOffset };
+  }
+  const lineHeight = block.lineHeight ?? note.lineHeight;
+  return {
+    fontFamily,
+    fontSize: block.fontSize,
+    lineHeight,
+    lineHeightPx: undefined,
+    editorScaleY: 1,
+    paddingTop: block.padding?.top ?? 8,
+    translateY: 0,
+    requiredHeight: block.height,
+    baselineOffset: renderedFirstLineBaselineOffset({ fontFamily: resolvedFontFamily, fontSize, lineHeight, paddingTop: block.padding?.top ?? 8 }),
+  };
+};
 
 // The filmstrip uses a tighter reveal radius and a deliberately smaller hide
 // radius so a near miss does not pop it open, while leaving it does not require
@@ -691,6 +750,7 @@ export function Workspace() {
   const [selectedTextIds, setSelectedTextIds] = useState<string[]>([]);
   const [activeEditorId, setActiveEditorId] = useState<string | null>(null);
   const [focusedEditorId, setFocusedEditorId] = useState<string | null>(null);
+  const [hiddenEditorFrameId, setHiddenEditorFrameId] = useState<string | null>(null);
   const [fontSizeDraft, setFontSizeDraft] = useState<string | null>(null);
   const [editorSelectionRestore, setEditorSelectionRestore] = useState<{ id: string; start: number; end: number; version: number; focus: boolean } | null>(null);
   const [highlightedId, setHighlightedId] = useState<string | undefined>();
@@ -758,8 +818,7 @@ export function Workspace() {
   const [noteDraft, setNoteDraft] = useState<NoteDraft | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [pendingMaterialImport, setPendingMaterialImport] = useState<PendingMaterialImport | null>(null);
-  const [queuedTemplateAnalysis, setQueuedTemplateAnalysis] = useState<{ templateId: string; format: SuggestionFormat } | null>(null);
-  const [suggestionFormatDialogOpen, setSuggestionFormatDialogOpen] = useState(false);
+  const [queuedTemplateAnalysis, setQueuedTemplateAnalysis] = useState<{ templateId: string } | null>(null);
   const [layoutDesigner, setLayoutDesigner] = useState<{ layout?: TemplateLayout; suggestionsBySourcePage?: Record<number, FieldSuggestion[]>; guidesBySourcePage?: Record<number, TemplateGuide[]> } | null>(null);
   const [templateAnalysis, setTemplateAnalysis] = useState<{ progress: number; completed: number; total: number; controller: AbortController } | null>(null);
   const [layoutApplyDialog, setLayoutApplyDialog] = useState<LayoutApplyDialog | null>(null);
@@ -789,7 +848,7 @@ export function Workspace() {
   const [continuousPagePullNoteId, setContinuousPagePullNoteId] = useState<string | null>(null);
   const interactionStart = useRef<WorkspaceDocument | null>(null);
   const [interactionStartSnapshot, setInteractionStartSnapshot] = useState<WorkspaceDocument | null>(null);
-  const suggestWritingFieldsRef = useRef<(format?: SuggestionFormat) => Promise<void>>(() => Promise.resolve());
+  const suggestWritingFieldsRef = useRef<() => Promise<void>>(() => Promise.resolve());
   const lassoStart = useRef<LassoPoint | null>(null);
   const activeEditorRef = useRef<HTMLDivElement | null>(null);
   const fontSizeLiveValueRef = useRef<number | null>(null);
@@ -1716,10 +1775,12 @@ export function Workspace() {
     }
     const rect = stageRef.current?.getBoundingClientRect();
     if (!rect) return { x: 0, y: 0 };
-    return { x: ((clientX - rect.left) / rect.width) * 820, y: ((clientY - rect.top) / rect.height) * 1060 };
-  }, [activeNote]);
+    const dimensions = pageDimensions(activePage);
+    return { x: ((clientX - rect.left) / rect.width) * dimensions.width, y: ((clientY - rect.top) / rect.height) * dimensions.height / pageContentScaleY(activePage) };
+  }, [activeNote, activePage]);
 
   const selectTextBlock = useCallback((ref: SelectedObject, extend = false) => {
+    setHiddenEditorFrameId(null);
     if (activeEditorRef.current && activeEditorRef.current.dataset.editorId !== ref.id) {
       activeEditorRef.current = null;
       formattingRangeRef.current = null;
@@ -1752,14 +1813,14 @@ export function Workspace() {
     const excluded = new Set(excludingIds);
     const objectGuides = objectSnapGuides(activePage.blocks.filter((block) => !excluded.has(block.id)).map((block) => ({
       ...block,
-      baseline: block.y + renderedFirstLineBaselineOffset({ fontFamily: block.fontFamily ?? activeNote.font, fontSize: block.fontSize ?? defaultBlockFontSize(block.kind), lineHeight: block.lineHeight ?? activeNote.lineHeight, paddingTop: block.padding?.top ?? 8 }),
+      baseline: block.y + textBlockRenderMetrics(block, activeNote, activePage).baselineOffset,
     })));
     return [...base, ...builtIn, ...saved, ...objectGuides];
-  }, [activeNote.font, activeNote.lineHeight, activePage, workspace.templateLayouts]);
+  }, [activeNote, activePage, workspace.templateLayouts]);
 
   const snapTransform = useCallback((rect: Transform, options: { excludingIds?: readonly string[]; guides?: readonly SnapGuide[]; bypass?: boolean; axes?: readonly ("x" | "y")[]; baselineOffset?: number } = {}) => {
     const styleBlock = selected?.kind === "text" || selected?.kind === "shape" ? activePage.blocks.find((block) => block.id === selected.id) : undefined;
-    const baselineOffset = renderedFirstLineBaselineOffset({ fontFamily: styleBlock?.fontFamily ?? activeNote.font, fontSize: styleBlock?.fontSize ?? 17, lineHeight: styleBlock?.lineHeight ?? activeNote.lineHeight, paddingTop: styleBlock?.padding?.top ?? 8 });
+    const baselineOffset = styleBlock ? textBlockRenderMetrics(styleBlock, activeNote, activePage).baselineOffset : renderedFirstLineBaselineOffset({ fontFamily: activeNote.font, fontSize: 17, lineHeight: activeNote.lineHeight, paddingTop: 8 });
     const result = resolveSnap(rect, options.guides ?? precisionGuides(options.excludingIds), {
       zoom: activeNote.mode === "canvas" ? activeNote.canvas.zoom : notebookZoom / 100,
       enabled: !options.bypass,
@@ -1768,7 +1829,7 @@ export function Workspace() {
     });
     setActiveSnapGuides(result.guides);
     return result.rect;
-  }, [activeNote, activePage.blocks, notebookZoom, precisionGuides, selected]);
+  }, [activeNote, activePage, notebookZoom, precisionGuides, selected]);
 
   const updateSelectedTransform = useCallback((ref: SelectedObject, transform: Partial<Transform>, record = false, textOverflow?: TextBlock["overflow"], preserveSize = false) => {
     updatePage((page) => {
@@ -1807,7 +1868,8 @@ export function Workspace() {
     surfacePointerCaptureRef.current = event.currentTarget as HTMLElement;
     const textIds = (ref.kind === "text" || ref.kind === "shape") && selectedTextIds.includes(ref.id) ? selectedTextIds : [ref.id];
     const originals = new Map(activePage.blocks.filter((block) => textIds.includes(block.id)).map((block) => [block.id, { x: block.x, y: block.y, width: block.width, height: block.height, rotation: block.rotation }]));
-    const baselineOffset = renderedFirstLineBaselineOffset({ fontFamily: (ref.kind === "text" || ref.kind === "shape" ? activePage.blocks.find((block) => block.id === ref.id)?.fontFamily : undefined) ?? activeNote.font, fontSize: (ref.kind === "text" || ref.kind === "shape" ? activePage.blocks.find((block) => block.id === ref.id)?.fontSize : undefined) ?? 17, lineHeight: (ref.kind === "text" || ref.kind === "shape" ? activePage.blocks.find((block) => block.id === ref.id)?.lineHeight : undefined) ?? activeNote.lineHeight, paddingTop: (ref.kind === "text" || ref.kind === "shape" ? activePage.blocks.find((block) => block.id === ref.id)?.padding?.top : undefined) ?? 8 });
+    const styleBlock = ref.kind === "text" || ref.kind === "shape" ? activePage.blocks.find((block) => block.id === ref.id) : undefined;
+    const baselineOffset = styleBlock ? textBlockRenderMetrics(styleBlock, activeNote, activePage).baselineOffset : renderedFirstLineBaselineOffset({ fontFamily: activeNote.font, fontSize: 17, lineHeight: activeNote.lineHeight, paddingTop: 8 });
     const gesture = { ref, action, start: toWorld(event.clientX, event.clientY), original: { ...original }, originals, textIds, guides: precisionGuides(textIds), baselineOffset };
     // Keep the gesture available synchronously. Safari can deliver the first
     // captured move before React has committed the state update that mounted
@@ -2239,10 +2301,12 @@ export function Workspace() {
   };
 
   const clearCanvasSelection = useCallback(() => {
+    setHiddenEditorFrameId(null);
     setSelected(undefined);
     setSelectedTextIds([]);
     setActiveEditorId(null);
     setFocusedEditorId(null);
+    setEditorSelectionRestore(null);
     setFormatState(emptyFormatState());
     activeEditorRef.current = null;
     formattingRangeRef.current = null;
@@ -2630,10 +2694,27 @@ export function Workspace() {
           return;
         }
         const restoreTraceFocus = navigationTraceOpen;
+        const editor = activeEditorRef.current;
+        if (editor && document.activeElement === editor && !linkDraft && !navigationTraceOpen && !linkPeek && !workspaceMenuOpen) {
+          if (event.isComposing) return;
+          event.preventDefault();
+          if (event.repeat) return;
+          const editorId = editor.dataset.editorId;
+          if (editorId && hiddenEditorFrameId !== editorId) {
+            // Hide the box controls without disturbing the caret or edit history.
+            setHiddenEditorFrameId(editorId);
+            return;
+          }
+        }
+        event.preventDefault();
         if (navigationTraceOpen) setNavigationTraceOpen(false);
         if (linkPeek) { setLinkPeek(null); suppressNextLinkActivationRef.current = false; }
+        previousFocusRef.current = null;
         closeLinkDialog(); setWorkspaceMenuOpen(false); setTool("select"); clearCanvasSelection();
         if (restoreTraceFocus) navigationTraceButtonRef.current?.focus();
+        else (stageRef.current ?? canvasAreaRef.current)?.focus({ preventScroll: true });
+        // Blurring alone can leave the browser's caret/highlight in an editor.
+        window.getSelection()?.removeAllRanges();
         return;
       }
       if (editing) return;
@@ -2679,7 +2760,7 @@ export function Workspace() {
     window.addEventListener("keydown", keydown);
     window.addEventListener("keyup", keyup);
     return () => { window.removeEventListener("keydown", keydown); window.removeEventListener("keyup", keyup); };
-  }, [activeNote.mode, activePage, applicationSettingsOpen, clearCanvasSelection, clearWorkspaceDialogOpen, closeApplicationSettings, closeLinkDialog, deleteSelected, linkPeek, moveNavigationHistory, navigationTraceOpen, openLinkDialog, redo, runFormat, selected, selectedTextIds, undo, updatePage, updateSelectedTransform, workspaceResetting]);
+  }, [activeNote.mode, activePage, applicationSettingsOpen, clearCanvasSelection, clearWorkspaceDialogOpen, closeApplicationSettings, closeLinkDialog, deleteSelected, hiddenEditorFrameId, linkDraft, linkPeek, moveNavigationHistory, navigationTraceOpen, openLinkDialog, redo, runFormat, selected, selectedTextIds, undo, updatePage, updateSelectedTransform, workspaceMenuOpen, workspaceResetting]);
 
   const enqueueMaterialImport = (work: () => Promise<void>) => {
     const queued = materialImportQueueRef.current.then(work, work);
@@ -2701,6 +2782,7 @@ export function Workspace() {
         return;
       }
       const templateMime: NotebookTemplate["mime"] = file.type;
+      const sourceDimensions = templateMime === "image/png" ? await readImageDimensions(file) : undefined;
       const fileId = createId("file");
       const templateId = createId("template");
       const added = addNotebookTemplate({
@@ -2708,7 +2790,7 @@ export function Workspace() {
           id: fileId, folderId: getDefaultFolderId(workspace, "imported-material"), assetId, name: file.name,
           mime: templateMime, size: metadata.size, updatedAt: new Date().toISOString(), noteId: activeNote.id, pageId: activePage.id,
         }],
-      }, { id: templateId, assetId, fileId, name: file.name, mime: templateMime });
+      }, { id: templateId, assetId, fileId, name: file.name, mime: templateMime, ...pageDimensionMetadata(sourceDimensions) });
       let importedWorkspace: WorkspaceDocument = {
         ...added.workspace,
         notes: added.workspace.notes.map((note) => note.id === activeNote.id ? applyNotebookTemplate(note, added.template, activePage.id) : note),
@@ -2740,7 +2822,7 @@ export function Workspace() {
       }
       applyWorkspace(() => importedWorkspace);
       setSelected(undefined);
-      if (templateOptions.analyze) setQueuedTemplateAnalysis({ templateId: added.template.id, format: templateOptions.suggestionFormat ?? "individual" });
+      if (templateOptions.analyze) setQueuedTemplateAnalysis({ templateId: added.template.id });
       setToast(templateOptions.savedLayoutId ? `${appliedFields} writing field${appliedFields === 1 ? "" : "s"} applied from an adapted local layout` : file.type === "application/pdf" ? "PDF set as a notebook template (background only)" : "PNG set as a notebook template (background only)");
       return;
     }
@@ -3012,7 +3094,6 @@ export function Workspace() {
       setHelpOpen(false);
       setPendingMaterialImport(null);
       setQueuedTemplateAnalysis(null);
-      setSuggestionFormatDialogOpen(false);
       templateAnalysis?.controller.abort();
       setTemplateAnalysis(null);
       setLayoutDesigner(null);
@@ -3753,18 +3834,23 @@ export function Workspace() {
   ) : null;
 
   const renderStaticPageObjects = (page: Page, note: Note = activeNote, renderPdfMaterial = false) => (
-    <>
+    <div className="page-coordinate-space" style={{ ["--content-scale-y" as string]: pageContentScaleY(page) } as CSSProperties}>
       <svg className="continuous-page-ink" viewBox="0 0 820 1060" aria-hidden="true">
         {page.strokes.map((stroke) => <polyline key={stroke.id} points={stroke.points.map((point) => `${point.x},${point.y}`).join(" ")} fill="none" stroke={stroke.color} strokeWidth={stroke.size} strokeLinecap="round" strokeLinejoin="round" />)}
       </svg>
-      {page.blocks.map((block) => <div
-        key={block.id}
-        className={`note-object note-block continuous-page-object kind-${block.kind} ${block.shapeType ? `primitive-shape primitive-shape-${block.shapeType}` : ""}`}
-        data-text-box-state="passive"
-        style={{ left: block.x, top: block.y, width: block.width, height: block.height, transform: `rotate(${block.rotation}deg)`, fontFamily: fontStack(block.fontFamily ?? note.font), fontSize: block.fontSize, lineHeight: block.lineHeight ?? note.lineHeight, color: block.color, textAlign: block.textAlign, paddingTop: block.padding?.top, paddingRight: block.padding?.right, paddingBottom: block.padding?.bottom, paddingLeft: block.padding?.left } as CSSProperties}
-      >
-        {block.shapeType ? <div className={`shape-primitive shape-primitive-${block.shapeType}`}><PrimitiveShapeSvg shapeType={block.shapeType} arrow={block.arrow} width={block.width} height={block.height} /></div> : <div className="rich-editor" dangerouslySetInnerHTML={{ __html: renderDurableTextLinks(block.html, block.id, workspace.links) }} />}
-      </div>)}
+      {page.blocks.map((block) => {
+        const metrics = textBlockRenderMetrics(block, note, page);
+        const compactTextBox = block.type === "text" && !block.templateField && !block.padding && block.height <= 48;
+        const renderedHeight = Math.max(block.height, metrics.requiredHeight);
+        return <div
+          key={block.id}
+          className={`note-object note-block continuous-page-object kind-${block.kind} ${block.shapeType ? `primitive-shape primitive-shape-${block.shapeType}` : ""} ${block.lineSpacingMode === "fit-lines" ? "fit-lines-text-block" : ""}`}
+          data-text-box-state="passive"
+          style={{ left: block.x, top: block.y, width: block.width, height: renderedHeight, transform: `rotate(${block.rotation}deg)`, fontFamily: fontStack(metrics.fontFamily), fontSize: metrics.fontSize, lineHeight: metrics.lineHeightPx !== undefined ? `${metrics.lineHeightPx}px` : metrics.lineHeight, color: block.color, textAlign: block.textAlign, "--field-padding-top": `${block.templateField || block.padding ? metrics.paddingTop : (compactTextBox ? 4 : 8)}px`, "--field-padding-right": `${block.padding?.right ?? (compactTextBox ? 6 : 10)}px`, "--field-padding-bottom": `${block.padding?.bottom ?? (compactTextBox ? 4 : 8)}px`, "--field-padding-left": `${block.padding?.left ?? (compactTextBox ? 6 : 10)}px`, "--fit-lines-translate-y": `${metrics.translateY}px`, "--fit-lines-scale-y": metrics.editorScaleY, "--field-overflow": block.overflow ?? "grow", "--field-vertical-align": block.verticalAlign === "middle" ? "center" : block.verticalAlign === "bottom" ? "flex-end" : "flex-start" } as CSSProperties}
+        >
+          {block.shapeType ? <div className={`shape-primitive shape-primitive-${block.shapeType}`}><PrimitiveShapeSvg shapeType={block.shapeType} arrow={block.arrow} width={block.width} height={block.height} /></div> : <div className="rich-editor" dangerouslySetInnerHTML={{ __html: renderDurableTextLinks(block.html, block.id, workspace.links) }} />}
+        </div>;
+      })}
       {page.attachments.map((attachment) => <div
         key={attachment.id}
         className="note-object attachment-card continuous-page-attachment"
@@ -3782,10 +3868,10 @@ export function Workspace() {
         const points = regionPoints(region);
         return <svg key={region.id} className="continuous-page-region" style={{ left: region.x, top: region.y, width: region.width, height: region.height }} viewBox={`0 0 ${region.width} ${region.height}`} aria-hidden="true"><polygon points={points.map((point) => `${point.x - region.x},${point.y - region.y}`).join(" ")} /></svg>;
       })}
-    </>
+    </div>
   );
 
-  const renderPageObjects = () => (
+  const renderPageObjects = (pageScaleYOverride = activeNote.mode === "notebook" ? pageContentScaleY(activePage) : 1) => (
     <>
       <DrawingLayer strokes={activePage.strokes} links={workspace.links} highlightedId={highlightedId} deleteMode={tool === "delete"} onDelete={(id) => deleteObject({ kind: "stroke", id, noteId: activeNote.id, pageId: activePage.id })} onLinkActivate={activateLink} onLinkPressStart={beginLinkPress} onLinkPressEnd={endLinkPress} onLinkPreview={previewLink} />
       {activePage.blocks.map((block) => {
@@ -3793,18 +3879,22 @@ export function Workspace() {
         const sourceLink = workspace.links.find((link) => link.source.id === block.id && !link.broken);
         const linkedPrimitive = !!sourceLink && !!block.shapeType;
         const renderedBlockHtml = renderDurableTextLinks(block.html, block.id, workspace.links);
-        const baselineOffset = renderedFirstLineBaselineOffset({ fontFamily: block.fontFamily ?? activeNote.font, fontSize: block.fontSize ?? defaultBlockFontSize(block.kind), lineHeight: block.lineHeight ?? activeNote.lineHeight, paddingTop: block.padding?.top ?? 8 });
+        const metrics = textBlockRenderMetrics(block, activeNote, activePage, pageScaleYOverride);
+        const baselineOffset = metrics.baselineOffset;
+        const renderedHeight = Math.max(block.height, metrics.requiredHeight);
         const controlStyle = notebookControlStyle(block, activeNote.mode === "notebook");
         const textBoxState = focusedEditorId === block.id ? "editing" : selected?.id === block.id || selectedTextIds.includes(block.id) ? "selected" : "passive";
+        const textBoxHighlighted = textBoxState !== "passive" && hiddenEditorFrameId !== block.id;
         const compactTextBox = block.type === "text" && !block.templateField && !block.padding && block.height <= 48;
         return (
           <div
             data-testid={`object-${block.id}`}
             data-text-box-state={textBoxState}
-            className={`note-object note-block kind-${block.kind} ${block.shapeType ? `primitive-shape primitive-shape-${block.shapeType}` : ""} ${block.templateField ? "template-field-block" : ""} ${compactTextBox ? "compact-text-block" : ""} ${sourceLink ? "linked-object" : ""} ${selected?.id === block.id ? "selected" : ""} ${selectedTextIds.includes(block.id) ? "multi-selected" : ""} ${highlightedId === block.id ? "highlighted" : ""}`}
+            data-text-box-highlighted={textBoxHighlighted ? "true" : "false"}
+            className={`note-object note-block kind-${block.kind} ${block.shapeType ? `primitive-shape primitive-shape-${block.shapeType}` : ""} ${block.templateField ? "template-field-block" : ""} ${block.lineSpacingMode === "fit-lines" ? "fit-lines-text-block" : ""} ${compactTextBox ? "compact-text-block" : ""} ${sourceLink ? "linked-object" : ""} ${selected?.id === block.id ? "selected" : ""} ${selectedTextIds.includes(block.id) ? "multi-selected" : ""} ${highlightedId === block.id ? "highlighted" : ""}`}
             {...(linkedPrimitive ? { role: "link", tabIndex: 0, "aria-label": `Open linked object: ${sourceLink.label}` } : {})}
             key={block.id}
-            style={{ left: block.x, top: block.y, width: block.width, height: block.height, minHeight: block.templateField ? block.height : undefined, transform: `rotate(${block.rotation}deg)`, fontFamily: fontStack(block.fontFamily ?? activeNote.font), fontSize: block.fontSize, lineHeight: block.lineHeight ?? activeNote.lineHeight, color: block.color, textAlign: block.textAlign, "--field-padding-top": `${block.padding?.top ?? (compactTextBox ? 4 : 8)}px`, "--field-padding-right": `${block.padding?.right ?? (compactTextBox ? 6 : 10)}px`, "--field-padding-bottom": `${block.padding?.bottom ?? (compactTextBox ? 4 : 8)}px`, "--field-padding-left": `${block.padding?.left ?? (compactTextBox ? 6 : 10)}px`, "--field-overflow": block.overflow ?? "grow", "--field-vertical-align": block.verticalAlign === "middle" ? "center" : block.verticalAlign === "bottom" ? "flex-end" : "flex-start", ...controlStyle } as CSSProperties}
+            style={{ left: block.x, top: block.y, width: block.width, height: renderedHeight, minHeight: block.templateField ? renderedHeight : undefined, transform: `rotate(${block.rotation}deg)`, fontFamily: fontStack(metrics.fontFamily), fontSize: metrics.fontSize, lineHeight: metrics.lineHeightPx !== undefined ? `${metrics.lineHeightPx}px` : metrics.lineHeight, color: block.color, textAlign: block.textAlign, "--field-padding-top": `${block.templateField || block.padding ? metrics.paddingTop : (compactTextBox ? 4 : 8)}px`, "--field-padding-right": `${block.padding?.right ?? (compactTextBox ? 6 : 10)}px`, "--field-padding-bottom": `${block.padding?.bottom ?? (compactTextBox ? 4 : 8)}px`, "--field-padding-left": `${block.padding?.left ?? (compactTextBox ? 6 : 10)}px`, "--fit-lines-translate-y": `${metrics.translateY}px`, "--fit-lines-scale-y": metrics.editorScaleY, "--field-overflow": block.overflow ?? "grow", "--field-vertical-align": block.verticalAlign === "middle" ? "center" : block.verticalAlign === "bottom" ? "flex-end" : "flex-start", ...controlStyle } as CSSProperties}
             onPointerDownCapture={(event) => { if (tool === "delete") { event.preventDefault(); event.stopPropagation(); deleteObject(ref); } }}
             onPointerDown={(event) => {
               if (["lasso", "draw", "text", "shape"].includes(tool)) return;
@@ -3837,7 +3927,7 @@ export function Workspace() {
               onArrowStrokePointerDown={(event) => startArrowStrokePull(event, ref)}
             /> : <>
               <i className="first-line-baseline-marker" aria-hidden="true" data-first-line-baseline={block.y + baselineOffset} style={{ top: baselineOffset }} />
-              {textBoxState !== "passive" && <div className="text-block-frame" aria-hidden="true">
+              {textBoxHighlighted && <div className="text-block-frame" aria-hidden="true">
                 <span className="text-block-frame-edge top" onPointerDown={(event) => startTransform(event, ref, "move")} />
                 <span className="text-block-frame-edge right" onPointerDown={(event) => startTransform(event, ref, "move")} />
                 <span className="text-block-frame-edge bottom" onPointerDown={(event) => startTransform(event, ref, "move")} />
@@ -3847,6 +3937,7 @@ export function Workspace() {
               <RichTextBlock
                 id={block.id}
                 html={renderedBlockHtml}
+                layoutKey={JSON.stringify([block.fontFamily ?? activeNote.font, block.fontSize, block.lineHeight ?? activeNote.lineHeight, block.padding])}
                 label={`${block.kind} text block`}
                 className="rich-editor"
                 placeholder={block.placeholder}
@@ -3860,6 +3951,7 @@ export function Workspace() {
                   updatePage((page) => ({ ...page, blocks: page.blocks.map((item) => item.id === block.id ? { ...item, html } : item) }), false);
                 }}
                 onFocus={(element) => {
+                  setHiddenEditorFrameId(null);
                   const changedEditor = activeEditorRef.current !== element;
                   if (changedEditor) {
                     formattingRangeRef.current = null;
@@ -3879,7 +3971,7 @@ export function Workspace() {
                   setSelected(ref);
                   beginInteraction();
                 }}
-                onBlur={() => { setFocusedEditorId((current) => current === block.id ? null : current); finishInteraction(); }}
+                onBlur={() => { setHiddenEditorFrameId(null); setFocusedEditorId((current) => current === block.id ? null : current); finishInteraction(); }}
                 onLinkActivate={activateInlineLink}
                 onLinkPressStart={(target, position) => { const ref = resolveInlineLink(target); if (ref) beginLinkPress(ref, position, authoredLinkForInlineTarget(target, ref)); }}
                 onLinkPressEnd={endLinkPress}
@@ -3897,7 +3989,7 @@ export function Workspace() {
               />
             </>}
             {sourceLink && !block.shapeType && <button className="link-cue" aria-label={`Open linked object: ${sourceLink.label}`} title={`Linked to ${sourceLink.label}`} onPointerDown={(event) => { event.stopPropagation(); beginLinkPress(sourceLink.target, { x: event.clientX, y: event.clientY }, sourceLink); }} onPointerUp={endLinkPress} onPointerCancel={endLinkPress} onClick={(event) => { event.stopPropagation(); activateLink(sourceLink.target, sourceLink); }} onKeyDown={(event) => { if (event.key === "Enter" && event.shiftKey) { event.preventDefault(); previewLink(sourceLink.target, sourceLink); } }}><Link2 size={11} /></button>}
-            {renderObjectHandles(ref)}
+            {textBoxHighlighted && renderObjectHandles(ref)}
           </div>
         );
       })}
@@ -4554,6 +4646,8 @@ export function Workspace() {
     ? formatState.fontSize
     : selectedTextBlock?.fontSize ?? (selectedTextBlock ? defaultBlockFontSize(selectedTextBlock.kind) : 16);
   const selectedLineHeight = selectedTextBlock?.lineHeight ?? activeNote.lineHeight;
+  const selectedLineSpacingMode = selectedTextBlock?.lineSpacingMode === "fit-lines" && !!selectedTextBlock.fitLines ? "fit-lines" as const : undefined;
+  const selectedLineSpacingValue = selectedLineSpacingMode ?? String(selectedLineHeight);
   const selectedTextAlignment = selectedTextBlock?.textAlign ?? "left";
   const activeEditorMatchesSelection = !!selectedTextBlock && activeEditorId === selectedTextBlock.id;
   const applyTextAlignment = (textAlign: NonNullable<TextBlock["textAlign"]>) => {
@@ -4652,7 +4746,7 @@ export function Workspace() {
       setToast(`${result.report.created} field${result.report.created === 1 ? "" : "s"} added; ${result.report.synchronized} synchronized; ${result.report.preserved} protected.`);
     } catch (error) { setToast(error instanceof Error ? error.message : "The layout could not be applied."); }
   };
-  const suggestWritingFields = async (format: SuggestionFormat = "individual") => {
+  const suggestWritingFields = async () => {
     if (!activePage.backgroundAssetId || !activePage.backgroundMime) {
       setToast("Built-in templates have exact guides; draw fields in the layout designer.");
       openLayoutDesigner();
@@ -4680,7 +4774,7 @@ export function Workspace() {
           if (activePage.notebookTemplateId) updateTemplatePageCount(activePage.notebookTemplateId, authoritativeCount);
           setTemplateAnalysis((current) => current ? { ...current, total: authoritativeCount } : current);
         }
-        suggestionsBySourcePage[sourcePage] = formatFieldSuggestions(result.suggestions, format);
+        suggestionsBySourcePage[sourcePage] = formatUnifiedFieldSuggestions(result.suggestions);
         guidesBySourcePage[sourcePage] = result.guides;
         setTemplateAnalysis((current) => current ? { ...current, completed: index + 1, progress: (index + 1) / sourcePages.length } : current);
       }
@@ -4701,7 +4795,7 @@ export function Workspace() {
     const requestedTemplateId = queuedTemplateAnalysis.templateId;
     const timer = window.setTimeout(() => {
       setQueuedTemplateAnalysis((current) => current?.templateId === requestedTemplateId ? null : current);
-      void suggestWritingFieldsRef.current(queuedTemplateAnalysis.format);
+      void suggestWritingFieldsRef.current();
     }, 0);
     return () => window.clearTimeout(timer);
   }, [activePage.notebookTemplateId, queuedTemplateAnalysis]);
@@ -4925,7 +5019,14 @@ export function Workspace() {
       case "textColor":
         return <label className="color-control" aria-label="Text color"><input type="color" defaultValue="#354153" disabled={!activeEditorMatchesSelection} onChange={(event) => applyInlineStyle("color", event.target.value)} /></label>;
       case "lineSpacing":
-        return <select aria-label="Line spacing" value={selectedLineHeight} disabled={!selectedTextBlock} onChange={(event) => { const lineHeight = Number(event.target.value); updatePage((page) => ({ ...page, blocks: page.blocks.map((block) => block.id === selectedTextBlock?.id ? { ...block, lineHeight } : block) })); }}>{lineSpacingOptionsFor(selectedLineHeight).map((preset) => <option key={preset.value} value={preset.value}>{preset.label}</option>)}</select>;
+        return <select aria-label="Line spacing" value={selectedLineSpacingValue} disabled={!selectedTextBlock} onChange={(event) => {
+          const value = event.target.value;
+          updatePage((page) => ({ ...page, blocks: page.blocks.map((block) => block.id === selectedTextBlock?.id
+            ? value === "fit-lines"
+              ? { ...block, lineSpacingMode: block.fitLines ? "fit-lines" : block.lineSpacingMode }
+              : { ...block, lineHeight: Number(value), lineSpacingMode: "fixed" }
+            : block) }));
+        }}>{lineSpacingOptionsFor(selectedLineHeight, !!selectedTextBlock?.fitLines).map((preset) => <option key={preset.value} value={preset.value}>{preset.label}</option>)}</select>;
       case "deepLink":
         return <button className="command-icon" aria-label="Create deep link" title="Link selected text or the selected object" onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()} onClick={openLinkDialog}><Link2 size={17} /></button>;
     }
@@ -5152,13 +5253,15 @@ export function Workspace() {
               {activeNote.pages.map((page) => {
                 const isActive = page.id === activePage.id;
                 const backgroundUrl = page.backgroundAssetId ? assetUrls[page.backgroundAssetId] : undefined;
-                return <div key={page.id} className={`continuous-page-wrap ${isActive ? "active" : ""}`} data-continuous-page-id={page.id}>
+                const surfaceDimensions = pageDimensions(page);
+                return <div key={page.id} className={`continuous-page-wrap ${isActive ? "active" : ""}`} data-continuous-page-id={page.id} style={{ ["--page-height" as string]: `${surfaceDimensions.height}px` } as CSSProperties}>
                   <div
                     ref={isActive ? stageRef : undefined}
+                    tabIndex={isActive ? -1 : undefined}
                     data-testid={isActive ? "note-stage" : `continuous-page-${page.id}`}
                     aria-label={`${page.title}${isActive ? ", current page" : ""}`}
                     className={`page-stage continuous-page-stage ${isActive ? "" : "continuous-page-preview"} template-${page.template} tool-${tool} ${page.backgroundAssetId && page.backgroundMime === "image/png" ? "has-bitmap-template" : ""} ${colorTheme === "dark" && !page.backgroundAssetId ? "dark-page" : ""}`}
-                    style={{ backgroundImage: page.backgroundAssetId && page.backgroundMime !== "application/pdf" && backgroundUrl ? `url(${backgroundUrl})` : undefined, fontFamily: fontStack(activeNote.font), lineHeight: activeNote.lineHeight }}
+                    style={{ ["--page-height" as string]: `${surfaceDimensions.height}px`, backgroundImage: page.backgroundAssetId && page.backgroundMime !== "application/pdf" && backgroundUrl ? `url(${backgroundUrl})` : undefined, fontFamily: fontStack(activeNote.font), lineHeight: activeNote.lineHeight } as CSSProperties}
                     onPointerDown={isActive ? handleSurfacePointerDown : (event) => { event.stopPropagation(); clearCanvasSelection(); setActivePageId(page.id); }}
                     onPointerMove={isActive ? handlePointerMove : undefined}
                     onPointerUp={isActive ? endPointerGesture : undefined}
@@ -5172,26 +5275,30 @@ export function Workspace() {
                       presentation="template"
                       onPageChange={() => undefined}
                       onPageCount={isActive ? (pageCount) => page.notebookTemplateId && updateTemplatePageCount(page.notebookTemplateId, pageCount) : undefined}
+                      onPageDimensions={isActive ? (dimensions) => updatePage((current) => current.backgroundWidth === dimensions.width && current.backgroundHeight === dimensions.height ? current : { ...current, ...pageDimensionMetadata(dimensions) }, false, false) : undefined}
                     />}
-                    {isActive ? <>{tool === "shape" && shapeType === "arrow" && pendingArrowStart && pendingArrowPoint && <PendingArrowPreview start={pendingArrowStart} end={pendingArrowPoint} />}{renderPageObjects()}</> : renderStaticPageObjects(page)}
+                    {isActive ? <div className="page-coordinate-space" style={{ ["--content-scale-y" as string]: pageContentScaleY(page) } as CSSProperties}>{tool === "shape" && shapeType === "arrow" && pendingArrowStart && pendingArrowPoint && <PendingArrowPreview start={pendingArrowStart} end={pendingArrowPoint} />}{renderPageObjects(pageContentScaleY(page))}</div> : renderStaticPageObjects(page)}
                   </div>
                 </div>;
               })}
-            </div> : <div ref={notebookWrapRef} className="canvas-wrap" style={{ ["--zoom" as string]: notebookZoom / 100, ["--inverse-zoom" as string]: 100 / notebookZoom }}>
-              <div
+            </div> : <div ref={notebookWrapRef} className="canvas-wrap" style={{ ["--zoom" as string]: notebookZoom / 100, ["--inverse-zoom" as string]: 100 / notebookZoom, ["--page-height" as string]: `${pageDimensions(activePage).height}px` } as CSSProperties}>
+            <div
                 ref={stageRef}
+                tabIndex={-1}
                 data-testid="note-stage"
                 className={`page-stage template-${activePage.template} tool-${tool} ${activePage.backgroundAssetId && activePage.backgroundMime === "image/png" ? "has-bitmap-template" : ""} ${colorTheme === "dark" && !activePage.backgroundAssetId ? "dark-page" : ""}`}
-                style={{ backgroundImage: activePage.backgroundAssetId && activePage.backgroundMime !== "application/pdf" && assetUrls[activePage.backgroundAssetId] ? `url(${assetUrls[activePage.backgroundAssetId]})` : undefined, fontFamily: fontStack(activeNote.font), lineHeight: activeNote.lineHeight }}
+                style={{ ["--page-height" as string]: `${pageDimensions(activePage).height}px`, backgroundImage: activePage.backgroundAssetId && activePage.backgroundMime !== "application/pdf" && assetUrls[activePage.backgroundAssetId] ? `url(${assetUrls[activePage.backgroundAssetId]})` : undefined, fontFamily: fontStack(activeNote.font), lineHeight: activeNote.lineHeight } as CSSProperties}
                 onPointerDown={handleSurfacePointerDown}
                 onPointerMove={handlePointerMove}
                 onPointerUp={endPointerGesture}
                 onPointerCancel={endPointerGesture}
                 onLostPointerCapture={endPointerGesture}
               >
-                {activePage.backgroundAssetId && activePage.backgroundMime === "application/pdf" && assetUrls[activePage.backgroundAssetId] && <PdfPreview sourceUrl={assetUrls[activePage.backgroundAssetId]} page={activePage.backgroundPageNumber ?? 1} label={workspace.notebookTemplates.find((item) => item.id === activePage.notebookTemplateId)?.name ?? "Notebook template"} presentation="template" onPageChange={() => undefined} onPageCount={(pageCount) => activePage.notebookTemplateId && updateTemplatePageCount(activePage.notebookTemplateId, pageCount)} />}
-                {tool === "shape" && shapeType === "arrow" && pendingArrowStart && pendingArrowPoint && <PendingArrowPreview start={pendingArrowStart} end={pendingArrowPoint} />}
-                {renderPageObjects()}
+                {activePage.backgroundAssetId && activePage.backgroundMime === "application/pdf" && assetUrls[activePage.backgroundAssetId] && <PdfPreview sourceUrl={assetUrls[activePage.backgroundAssetId]} page={activePage.backgroundPageNumber ?? 1} label={workspace.notebookTemplates.find((item) => item.id === activePage.notebookTemplateId)?.name ?? "Notebook template"} presentation="template" onPageChange={() => undefined} onPageCount={(pageCount) => activePage.notebookTemplateId && updateTemplatePageCount(activePage.notebookTemplateId, pageCount)} onPageDimensions={(dimensions) => updatePage((current) => current.backgroundWidth === dimensions.width && current.backgroundHeight === dimensions.height ? current : { ...current, ...pageDimensionMetadata(dimensions) }, false, false)} />}
+                <div className="page-coordinate-space" style={{ ["--content-scale-y" as string]: pageContentScaleY(activePage) } as CSSProperties}>
+                  {tool === "shape" && shapeType === "arrow" && pendingArrowStart && pendingArrowPoint && <PendingArrowPreview start={pendingArrowStart} end={pendingArrowPoint} />}
+                  {renderPageObjects(pageContentScaleY(activePage))}
+                </div>
               </div>
             </div>}
           </div>{activeNote.continuousPageScroll && <div
@@ -5203,13 +5310,14 @@ export function Workspace() {
           ><span className="continuous-page-pull-ring"><Plus size={18} /></span><strong>{continuousPageCreated ? "New page added" : "Keep scrolling to add a page"}</strong></div>}</> : <div
             ref={canvasAreaRef}
             className={`editor-surface infinite-canvas-area tool-${tool} ${spaceDown ? "is-pannable" : ""}`}
+            tabIndex={-1}
             data-testid="note-stage"
             onPointerDown={handleSurfacePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={endPointerGesture}
             onPointerCancel={endPointerGesture}
             onLostPointerCapture={endPointerGesture}
-          ><div className="canvas-world" style={{ transform: `translate(${activeNote.canvas.panX}px,${activeNote.canvas.panY}px) scale(${activeNote.canvas.zoom})`, fontFamily: fontStack(activeNote.font), lineHeight: activeNote.lineHeight }}>{tool === "shape" && shapeType === "arrow" && pendingArrowStart && pendingArrowPoint && <PendingArrowPreview start={pendingArrowStart} end={pendingArrowPoint} />}{renderPageObjects()}</div><div className="canvas-origin" style={{ left: activeNote.canvas.panX, top: activeNote.canvas.panY }} /></div>}
+          ><div className="canvas-world" style={{ transform: `translate(${activeNote.canvas.panX}px,${activeNote.canvas.panY}px) scale(${activeNote.canvas.zoom})`, fontFamily: fontStack(activeNote.font), lineHeight: activeNote.lineHeight }}>{tool === "shape" && shapeType === "arrow" && pendingArrowStart && pendingArrowPoint && <PendingArrowPreview start={pendingArrowStart} end={pendingArrowPoint} />}{renderPageObjects(1)}</div><div className="canvas-origin" style={{ left: activeNote.canvas.panX, top: activeNote.canvas.panY }} /></div>}
 
           <ZoomControls
             mode={activeNote.mode}
@@ -5246,7 +5354,7 @@ export function Workspace() {
               <section className="inspector-section settings-section"><div className="inspector-heading"><span>{documentKindTitle(activeNote)}</span></div><label>Folder<select value={activeNote.folderId} onChange={(event) => applyWorkspace((current) => moveNote(current, activeNote.id, event.target.value))}>{workspace.folders.map((folder) => <option key={folder.id} value={folder.id}>{getFolderName(workspace, folder.id)}</option>)}</select></label><label>Note name<input key={`${activeNote.id}:${activeNote.title}`} defaultValue={activeNote.title} onBlur={(event) => commitNoteName(event.currentTarget)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} /></label><label>Page name<input value={activePage.title} onChange={(event) => updatePage((page) => renamePage(page, event.target.value))} /></label><label>Template<select value={activePage.template} onChange={(event) => updatePage((page) => ({ ...page, template: event.target.value as PageTemplate, backgroundAssetId: undefined }))}><option value="plain">Plain</option><option value="ruled">Ruled</option><option value="grid">Grid</option><option value="dots">Dotted</option></select></label><label className="page-wrap-toggle"><input type="checkbox" checked={activePage.wrapTextAroundImages === true} onChange={(event) => updatePage((page) => ({ ...page, wrapTextAroundImages: event.target.checked }))} /><span><strong>Wrap text around images on this page</strong><small>Image-only obstacles; narrow columns flow below.</small></span></label><button className="secondary-action" onClick={() => templateInput.current?.click()}><ImageIcon size={15} />Use image as template</button>{activePage.backgroundAssetId && <button className="remove-background" onClick={() => updatePage((page) => ({ ...page, backgroundAssetId: undefined }))}><Trash2 size={14} />Remove custom template</button>}</section>
               {activeNote.mode === "notebook" && <section className="inspector-section settings-section page-flow-settings" aria-label="Page flow"><div className="inspector-heading"><span>Page flow</span></div><label className="page-wrap-toggle"><input type="checkbox" checked={activeNote.continuousPageScroll === true} onChange={(event) => updateNote(activeNote.id, (note) => ({ ...note, continuousPageScroll: event.target.checked }))} /><span><strong>Infinite scroll through pages</strong><small>Show every page in one continuous view while keeping visible page breaks.</small></span></label></section>}
               {activeNote.mode === "notebook" && <section className="inspector-section settings-section note-export-settings" aria-label="Export note"><div className="inspector-heading"><span>Export</span></div><button className="secondary-action" disabled={!!pdfExportNote} onClick={exportNoteAsPdf}><Download size={15} />{pdfExportNote ? "Preparing PDF…" : "Export note as PDF"}</button><small>Opens the print dialog with one PDF page for each notebook page.</small></section>}
-              <section className="inspector-section writing-layouts-section" aria-label="Writing layouts"><div className="inspector-heading"><span>Writing layout</span><small>{matchingLayouts.length}</small></div><button className="secondary-action" onClick={() => openLayoutDesigner()}><BoxSelect size={15} />Design layout</button><button className="secondary-action" onClick={() => setSuggestionFormatDialogOpen(true)} disabled={!!templateAnalysis}><Sparkles size={15} />Suggest fields</button>{matchingLayouts.length > 0 && <button className="secondary-action" onClick={openLayoutApplyDialog}><Plus size={15} />Apply layout</button>}{matchingLayouts.map((layout) => <div className="writing-layout-row" key={layout.id}><span><strong>{layout.name}</strong><small>v{layout.version} · {layout.pages.reduce((count, entry) => count + entry.fields.length, 0)} fields</small></span><button aria-label={`Edit ${layout.name}`} onClick={() => openLayoutDesigner(layout)}>Edit</button></div>)}<small>Layouts are local, page-aware, and only update empty unchanged instances.</small></section>
+              <section className="inspector-section writing-layouts-section" aria-label="Writing layouts"><div className="inspector-heading"><span>Writing layout</span><small>{matchingLayouts.length}</small></div><button className="secondary-action" onClick={() => openLayoutDesigner()}><BoxSelect size={15} />Design layout</button><button className="secondary-action" onClick={() => void suggestWritingFields()} disabled={!!templateAnalysis}><Sparkles size={15} />Suggest fields</button>{matchingLayouts.length > 0 && <button className="secondary-action" onClick={openLayoutApplyDialog}><Plus size={15} />Apply layout</button>}{matchingLayouts.map((layout) => <div className="writing-layout-row" key={layout.id}><span><strong>{layout.name}</strong><small>v{layout.version} · {layout.pages.reduce((count, entry) => count + entry.fields.length, 0)} fields</small></span><button aria-label={`Edit ${layout.name}`} onClick={() => openLayoutDesigner(layout)}>Edit</button></div>)}<small>Layouts are local, page-aware, and only update empty unchanged instances.</small></section>
               {selected && selectedTransform && <section className="inspector-section transform-properties"><div className="inspector-heading"><span>Selected {selected.kind}</span></div>{(["x", "y", "width", "height", "rotation"] as const).map((key) => <label key={key}>{key[0].toUpperCase() + key.slice(1)}<input type="number" value={Math.round(selectedTransform[key])} onChange={(event) => updateSelectedTransform(selected, { [key]: Number(event.target.value) }, true)} /></label>)}</section>}
               <section className="inspector-section local-card"><div className="local-icon"><Sparkles size={18} /></div><div><strong>Durable and local</strong><p>Notes and canvases use IndexedDB; attachments are separate blobs. Export a .lattice file for backup or transfer.</p></div></section>
             </>}
@@ -5260,7 +5368,7 @@ export function Workspace() {
           return <article
             key={page.id}
             className={`note-pdf-page page-stage template-${page.template} ${page.backgroundAssetId && page.backgroundMime === "image/png" ? "has-bitmap-template" : ""} ${colorTheme === "dark" && !page.backgroundAssetId ? "dark-page" : ""}`}
-            style={{ backgroundImage: page.backgroundAssetId && page.backgroundMime !== "application/pdf" && backgroundUrl ? `url(${backgroundUrl})` : undefined, fontFamily: fontStack(pdfExportNote.font), lineHeight: pdfExportNote.lineHeight }}
+            style={{ ["--page-height" as string]: `${pageDimensions(page).height}px`, backgroundImage: page.backgroundAssetId && page.backgroundMime !== "application/pdf" && backgroundUrl ? `url(${backgroundUrl})` : undefined, fontFamily: fontStack(pdfExportNote.font), lineHeight: pdfExportNote.lineHeight } as CSSProperties}
           >
             {page.backgroundAssetId && page.backgroundMime === "application/pdf" && backgroundUrl && <PdfPreview sourceUrl={backgroundUrl} page={page.backgroundPageNumber ?? 1} label={workspace.notebookTemplates.find((item) => item.id === page.notebookTemplateId)?.name ?? "Notebook template"} presentation="template" onPageChange={() => undefined} />}
             {renderStaticPageObjects(page, pdfExportNote, true)}
@@ -5328,14 +5436,6 @@ export function Workspace() {
       {templateAnalysis && <div className="modal-backdrop template-analysis-backdrop" role="presentation">
         <section className="template-analysis-progress" role="dialog" aria-modal="true" aria-labelledby="template-analysis-title">
           <Sparkles size={21} /><div><span className="eyebrow">Local template analysis</span><h2 id="template-analysis-title">Reviewing source page {Math.min(templateAnalysis.completed + 1, templateAnalysis.total)} of {templateAnalysis.total}</h2><p>PDF widgets, text, vector rules, and raster pixels stay on this device. Nothing is written until you save a reviewed layout.</p><progress value={templateAnalysis.progress} max="1" /><small>{Math.round(templateAnalysis.progress * 100)}% complete</small></div><button onClick={() => templateAnalysis.controller.abort()}>Cancel analysis</button>
-        </section>
-      </div>}
-
-      {suggestionFormatDialogOpen && <div className="modal-backdrop" role="presentation" onMouseDown={() => setSuggestionFormatDialogOpen(false)}>
-        <section className="layout-apply-dialog suggestion-format-dialog" role="dialog" aria-modal="true" aria-labelledby="suggestion-format-title" onMouseDown={(event) => event.stopPropagation()}>
-          <header><div><span className="eyebrow">Local template analysis</span><h2 id="suggestion-format-title">Choose a suggestion format</h2><p>The same detected geometry can become separate inputs or natural multiline writing regions.</p></div><button aria-label="Close suggestion format" onClick={() => setSuggestionFormatDialogOpen(false)}><X size={16} /></button></header>
-          <button type="button" className="suggestion-format-option" onClick={() => { setSuggestionFormatDialogOpen(false); void suggestWritingFields("individual"); }}><Rows3 size={20} /><span><strong>Individual fields</strong><small>One single-line field per detected row. Best for forms, checklists, and tabbed entry.</small></span><ChevronRight size={16} /></button>
-          <button type="button" className="suggestion-format-option" onClick={() => { setSuggestionFormatDialogOpen(false); void suggestWritingFields("text-blocks"); }}><Type size={20} /><span><strong>Text blocks</strong><small>Merge stable repeated rows. Enter advances using the template’s measured line spacing.</small></span><ChevronRight size={16} /></button>
         </section>
       </div>}
 
@@ -5466,7 +5566,7 @@ export function Workspace() {
           <div className="modal-copy"><span className="eyebrow">Import into notebook</span><h2 id="material-import-title">How should {pendingImportIsBatch ? "these materials" : "this material"} be used?</h2><p>{pendingImportFile.name}{pendingImportIsBatch ? ` · ${pendingMaterialImport.files.length} files selected` : ""}</p></div>
           <button type="button" className="modal-close" aria-label="Close import choices" onClick={() => setPendingMaterialImport(null)}><X size={17} /></button>
           <div className="material-import-choices">
-            {!pendingImportIsBatch && (pendingImportSupportsTemplate || pendingMaterialImport.kind === "template") && (pendingMaterialImport.templateStep === "saved-layout" ? <div className="template-import-layout-choice"><button type="button" className="pdf-link-back" onClick={() => setPendingMaterialImport((current) => current ? { ...current, templateStep: "choices" } : current)}><ChevronLeft size={15} />Back to template choices</button><label>Saved writing layout<select aria-label="Saved writing layout" value={pendingMaterialImport.layoutId ?? ""} onChange={(event) => setPendingMaterialImport((current) => current ? { ...current, layoutId: event.target.value } : current)}><option value="">Choose a layout</option>{workspace.templateLayouts.map((layout) => <option key={layout.id} value={layout.id}>{layout.name} · {layout.pages.reduce((count, entry) => count + entry.fields.length, 0)} fields</option>)}</select></label><fieldset><legend>Apply scope</legend><label><input type="radio" checked={(pendingMaterialImport.layoutScope ?? "all") === "current"} onChange={() => setPendingMaterialImport((current) => current ? { ...current, layoutScope: "current" } : current)} />Current imported page</label><label><input type="radio" checked={(pendingMaterialImport.layoutScope ?? "all") === "all"} onChange={() => setPendingMaterialImport((current) => current ? { ...current, layoutScope: "all" } : current)} />All imported matching pages</label></fieldset><small>The saved geometry is copied and explicitly retargeted to this new template; the original layout remains unchanged.</small><button type="button" className="primary" disabled={!pendingMaterialImport.layoutId} onClick={() => importPendingFile({ asTemplate: true, savedLayoutId: pendingMaterialImport.layoutId, layoutScope: pendingMaterialImport.layoutScope ?? "all" })}>Import background and apply layout</button></div> : pendingMaterialImport.templateStep === "suggest-format" ? <div className="template-import-layout-choice suggestion-format-choice"><button type="button" className="pdf-link-back" onClick={() => setPendingMaterialImport((current) => current ? { ...current, templateStep: "choices" } : current)}><ChevronLeft size={15} />Back to template choices</button><strong>Choose a suggestion format</strong><button type="button" onClick={() => importPendingFile({ asTemplate: true, analyze: true, suggestionFormat: "individual" })}><span className="import-choice-icon"><Rows3 size={21} /></span><span><b>Individual fields</b><small>One single-line field per detected row for form-like entry and tabbing.</small></span><ChevronRight size={16} /></button><button type="button" onClick={() => importPendingFile({ asTemplate: true, analyze: true, suggestionFormat: "text-blocks" })}><span className="import-choice-icon"><Type size={21} /></span><span><b>Text blocks</b><small>Merge stable repeated rows so Enter follows the template’s printed lines.</small></span><ChevronRight size={16} /></button></div> : <><button type="button" onClick={() => importPendingFile({ asTemplate: true })}><span className="import-choice-icon"><BookOpen size={21} /></span><span><strong>Background only</strong><small>Default. Adds the PNG/PDF as a writable background and creates no text fields.</small></span><ChevronRight size={16} /></button><button type="button" disabled={!workspace.templateLayouts.length} onClick={() => setPendingMaterialImport((current) => current ? { ...current, templateStep: "saved-layout", layoutScope: "all" } : current)}><span className="import-choice-icon"><BoxSelect size={21} /></span><span><strong>Use saved writing layout</strong><small>Choose a local layout and an explicit application scope.</small></span><ChevronRight size={16} /></button><button type="button" onClick={() => setPendingMaterialImport((current) => current ? { ...current, templateStep: "suggest-format" } : current)}><span className="import-choice-icon"><Sparkles size={21} /></span><span><strong>Suggest writing fields</strong><small>Choose individual fields or grouped multiline text blocks before local review.</small></span><ChevronRight size={16} /></button></>)}
+            {!pendingImportIsBatch && (pendingImportSupportsTemplate || pendingMaterialImport.kind === "template") && (pendingMaterialImport.templateStep === "saved-layout" ? <div className="template-import-layout-choice"><button type="button" className="pdf-link-back" onClick={() => setPendingMaterialImport((current) => current ? { ...current, templateStep: "choices" } : current)}><ChevronLeft size={15} />Back to template choices</button><label>Saved writing layout<select aria-label="Saved writing layout" value={pendingMaterialImport.layoutId ?? ""} onChange={(event) => setPendingMaterialImport((current) => current ? { ...current, layoutId: event.target.value } : current)}><option value="">Choose a layout</option>{workspace.templateLayouts.map((layout) => <option key={layout.id} value={layout.id}>{layout.name} · {layout.pages.reduce((count, entry) => count + entry.fields.length, 0)} fields</option>)}</select></label><fieldset><legend>Apply scope</legend><label><input type="radio" checked={(pendingMaterialImport.layoutScope ?? "all") === "current"} onChange={() => setPendingMaterialImport((current) => current ? { ...current, layoutScope: "current" } : current)} />Current imported page</label><label><input type="radio" checked={(pendingMaterialImport.layoutScope ?? "all") === "all"} onChange={() => setPendingMaterialImport((current) => current ? { ...current, layoutScope: "all" } : current)} />All imported matching pages</label></fieldset><small>The saved geometry is copied and explicitly retargeted to this new template; the original layout remains unchanged.</small><button type="button" className="primary" disabled={!pendingMaterialImport.layoutId} onClick={() => importPendingFile({ asTemplate: true, savedLayoutId: pendingMaterialImport.layoutId, layoutScope: pendingMaterialImport.layoutScope ?? "all" })}>Import background and apply layout</button></div> : <><button type="button" onClick={() => importPendingFile({ asTemplate: true })}><span className="import-choice-icon"><BookOpen size={21} /></span><span><strong>Background only</strong><small>Default. Adds the PNG/PDF as a writable background and creates no text fields.</small></span><ChevronRight size={16} /></button><button type="button" disabled={!workspace.templateLayouts.length} onClick={() => setPendingMaterialImport((current) => current ? { ...current, templateStep: "saved-layout", layoutScope: "all" } : current)}><span className="import-choice-icon"><BoxSelect size={21} /></span><span><strong>Use saved writing layout</strong><small>Choose a local layout and an explicit application scope.</small></span><ChevronRight size={16} /></button><button type="button" onClick={() => importPendingFile({ asTemplate: true, analyze: true })}><span className="import-choice-icon"><Sparkles size={21} /></span><span><strong>Suggest writing fields</strong><small>Detect a mixed layout of individual fields and grouped multiline writing regions for local review.</small></span><ChevronRight size={16} /></button></>)}
             {pendingMaterialImport.kind === "material" && <button type="button" onClick={importPendingFilesAsElements}><span className="import-choice-icon"><BoxSelect size={21} /></span><span><strong>Place {pendingImportIsBatch ? "all as separate elements" : "as a separate element"}</strong><small>{pendingImportIsBatch ? "Place every selected file in order on the current notebook page." : "Move, resize, rotate, link, or remove it like any other notebook object."}</small></span><ChevronRight size={16} /></button>}
           </div>
           {pendingImportIsBatch && <small className="material-import-batch-note">To use a PDF or PNG as a notebook template, select it by itself so its template choices can be applied safely.</small>}
@@ -5501,6 +5601,8 @@ export function Workspace() {
           font: selectedFont,
           fontSize: fontSizeDraft ?? String(Math.round(selectedFontSize)),
           lineSpacing: selectedLineHeight,
+          lineSpacingMode: selectedLineSpacingMode,
+          hasFitLines: !!selectedTextBlock?.fitLines,
           canUndo: !!history.past.length || hasPendingUndo,
           canRedo: !!history.future.length,
           hasTextBlock: !!selectedTextBlock,

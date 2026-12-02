@@ -1,3 +1,217 @@
+## Follow-up: general detection and measured line spacing (2026-09-07)
+
+User review found residual upward baseline drift, missing isolated label/sign-off
+rules, and adjacent writing rows left separate. Prior passing checks did not
+cover all these behaviors; the five fixtures are regression examples, not the
+limits of the implementation.
+
+- [x] Measure actual browser line advance and implement Fit Lines compensation.
+- [x] Detect isolated label and sign-off writing lines across size/layout variations.
+- [x] Group adjacent writing rows using section topology while preserving dense grids.
+- [x] Verify production auto-suggestion output and obtain Luna visual evidence.
+
+Safari was measured advancing 44px for requested 44.9176px leading, losing
+8.2584px over nine intervals. Fit Lines now measures used advance and corrects
+the editor scale, first baseline, and clip height. Numeric tests cover 100 lines,
+five page scales, and whole-pixel/fractional/exact browser advances.
+Detector version 8 selects paired rules and compact labels before isolated
+rules, including metadata near the page top. Wide split-column cells export
+internal writing-rule baselines; terminal panel borders remain excluded.
+
+Completed 2026-09-08: indexed baseline fitting preserves measured pitch when
+intermediate measurements are absent. Short terminal spaces are absorbed only
+when they do not contain their own measured line, without inventing text rows.
+Grid classification distinguishes measured writing lanes from compact cells;
+panel inset tolerances scale with image size. Native and resized regressions
+cover the reported Date/Location, sign-off, notes, and decision/owner sections,
+plus column-count, aspect, irregular-step, and shaded-panel variations.
+The final full run passed 476 tests in 44 files, build and two server checks.
+Luna's fresh Safari journal replay produced five auto-suggested fields and
+confirmed all ten entered lines aligned and visible. Separate post-fix browser
+checks covered zoom, explicit breaks, and wrapping. Updated geometry evidence:
+`outputs/template-universality/future-fixed/accuracy.md`.
+
+## Five-template repairs (2026-09-07)
+
+- [x] Let measured writing rules group independently of canonical height; keep tall grid cells separate.
+- [x] Repair overlapping inset-panel spans, outer boundary cells, and header handling.
+- [x] Choose readable automatic text color from the local background.
+- [x] Fix the inverse page-transform height calculation so the final Fit Lines row remains visible.
+- [x] Verify independent geometry expectations, typed visual results, and regression checks.
+
+Detector version 7 invalidates cached suggestions. The repaired corpus passes
+26 geometry/contrast/resampling checks and all eight permanent React workflow
+cases (including the five new PNGs), preserving saved colors and Fit Lines.
+Full validation passed 445 tests, build, server smoke checks, TypeScript and
+lint (zero errors; six existing prototype warnings). The subsequent five added
+workflow cases also passed. A post-fix native planner check kept the final
+written row visible. Public benchmark coverage remains 11/11, 9/9, 5/5.
+Evidence: `outputs/template-universality/future-fixed/accuracy.md`.
+
+## Five-template independent audit (2026-09-07)
+
+Three Luna Max subagents completed numeric geometry, source-resolution visual
+overlay, and React save/apply persistence checks. All five workflow cases passed,
+but none is an overall placement-accuracy pass. The previous six corpus checks
+were smoke tests, not proof of accurate field mapping.
+
+Evidence and root analysis: `outputs/template-universality/future-random-audit.md`.
+Remaining work: correct overlapping panel spans and missing boundary cells,
+exclude printed headings, choose readable text on dark backgrounds, and verify
+aspect-aware grouping with normalized/resampled inputs and live typed samples.
+Detector and template files were unchanged during this audit.
+
+## Active: Fit Lines for automatic ruled text boxes (2026-09-06)
+
+- [x] Diagnose cumulative lower-line drift with a full 26-line sample on the supplied planner.
+- [x] Persist a measured line grid and default grouped automatic writing boxes to Fit Lines.
+- [x] Add Fit Lines to line-spacing controls with a reversible numeric override.
+- [x] Preserve alignment across font-size changes, page proportions, reload, and layout application.
+- [x] Verify first, middle, and last lines through regression tests and direct browser inspection of the supplied planner (Luna Max was unavailable at the account usage cap).
+
+The previous two-line live samples did not establish full-box alignment. This
+follow-up explicitly checks lower rows and uses detected rule positions across
+the entire writing region instead of relying on a short sample.
+
+## Unified automatic field and text-block suggestions (2026-09-06)
+
+- [x] Replace the mandatory Individual fields / Text blocks choice with one Suggest fields flow, including template import.
+- [x] Automatically group compatible nearby rows while retaining isolated fields, explicit PDF widgets, and multiline panels.
+- [x] Prevent groups from crossing columns, distant gaps, or intervening fields and wider panels.
+- [x] Verify the supplied planner produces six mixed regions from 37 raw detections: two merged writing blocks, two heading-aware panels, and two Month/Date review fields.
+- [x] Complete fresh browser save/apply, typing, and reload acceptance for the combined flow.
+
+Luna Max generated and visually inspected the unified detection overlay at
+`outputs/template-universality/review/supplied-planner-unified-fields.png`.
+The four selected regions cover 26 To Do rows, seven Priorities rows, Notes,
+and Reminder; Month and Date remain separate review candidates. No manual
+field creation, positioning, or grouping is used to obtain this result.
+
+Fresh browser acceptance completed on 2026-09-06 in an isolated `localhost:3002`
+Page 3. The imported source page is 612 × 792 points (Letter dimensions despite
+the filename's A4 label). Importing the supplied planner through the unified `Suggest writing
+fields` flow produced six automatic mixed candidates: a 26-row To Do text block,
+a seven-row Priorities text block, heading-aware Notes and Reminder panel fields,
+and two 73% Month/Date review fields. The untouched default selected the four
+usable regions. Save/apply reported `4 fields added; 0 synchronized; 0
+protected.` Multiline samples were entered into both row blocks and both panels;
+all samples tracked the printed rows, the NOTES and REMINDER headings stayed
+clear above the first panel line, and no clipping was visible. A browser reload
+preserved the background, four fields, and every sample. No fields were added,
+resized, moved, or grouped manually.
+
+Combined verification passed the production build, 2/2 server-render smoke
+checks, 397/397 tests across 38 files, TypeScript, and ESLint (zero errors,
+six pre-existing navigation-trace prototype warnings).
+
+## Future template-analysis fixture corpus (2026-09-06)
+
+- [x] Generate five deterministic, varied background templates for future testing.
+- [x] Cover portrait, landscape, square, light, dark, ruled, boxed, columnar, and mixed-row layouts.
+- [x] Record source dimensions and aspect ratios in a manifest.
+- [x] Add a regression smoke suite proving every fixture analyzes and supports unified text-block suggestions.
+- [x] Correct day and weekday label centering against the actual grid cells after visual review.
+
+The fixtures live under `tests/fixtures/template-analysis/future-random/` and can
+be regenerated with `npm run generate:future-template-fixtures`. The focused
+corpus test passes all six cases. The post-fixture full gate passed the
+production build, 2/2 rendered smoke checks, and 409/409 tests across 40 files;
+TypeScript and `git diff --check` also passed. ESLint remains at zero errors with
+the same six pre-existing navigation-trace prototype warnings.
+
+## Active: broader automatic template field detection (2026-09-04)
+
+- [x] Evaluate independent authored variants and public online templates as page backgrounds.
+- [x] Correct general detection failures without template-specific branches.
+- [x] Verify Suggest fields, review/apply, geometry, and regression coverage.
+- [x] Record measured outcomes and remaining limits.
+- [x] Complete live in-app acceptance for a fresh landscape PNG background and verify proportional review/page geometry plus typed field rendering.
+- [x] Complete live in-app acceptance for portrait and nonstandard-ratio imported backgrounds.
+- [x] Make PDF text extraction work when `ReadableStream` has `getReader()` but no async iterator.
+- [x] Recover compound dashed rules and rounded writing panels without selecting capsule headers.
+
+The reusable detector pass completed on 2026-09-05. It adds dashed/short-gap
+line tolerance, preserves partial rule remainders beside index lanes, excludes
+non-text PDF widgets, and offers large flat shaded cards as explicit review
+suggestions without silently selecting them. The independent authored suite
+and the public evaluator cover low-contrast cards, merged and uneven grids,
+dashed/dotted borders, dense ruled rows, narrow index lanes, and separated
+shaded headings. The latest public run found 176 Vertex42 candidates (175
+selected; 11/11 broad regions covered), 34 Adobe candidates (30 selected;
+9/9 broad regions covered), and 7 Cornell candidates (2 selected; 5/5 broad
+regions covered).
+
+The post-detector public evaluator rerun on 2026-09-06 preserved those coverage
+figures: Vertex42 176 candidates with 11/11 broad regions, Adobe 34 with 9/9,
+and Cornell 7 with 5/5. This confirms the dashed-rule and rounded-panel changes
+did not regress the independent public layouts.
+
+The coverage metric is geometric and uses exact union area plus a contained
+candidate or repeated-row evidence. It is not a universal semantic guarantee:
+OCR is not required, and borderless blank areas or isolated decorative marks
+can be ambiguous. Such candidates remain review-only so the user can accept,
+reject, or adjust them before applying a layout. The public source list and
+generated JSON report are maintained at
+`tests/fixtures/template-analysis/PUBLIC_SOURCES.md` and
+`outputs/template-universality/public-template-analysis.json` respectively.
+
+The live landscape pass imported a 1584 × 1224 PNG, rendered the page at 820 ×
+633.64, and rendered the designer surface at 410 × 316.82. Thirty suggested
+fields were saved/applied, four samples were typed and visibly aligned, and
+reload preserved the ratio, fields, and text. The portrait/nonstandard follow-up
+completed on 2026-09-06 in the local browser: Cornell PNG 1190 × 1685 rendered
+as 639.6 × 905.65 at runtime and 410 × 580.54 in the designer; the 1000 × 1000
+authored PNG rendered as 639.6 × 639.6 at runtime and 410 × 410 in the designer;
+the Cornell PDF rendered from a 1606 × 2273 PDF.js canvas as 639.6 × 905.21.
+The checks saved/applied 2, 5, and 2 fields respectively, typed multiline
+samples without visible clipping, and preserved backgrounds, geometry, fields,
+and text after reload.
+
+The final gate after the designer transform passed the production build, 2/2
+rendered smoke checks, and 384/384 Vitest tests across 36 files. TypeScript and
+`git diff --check` passed; ESLint reported zero errors and the same six
+pre-existing navigation-trace warnings.
+
+On 2026-09-06, the PDF analysis path gained a reader-based text-content helper.
+It consumes every PDF.js text chunk through `getReader().read()`, releases the
+reader lock in all outcomes, and cancels the reader when analysis is aborted.
+Pure XFA pages and minimal legacy page doubles retain the `getTextContent()`
+fallback. Regression coverage includes multi-chunk reader-only streams, read
+failures, cancellation, and the full `analyzePdfTemplate` integration path. Verification passed the production build,
+2/2 rendered smoke checks, 389/389 tests across 37 files, TypeScript, and
+ESLint (zero errors; six existing prototype warnings).
+
+The supplied `White Grey Minimalist Simple To Do List Planner - A4.pdf` was
+then imported in a fresh `localhost:3002` notebook on 2026-09-06. PDF analysis
+completed against its actual 612 × 792-point first page (Letter dimensions;
+the filename says A4), and Suggest fields returned 33 raster candidates. The
+untouched default kept 31 fields (29 at 90% and two at 78%) and left two 73%
+header candidates unaccepted. The accepted fields avoided the large NOTES and
+REMINDER cards; save/apply added 31 fields, and reload preserved the background,
+layout, `Call dentist`, and `Ship draft`. Visual review still found capsule or
+header border detections and uncovered top left dashed rows, so the result is a
+useful live regression and a documented accuracy gap, not a universal pass.
+
+The post-fix raster harness on the same rendered planner image now returns 37
+geometric candidates: 26 To Do rows, 7 Priorities rows, 2 Month/Date fields,
+and 2 rounded writing panels. Thirty-five are selected by default; the two
+Month/Date rules remain review candidates. Compound dash periods are recovered
+through periodic gap evidence, rounded panels are recognized from paired edges
+and long side runs, and labeled capsule edges are suppressed only when curved
+end evidence and interior printed marks agree. Multi-scale authored regressions
+cover these signals. The raw 37-candidate browser view was followed by the
+unified mixed-flow acceptance recorded at the top of this plan; that pass used
+the automatic four-region selection and confirmed panel heading clearance after
+reload.
+
+The detector cache version advanced to 5 on 2026-09-06. Newly recovered rounded
+panels retain their outer border geometry while measuring a printed heading band
+near the top and increasing only the field's top padding, so typed text begins
+below labels such as panel headings. Existing rectangular cells keep their
+pixel-exact geometry and typography behavior. An independent side-by-side
+rounded-panel fixture with different dimensions and corner radii verifies the
+same clearance rule.
+
 # Template-aware text layout implementation plan
 
 ## Active extension: selectable repeated-row text blocks

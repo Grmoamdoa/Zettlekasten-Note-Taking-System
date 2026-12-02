@@ -44,3 +44,7 @@ next-env.d.ts
 
 # Local imported workspace fixtures can be very large and are not deployment source.
 /design-concepts/navigation-trace/*.lattice*
+
+# Build & local cache hygiene
+build/
+.dev.vars

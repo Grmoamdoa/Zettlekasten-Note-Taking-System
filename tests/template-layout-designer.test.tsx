@@ -5,6 +5,7 @@ import { createTemplateField, TemplateLayout } from "../app/template-layout-mode
 import { Page } from "../app/workspace-model";
 
 const page: Page = { id: "page", title: "Page", template: "plain", blocks: [], strokes: [], regions: [], attachments: [] };
+const landscapePage: Page = { ...page, backgroundAssetId: "landscape", backgroundMime: "image/png", backgroundWidth: 1584, backgroundHeight: 1224 };
 const layout: TemplateLayout = {
   id: "layout", name: "Precision", target: { kind: "built-in", template: "plain" }, version: 1, instantiateOnNewPage: false,
   createdAt: "2026-07-14T00:00:00.000Z", updatedAt: "2026-07-14T00:00:00.000Z",
@@ -12,6 +13,25 @@ const layout: TemplateLayout = {
 };
 
 describe("template layout designer interactions", () => {
+  it("keeps imported landscape surfaces proportional and maps pointer Y through the source transform", () => {
+    const onSave = vi.fn();
+    render(<TemplateLayoutDesigner page={landscapePage} sourcePageCount={1} initial={layout} onSave={onSave} onClose={() => undefined} />);
+    const surface = screen.getByLabelText("Layout surface for Every source page");
+    expect(surface).toHaveStyle({ width: "410px" });
+    expect(Number.parseFloat(surface.getAttribute("style")?.match(/height:\s*([^;]+)/)?.[1] ?? "0")).toBeCloseTo(316.81818, 4);
+    vi.spyOn(surface, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, right: 410, bottom: 316.8125, width: 410, height: 316.8125, x: 0, y: 0, toJSON: () => ({}) });
+    fireEvent.pointerDown(surface, { pointerId: 1, clientX: 40, clientY: 30 });
+    fireEvent.pointerMove(surface, { pointerId: 1, clientX: 120, clientY: 110 });
+    fireEvent.pointerUp(surface, { pointerId: 1, clientX: 120, clientY: 110 });
+    fireEvent.click(screen.getByRole("button", { name: "Update layout" }));
+    const added = onSave.mock.calls[0][0].pages[0].fields.at(-1);
+    expect(added.rect.y).toBeGreaterThan(95);
+    expect(added.rect.y).toBeLessThan(110);
+    expect(added.rect.height).toBeGreaterThan(250);
+    expect(added.rect.height).toBeLessThan(285);
+    expect(Number.parseFloat((screen.getByText("Resizable").closest<HTMLElement>("[data-layout-field]")?.style.top ?? "0").replace("px", ""))).toBeCloseTo(120 * 0.5 * (820 * 1224 / (1060 * 1584)), 3);
+  });
+
   it("uses the fixed 50% surface coordinates and preserves the opposite resize anchor", () => {
     const onSave = vi.fn();
     render(<TemplateLayoutDesigner page={page} sourcePageCount={1} initial={layout} onSave={onSave} onClose={() => undefined} />);
